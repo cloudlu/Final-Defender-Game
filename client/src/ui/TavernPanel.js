@@ -236,28 +236,30 @@ export class TavernPanel {
     }).setOrigin(0.5));
     lvBtn.on('pointerdown', () => {
       const r = this.mercs.levelUp(this.selectedId, this.save.gold || 0);
-      if (r.success) { this.save.gold -= r.cost; this.onPersist?.(); this.refresh(); }
-      else this._toast('⚠ 操作无法完成：条件不足');
+      if (r.success) { this.save.gold -= r.cost; this.onPersist?.(); this.refresh(); this._toast(`⬆ 升到 Lv.${r.level} · 花费 ${r.cost}💰`, '#88ff88'); }
+      else if (r.reason === 'maxed') this._toast('已满级', '#ffcc44');
+      else this._toast(`⚠ 金币不足（需 ${r.cost}，持有 ${this.save.gold || 0}）`, '#ffaa66');
     });
 
-    // 升品（契约碎片简化为钻石消耗）
+    // 升品（钻石）：引擎内原子扣费——此前 UI 先扣钻石再调用，引擎因 contractShards=0 永远失败 → 吞钻石无提示
     const qCost = this.mercs.getUpgradeQualityCost(this.selectedId);
-    const qDiamond = qCost !== null ? qCost * 5 : null;
-    const canQ = qDiamond !== null && (this.save.diamond || 0) >= qDiamond;
+    const canQ = qCost !== null && (this.save.diamond || 0) >= qCost;
     const qBtn = this.scene.add.rectangle(cx + 30, y + 8, 170, 34, canQ ? 0xaa44bb : 0x555566)
       .setInteractive({ useHandCursor: canQ });
     this.detailContainer.add(qBtn);
-    this.detailContainer.add(this.scene.add.text(cx + 30, y + 8, qCost === null ? '品质 MAX' : `⬆ 升品 💎${qDiamond}`, {
+    this.detailContainer.add(this.scene.add.text(cx + 30, y + 8, qCost === null ? '品质 MAX' : `⬆ 升品 💎${qCost}`, {
       fontSize: '12px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0.5));
     qBtn.on('pointerdown', () => {
-      if (!canQ) { this._toast('⚠ 操作无法完成：条件不足'); return; }
-      this.save.diamond -= qDiamond;
-      const r = this.mercs.upgradeQuality(this.selectedId);
+      const r = this.mercs.upgradeQuality(this.selectedId, this.save);
       if (r.success) {
-        this._toast(`⬆ 品质提升：${r.quality}！继承比例提高`);
         this.onPersist?.();
         this.refresh();
+        this._toast(`⬆ 品质提升：${r.quality}！继承比例 ${Math.round((this.mercs.config.inheritRatio[r.quality] || 0) * 100)}% · 花费 ${r.cost}💎`, '#ff88ff');
+      } else if (r.reason === 'maxed') {
+        this._toast('已是最高品质', '#ffcc44');
+      } else {
+        this._toast(`⚠ 钻石不足（需 ${r.cost}，持有 ${r.have ?? (this.save.diamond || 0)}）`, '#ffaa66');
       }
     });
 

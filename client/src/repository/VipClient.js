@@ -11,7 +11,7 @@ export class VipClient {
 
   async getVipInfo() {
     try {
-      const res = await fetch(`${BASE_URL}/vip/info?playerId=${this.playerId}`);
+      const res = await fetch(`${BASE_URL}/vip/info?playerId=${encodeURIComponent(this.playerId)}`);
       if (!res.ok) return null;
       return await res.json();
     } catch {

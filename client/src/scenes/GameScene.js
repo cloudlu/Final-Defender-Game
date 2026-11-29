@@ -19,6 +19,10 @@ import { MercenarySystem } from '../engine/MercenarySystem.js';
 import { GemSystem } from '../engine/GemSystem.js';
 import { VipSystem } from '../engine/VipSystem.js';
 import { ReviveSystem } from '../engine/ReviveSystem.js';
+import { RefreshSystem } from '../engine/RefreshSystem.js';
+import { rollWaveDrop } from '../engine/WaveDrop.js';
+import { StoryLog } from '../engine/StoryLog.js';
+import { StoryOverlay } from '../ui/StoryOverlay.js';
 import { SyncedSaveRepository } from '../repository/SyncedSaveRepository.js';
 
 // v9.3 纯远端：本地存储已移除（原 LEVEL_SAVE_KEY/GLOBAL_SAVE_KEY 常量删除）
@@ -50,6 +54,8 @@ export class GameScene extends Phaser.Scene {
     this.globalUpgradeSystem.save.daily = this.globalUpgradeSystem.save.daily || { lastClaimDate: null, streakDay: 0 };
     this.globalUpgradeSystem.save.vip = this.globalUpgradeSystem.save.vip || { vipLevel: 0, vipExp: 0, goldBonus: 0 };
     this.reviveSystem = new ReviveSystem(this.globalUpgradeSystem.save);
+    // 历史双写修复：顶层孤儿锻造石/图纸并入 equipment（锻造系统读写位置）
+    EquipmentForgeSystem.absorbOrphanMaterials(this.globalUpgradeSystem.save);
     this.forgeSystem = new EquipmentForgeSystem(cfg.equipment, this.globalUpgradeSystem.save.equipment);
     this.vipSystem = new VipSystem(this.globalUpgradeSystem.save.vip);
     // 佣兵系统（v4.4 起替代宠物系统）
@@ -81,7 +87,7 @@ export class GameScene extends Phaser.Scene {
     this.hud = new HudView(this, this.state);
     this.skillBar = new SkillBar(this, this.state);
     // v9.14 平衡调试面板（仅 ?debug=1 激活；生产环境不可见）
-    import('./DebugPanel.js').then(({ DebugPanel }) => {
+    import('../ui/DebugPanel.js').then(({ DebugPanel }) => {
       if (DebugPanel.enabled && !this.debugPanel) {
         this.debugPanel = new DebugPanel(this, this.state);
       }
@@ -96,6 +102,20 @@ export class GameScene extends Phaser.Scene {
 
     // 注：战斗中拾取装备不再弹窗（原版式）——进 pendingLoot 暂存栏，结算页统一处理
 
+    // v9.15 升级刷新：做题（每局 1 次，答对免费）/ 钻石（20 起翻倍，扣全局档）
+    this.refreshSystem = new RefreshSystem(this.globalUpgradeSystem.save);
+    const refreshCap = {
+      onRefresh: () => this.state.getUpgradeOptions(3),
+      canQuiz: () => this.refreshSystem.canQuiz(),
+      issueQuiz: () => this.refreshSystem.issueQuiz(this.state.rng),
+      nextDiamondCost: () => this.refreshSystem.nextDiamondCost(),
+      canDiamond: () => this.refreshSystem.canDiamond(),
+      performDiamond: () => {
+        const cost = this.refreshSystem.performDiamondRefresh();
+        if (cost !== null) this._persistGlobalSave();
+        return cost;
+      },
+    };
     this.upgradeOverlay = new UpgradeOverlay(this, (option) => {
       const before = this.state.getResolvedStats();
       const result = this.state.applyUpgrade(option);
@@ -121,13 +141,18 @@ export class GameScene extends Phaser.Scene {
         this.tweens.add({ targets: ring, radius: 46, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
         audio.levelUp();
       }
-    });
+    }, refreshCap);
 
     this._showBriefing(this.levelRuntime);
     this._createMercSprites();
     this.bindInput();
     // 原版开局节奏：进关立即首次三选一（抢节奏）
     this.time.delayedCall(2600, () => { this.state.pendingLevelUp = true; });
+    // 通关结算两阶段标志：发奖（一次性副作用）/ 面板（可重试），分开以支持自愈重试不重复发奖
+    this._clearedRewarded = false;
+    this._clearedHandled = false;
+    this._clearPendingSince = null;
+    this._storyShowing = false; // 剧情过场守卫（过场期间自愈不得重入）
   }
 
   /** 出战佣兵的局内形象（英雄两侧漂浮，最多 2 位） */
@@ -184,25 +209,63 @@ export class GameScene extends Phaser.Scene {
 
   _onLevelCleared() {
     if (this._clearedHandled) return;
-    this._clearedHandled = true;
-    // 精英难度奖励翻倍（levels.json elite.rewardMultiplier，此前无消费方）
-    const rewardMult = this.levelRuntime.elite
-      ? (this.levelManager.elite?.rewardMultiplier || 2) : 1;
-    // 金币闭环：局内金币结算进全局存档（供全局强化消费）
-    this.globalUpgradeSystem.save.gold = (this.globalUpgradeSystem.save.gold || 0) + Math.round(this.state.gold * rewardMult);
-    // 钻石首奖（仅首次通关）· 精英同乘
-    const firstClear = !this.levelManager.save.cleared[this.levelRuntime.levelId];
-    let diamondReward = firstClear ? (this.levelRuntime.diamondReward || 50) : 0;
-    diamondReward = Math.round(diamondReward * rewardMult);
-    this.globalUpgradeSystem.save.diamond = (this.globalUpgradeSystem.save.diamond || 0) + diamondReward;
-    const result = this.levelManager.completeLevel(this.levelRuntime.levelId, {
-      wallHpLeft: this.state.lives,
-      wallHpMax: this.state.wallHpMax,
-      elite: this.levelRuntime.elite,
-    });
-    this._persistLevelSave();  // 先挂 levelProgress 再统一持久化（v9.1）
-    this._persistGlobalSave(); // 一并推远端
+    // 发奖是一次性副作用（入存档+推远端），必须与"可重试的 UI 创建"分离：UI 抛异常后自愈重试不得重复发奖
+    if (!this._clearedRewarded) {
+      this._clearedRewarded = true;
+      // 精英难度奖励翻倍（levels.json elite.rewardMultiplier，此前无消费方）
+      const rewardMult = this.levelRuntime.elite
+        ? (this.levelManager.elite?.rewardMultiplier || 2) : 1;
+      // 金币闭环：局内金币结算进全局存档（供全局强化消费）
+      this.globalUpgradeSystem.save.gold = (this.globalUpgradeSystem.save.gold || 0) + Math.round(this.state.gold * rewardMult);
+      // 钻石首奖（仅首次通关）· 精英同乘
+      const firstClear = !this.levelManager.save.cleared[this.levelRuntime.levelId];
+      let diamondReward = firstClear ? (this.levelRuntime.diamondReward || 50) : 0;
+      diamondReward = Math.round(diamondReward * rewardMult);
+      this.globalUpgradeSystem.save.diamond = (this.globalUpgradeSystem.save.diamond || 0) + diamondReward;
+      this._clearResult = {
+        rewardMult, diamondReward,
+        ...this.levelManager.completeLevel(this.levelRuntime.levelId, {
+          wallHpLeft: this.state.lives,
+          wallHpMax: this.state.wallHpMax,
+          elite: this.levelRuntime.elite,
+        }),
+      };
+      this._persistLevelSave();  // 先挂 levelProgress 再统一持久化（v9.1）
+      this._persistGlobalSave(); // 一并推远端
+    }
+    const { rewardMult, diamondReward, ...result } = this._clearResult;
     const hasNext = !!this.levelManager.getLevel(this._nextLevelId());
+    // 剧情节点（storyUnlock）：先弹全屏过场，点"继续"再进结算——把剧情从结算页小框提升为"事件"。
+    // 过场期间 _clearedHandled 仍为 false（自愈会重入），用 _storyShowing 守卫；关闭时置 true 并标记已见。
+    const story = this.levelRuntime.storyUnlock;
+    if (story && !this._storyShowing) {
+      this._storyShowing = true;
+      try {
+        const log = new StoryLog(this.levelManager.save, this.globalUpgradeSystem.save);
+        const entries = log.entries();
+        const idx = entries.findIndex(e => e.levelId === this.levelRuntime.levelId);
+        new StoryOverlay(this, {
+          levelId: this.levelRuntime.levelId, text: story,
+          title: StoryLog.extractTitle(story) || this.levelRuntime.name,
+          chapter: this.levelRuntime.levelId.split('-')[0],
+          index: idx + 1, total: entries.length,
+        }, () => {
+          log.markSeen(this.levelRuntime.levelId);
+          this._persistGlobalSave();
+          this._showLevelClear(result, rewardMult, diamondReward, hasNext);
+        });
+        return;
+      } catch (e) {
+        // 过场创建失败：清守卫、直接结算——避免"一次性失败即永久卡死"
+        console.warn('[剧情] 过场创建失败，跳过直接结算:', e?.message || e);
+        this._storyShowing = false;
+      }
+    }
+    this._showLevelClear(result, rewardMult, diamondReward, hasNext);
+  }
+
+  /** 结算页（与剧情过场解耦；剧情关闭后调用） */
+  _showLevelClear(result, rewardMult, diamondReward, hasNext) {
     new LevelClearOverlay(this, {
       ...result,
       levelName: this.levelRuntime.name,
@@ -211,7 +274,8 @@ export class GameScene extends Phaser.Scene {
       goldEarned: Math.round(this.state.gold * rewardMult),
       diamondEarned: diamondReward,
       loot: [...this.state.pendingLoot], // 结算页统一处理本局装备
-      storyUnlock: this.levelRuntime.storyUnlock, // 通关解锁剧情（原版机制）
+      // storyUnlock 已由 StoryOverlay 全屏过场展示（v9.16），结算页不再重复小框
+      storyUnlock: null,
       hasNext,
     }, {
       onRetry: () => this.scene.restart(),
@@ -240,12 +304,17 @@ export class GameScene extends Phaser.Scene {
     }
           this.globalUpgradeSystem.save.equipped[item.slot] = entry.uid;
         } else if (!wear && entry) {
-          this.save.gold = (this.save.gold || 0) + this.forgeSystem.getScrapValue(entry.uid);
-          this.forgeSystem.scrap(entry.uid);
+          // 原 this.save 不存在（GameScene 无此字段）→ 分解抛错且锻造石丢失；改为复用 scrap() 返回值一并入账
+          const r = this.forgeSystem.scrap(entry.uid);
+          const gs = this.globalUpgradeSystem.save;
+          gs.gold = (gs.gold || 0) + r.gold; // 金币在顶层
+          const fsave = this.forgeSystem.save;
+          fsave.forgeStones = (fsave.forgeStones || 0) + r.stones; // 锻造石在 equipment（与洗练扣费同位置）
         }
         this._persistGlobalSave();
       },
     });
+    this._clearedHandled = true; // 面板成功创建后才置位（此前抛异常 → update 自愈可重试）
   }
 
   _nextLevelId() {
@@ -431,6 +500,15 @@ export class GameScene extends Phaser.Scene {
 
   update(time, delta) {
     if (this.state.gameOver) { this.showGameOver(); return; }
+    // 通关态自愈：levelCleared 已置位但结算面板未出（delayedCall 丢失/Clock 停摆/升级面板抢占）超过 1.5s → 强制结算。
+    // levelCleared 会关闭出怪通道（countdown 不再递减），结算是唯一出口，必须幂等可达（v9.4 自愈思路同源）
+    if (this.state.levelCleared && !this._clearedHandled) {
+      this._clearPendingSince = this._clearPendingSince ?? time;
+      if (time - this._clearPendingSince > 1500) {
+        console.warn('[自愈] 通关结算未触发，强制结算');
+        this._onLevelCleared();
+      }
+    }
     if (this._anyOverlayVisible()) {
       // v9.4 自愈：覆盖层 visible 卡死 >60s（无玩家交互且无 render 异常）强制复位——
       // 防御"怪不出+倒计时冻结"的永久冻结态
@@ -448,7 +526,7 @@ export class GameScene extends Phaser.Scene {
     // 升级三选一：打断战斗，优先于一切
     if (this.state.pendingLevelUp) {
       this._overlayJustOpenedAt = this.time.now;
-      this.upgradeOverlay.show(this.state.player.getUpgradeOptions(3));
+      this.upgradeOverlay.show(this.state.getUpgradeOptions(3));
       return;
     }
 
@@ -486,18 +564,20 @@ export class GameScene extends Phaser.Scene {
 
     if (waveResult?.type === 'waveComplete') {
       this.state.gold += waveResult.goldBonus;
-      // 波次通关小概率掉锻造石/图纸（材料获取途径）
-      if (this.rng_flag === undefined) { this.rng_flag = 0; }
-      if (Math.random() < 0.18) {
-        const stones = 1 + Math.floor(Math.random() * 3);
-        this.globalUpgradeSystem.save.forgeStones = (this.globalUpgradeSystem.save.forgeStones || 0) + stones;
-        this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 80, `⚒️ 锻造石 +${stones}`, '#88ddff', 12);
+      // 波次通关材料掉落（配置驱动 + seeded rng）：锻造石保底+概率加成 ×VIP 倍率，图纸概率
+      const drop = rollWaveDrop(this.state.balance.waveDrops, this.state.rng, this.vipSystem?.stoneDropMult ?? 1);
+      // 锻造石/图纸统一写入 equipment（锻造系统读写位置），此前写顶层导致与洗练扣费永不同步
+      const fsave = this.forgeSystem.save;
+      if (drop.stones > 0) {
+        fsave.forgeStones = (fsave.forgeStones || 0) + drop.stones;
+        this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 80, `⚒️ 锻造石 +${drop.stones}${drop.bonus ? '（额外）' : ''}`, '#88ddff', 12);
       }
-      if (Math.random() < 0.10) {
-        const notes = 1 + Math.floor(Math.random() * 2);
-        this.globalUpgradeSystem.save.gunNotes = (this.globalUpgradeSystem.save.gunNotes || 0) + notes;
-        this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 100, `📜 枪械图纸 +${notes}`, '#ffcc88', 12);
+      if (drop.notes > 0) {
+        fsave.gunNotes = (fsave.gunNotes || 0) + drop.notes;
+        this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 100, `📜 枪械图纸 +${drop.notes}`, '#ffcc88', 12);
       }
+      // 掉落即持久化：中途退出（关浏览器/回菜单）不丢材料
+      if (drop.stones > 0 || drop.notes > 0) this._persistGlobalSave();
       this.showWaveComplete(waveResult.wave, waveResult.goldBonus, waveResult.perfectWave);
       if (waveResult.levelCleared) {
         this.time.delayedCall(1200, () => this._onLevelCleared());

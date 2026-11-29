@@ -76,4 +76,39 @@ describe('LevelManager', () => {
     }
     expect(lm.getLevelList().length).toBe(levelsDataDyn.levels.length);
   });
+
+  describe('getLatestLevelIndex（进章节自动定位到最新进度页）', () => {
+    const s1 = levelsData.levels.filter(l => l.id.startsWith('S1')).map(l => l.id);
+    const clearN = (n) => {
+      const save = { cleared: {}, stars: {}, eliteUnlocked: false };
+      const lm = new LevelManager(levelsData, save);
+      for (let i = 0; i < n; i++) lm.completeLevel(s1[i], { wallHpLeft: 20, wallHpMax: 20 });
+      return lm;
+    };
+
+    it('全新存档：指向第一关', () => {
+      expect(clearN(0).getLatestLevelIndex(s1)).toBe(0);
+    });
+
+    it('打了 N 关：指向第 N+1 关（第一个未通关的已解锁关）', () => {
+      expect(clearN(1).getLatestLevelIndex(s1)).toBe(1);
+      expect(clearN(7).getLatestLevelIndex(s1)).toBe(7);
+      expect(clearN(40).getLatestLevelIndex(s1)).toBe(40);
+    });
+
+    it('章节全通：指向最后一关', () => {
+      expect(clearN(s1.length).getLatestLevelIndex(s1)).toBe(s1.length - 1);
+    });
+
+    it('中间漏关但后续已解锁（非线性解锁图）：仍指向第一个未通关的已解锁关', () => {
+      // 当前关卡表是线性链，用 mock 解锁判定构造非线性状态：1、2 通关，3 未通关，4 已解锁
+      const lm = clearN(2);
+      lm.isUnlocked = (id) => id !== s1[4];
+      expect(lm.getLatestLevelIndex(s1)).toBe(2);
+    });
+
+    it('空数组返回 -1', () => {
+      expect(clearN(0).getLatestLevelIndex([])).toBe(-1);
+    });
+  });
 });

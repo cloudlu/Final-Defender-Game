@@ -60,12 +60,64 @@ describe('MercenarySystem', () => {
     expect(m.levelUp('merc_mg', 999999).reason).toBe('maxed');
   });
 
-  it('quality upgrade raises inherit tier', () => {
+  it('quality upgrade raises inherit tier (钻石原子扣费)', () => {
     const m = new MercenarySystem(mercData.mercenaries, freshSave());
     m.acquire('merc_mg'); // 精良
-    m.save.owned['merc_mg'].contractShards = 100;
-    const r = m.upgradeQuality('merc_mg');
+    const save = { diamond: 100 };
+    expect(m.getUpgradeQualityCost('merc_mg')).toBe(100); // 精良→卓越：20 × 5
+    const r = m.upgradeQuality('merc_mg', save);
     expect(r.success).toBe(true);
-    expect(r.quality).toBe('卓越'); // 精良 → 卓越
+    expect(r.quality).toBe('卓越');
+    expect(r.cost).toBe(100);
+    expect(save.diamond).toBe(0); // 引擎内扣费
+  });
+
+  describe('v9.17 回归：升品"点了没反应"（实为吞钻石）', () => {
+    it('钻石不足 → poor，不扣费不升品，返回 have 供 UI 提示', () => {
+      const m = new MercenarySystem(mercData.mercenaries, freshSave());
+      m.acquire('merc_mg');
+      const save = { diamond: 99 };
+      const r = m.upgradeQuality('merc_mg', save);
+      expect(r.success).toBe(false);
+      expect(r.reason).toBe('poor');
+      expect(r.cost).toBe(100);
+      expect(r.have).toBe(99);
+      expect(save.diamond).toBe(99);
+      expect(m.save.owned['merc_mg'].quality).toBe('精良');
+    });
+
+    it('不传余额 → 视为无限（仅测试/脚本用），仍升品', () => {
+      const m = new MercenarySystem(mercData.mercenaries, freshSave());
+      m.acquire('merc_mg');
+      expect(m.upgradeQuality('merc_mg').success).toBe(true);
+    });
+
+    it('逐档升到顶：价格 100/200/300/400/500，满后 maxed', () => {
+      const m = new MercenarySystem(mercData.mercenaries, freshSave());
+      m.acquire('merc_mg');
+      const save = { diamond: 99999 };
+      const costs = [];
+      let r;
+      while ((r = m.upgradeQuality('merc_mg', save)).success) costs.push(r.cost);
+      expect(costs).toEqual([100, 200, 300, 400, 500]);
+      expect(m.save.owned['merc_mg'].quality).toBe('绝世+3');
+      expect(save.diamond).toBe(99999 - 1500);
+      expect(m.upgradeQuality('merc_mg', save).reason).toBe('maxed');
+      expect(m.getUpgradeQualityCost('merc_mg')).toBeNull();
+    });
+
+    it('被动攻击随品质提升（拥有即生效）', () => {
+      const m = new MercenarySystem(mercData.mercenaries, freshSave());
+      m.acquire('merc_mg');
+      const before = m.getTotalPassiveAttack();
+      m.upgradeQuality('merc_mg', { diamond: 1000 });
+      expect(m.getTotalPassiveAttack()).toBeGreaterThan(before);
+    });
+
+    it('未拥有/未知 id → null/maxed 不抛错', () => {
+      const m = new MercenarySystem(mercData.mercenaries, freshSave());
+      expect(m.getUpgradeQualityCost('ghost')).toBeNull();
+      expect(m.upgradeQuality('ghost', { diamond: 0 }).reason).toBe('maxed');
+    });
   });
 });

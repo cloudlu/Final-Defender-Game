@@ -20,6 +20,13 @@
     "oneStar": 0.01
   },
   "perfectWaveBonus": 30,
+  "waveDrops": {
+    "stoneBase": [1, 2],
+    "stoneBonusChance": 0.35,
+    "stoneBonus": [2, 4],
+    "noteChance": 0.15,
+    "noteAmount": [1, 2]
+  },
   "dailyRewards": {
     "cycle": [
       {

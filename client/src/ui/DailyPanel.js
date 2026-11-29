@@ -42,7 +42,7 @@ export class DailyPanel {
       if (!r.success) return;
       this.onPersist?.();
       this.scene.cameras.main.flash(300, 150, 255, 200);
-      const icon = r.reward.type === 'gold' ? '💰' : '💎';
+      const icon = { gold: '💰', diamond: '💎', stone: '⚒️', notes: '📜' }[r.reward.type] || '🎁';
       const popup = this.scene.add.text(cx, height / 2, `${icon} +${r.reward.amount}`, {
         fontSize: '26px', fill: '#ffdd44', fontFamily: 'Arial', fontStyle: 'bold',
         stroke: '#000000', strokeThickness: 3,

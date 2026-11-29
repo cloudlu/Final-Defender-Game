@@ -63,6 +63,8 @@ export class DailyRewardSystem {
    * 领取今日奖励。
    * @returns {{ success, reward: {type, amount, day} , balances }} 或 { success: false }
    * 余额由调用方传入（全局档），奖励直接累加。
+   * 锻造石/图纸写入 balances.equipment（锻造系统所在子对象，与洗练/升品的读写位置一致）；
+   * 无 equipment 字段时退回顶层（兼容旧调用方/测试）。
    */
   claim(balances) {
     if (!this.canClaim()) return { success: false, reason: 'already_claimed' };
@@ -72,8 +74,13 @@ export class DailyRewardSystem {
 
     if (reward.type === 'gold') balances.gold = (balances.gold || 0) + reward.amount;
     else if (reward.type === 'diamond') balances.diamond = (balances.diamond || 0) + reward.amount;
-    else if (reward.type === 'stone') balances.forgeStones = (balances.forgeStones || 0) + reward.amount;
-    else if (reward.type === 'notes') balances.gunNotes = (balances.gunNotes || 0) + reward.amount;
+    else if (reward.type === 'stone') {
+      const bag = balances.equipment || balances;
+      bag.forgeStones = (bag.forgeStones || 0) + reward.amount;
+    } else if (reward.type === 'notes') {
+      const bag = balances.equipment || balances;
+      bag.gunNotes = (bag.gunNotes || 0) + reward.amount;
+    }
 
     // 连签推进（同池循环）
     this.save.streakDay = day;

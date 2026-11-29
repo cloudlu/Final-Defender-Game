@@ -42,6 +42,22 @@ export class LevelManager {
     return this.elite ? !!this.save.cleared[this.elite.unlockAfter] : false;
   }
 
+  /**
+   * 一组关卡 id 中的"最新进度"索引：第一个已解锁且未通关的关卡；全部通关则指向最后一关。
+   * 用于进入章节时直接定位到玩家当前所在页，免去手动翻页。
+   * @param {string[]} levelIds 按展示顺序排列的关卡 id
+   * @returns {number} 索引；空数组返回 -1
+   */
+  getLatestLevelIndex(levelIds) {
+    let lastUnlocked = -1;
+    for (let i = 0; i < levelIds.length; i++) {
+      const unlocked = this.isUnlocked(levelIds[i]);
+      if (unlocked) lastUnlocked = i;
+      if (unlocked && !this.save.cleared[levelIds[i]]) return i;
+    }
+    return lastUnlocked;
+  }
+
   /** 开始关卡：返回运行时关卡状态（WaveManager 消费） */
   startLevel(levelId, { elite = false } = {}) {
     const lv = this.getLevel(levelId);

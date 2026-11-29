@@ -1,59 +1,75 @@
 import { describe, it, expect } from 'vitest';
 import { BossManager, RAGE_CONFIG } from './BossManager.js';
+import bossesData from '../data/boss.json';
 
-/** v9.9 回归：BOSS 狂暴（原版对齐——6 分钟或血量 20% 触发，无敌+4 速 15 秒） */
+/**
+ * BOSS 狂暴机制（v9.18 调整后）：
+ *  - 触发：仅存活 ≥6 分钟（软时限）；血量阈值已禁用（null）——此前血 <20% 即狂暴，惩罚高输出
+ *  - 效果：无敌 + 速度 ×2 持续 15s（原 ×4，在 12 行短战场必撞墙）
+ */
 describe('BOSS 狂暴机制', () => {
   const mkBoss = (hp = 1000) => ({
     id: 'boss_king', name: '胖尸王', alive: true, isBoss: true,
     hp, maxHp: hp, bossSkills: [], bossSkillTimers: {},
     speedBurst: { multiplier: 1, timer: 0, warnTimer: 0 },
   });
+  /** 快进到狂暴触发（存活时间达到 timeTriggerSec），返回是否触发 */
+  const advanceToRage = (mgr, boss) => {
+    const frames = Math.ceil(RAGE_CONFIG.timeTriggerSec * 30) + 2;
+    for (let i = 0; i < frames; i++) {
+      const ev = mgr.update(1 / 30, {});
+      if (ev.find(e => e.type === 'rage')) return true;
+    }
+    return false;
+  };
 
-  it('血量降至 20% 触发狂暴：无敌+速度倍率+15s 时长', () => {
+  it('存活 6 分钟触发狂暴：无敌+速度倍率 ×2+15s 时长', () => {
     const mgr = new BossManager();
     const boss = mkBoss(1000);
+    boss.hp = 900; // 血量 90%：与血量无关，仅由时间触发
     mgr.register(boss);
-    boss.hp = 150; // 15% < 20%
-    const events = mgr.update(1 / 30, {});
-    const rage = events.find(e => e.type === 'rage');
-    expect(rage).toBeTruthy();
-    expect(rage.duration).toBe(RAGE_CONFIG.duration);
+    expect(advanceToRage(mgr, boss)).toBe(true);
     expect(boss._rage).toBeTruthy();
     expect(boss.invulnerable).toBe(true);
-    expect(boss._rageSpeedMult).toBe(RAGE_CONFIG.speedMult);
+    expect(boss._rageSpeedMult).toBe(2);
+    expect(RAGE_CONFIG.duration).toBe(10);
+    expect(RAGE_CONFIG.speedMult).toBe(2);
   });
 
-  it('狂暴期间无敌（_rage 态激活）', () => {
+  it('A 回归：血量降至任意低（甚至 1%）也不触发狂暴——不再惩罚高输出', () => {
     const mgr = new BossManager();
     const boss = mkBoss(1000);
     mgr.register(boss);
-    boss.hp = 100;
-    mgr.update(1 / 30, {}); // 触发狂暴
-    expect(boss._rage).toBeTruthy();
-    expect(boss.invulnerable).toBe(true);
+    boss.hp = 10; // 1%
+    for (let i = 0; i < 30 * 60; i++) mgr.update(1 / 30, {}); // 1 分钟
+    expect(boss._rage).toBeFalsy();
+    expect(boss.invulnerable).toBeUndefined();
+    expect(RAGE_CONFIG.hpTriggerPct == null || RAGE_CONFIG.hpTriggerPct === 0).toBe(true);
   });
 
   it('狂暴结束解除无敌并派发 rageEnd', () => {
     const mgr = new BossManager();
     const boss = mkBoss(1000);
     mgr.register(boss);
-    boss.hp = 100;
-    mgr.update(1 / 30, {});
+    advanceToRage(mgr, boss);
     expect(boss._rage).toBeTruthy();
-    // 快进 15 秒 +1 帧容差（浮点）
     for (let i = 0; i < RAGE_CONFIG.duration * 30 + 2; i++) mgr.update(1 / 30, {});
     expect(boss._rage).toBeFalsy();
     expect(boss.invulnerable).toBe(false);
   });
 
-  it('未达触发条件不狂暴', () => {
+  it('每场仅一次：狂暴结束后再等 6 分钟不再触发', () => {
     const mgr = new BossManager();
     const boss = mkBoss(1000);
     mgr.register(boss);
-    boss.hp = 500; // 50%
-    const events = mgr.update(1 / 30, {});
-    expect(events.find(e => e.type === 'rage')).toBeFalsy();
+    advanceToRage(mgr, boss);
+    for (let i = 0; i < RAGE_CONFIG.duration * 30 + 2; i++) mgr.update(1 / 30, {});
     expect(boss._rage).toBeFalsy();
+    let rageAgain = false;
+    for (let i = 0; i < RAGE_CONFIG.timeTriggerSec * 30; i++) {
+      if (mgr.update(1 / 30, {}).find(e => e.type === 'rage')) { rageAgain = true; break; }
+    }
+    expect(rageAgain).toBe(false);
   });
 
   it('狂暴期间常规技能暂停', () => {
@@ -61,10 +77,35 @@ describe('BOSS 狂暴机制', () => {
     const boss = mkBoss(1000);
     boss.bossSkills = [{ type: 'summon', interval: 9, enemyId: 'enemy_basic', count: 1 }];
     mgr.register(boss);
-    boss.hp = 100;
-    mgr.update(1 / 30, {}); // 触发狂暴
-    for (let i = 0; i < 400; i++) mgr.update(1 / 30, {}); // 快进 13 秒（< 15s 狂暴内）
-    // 狂暴未结束时 summon 计时被冻结（break 跳过），不应有 bossSummon 事件
+    let sawSummonDuringRage = false;
+    const rageFrames = Math.ceil(RAGE_CONFIG.timeTriggerSec * 30) + 2;
+    const frames = rageFrames + Math.floor(RAGE_CONFIG.duration * 30) - 60; // 触发后 ~8s（< 10s 狂暴内）
+    for (let i = 0; i < frames; i++) {
+      const ev = mgr.update(1 / 30, {});
+      if (boss._rage && ev.find(e => e.type === 'bossSummon')) sawSummonDuringRage = true;
+    }
     expect(boss._rage).toBeTruthy();
+    expect(sawSummonDuringRage).toBe(false);
+  });
+
+  it('B 回归：×2 速 10s 内所有 BOSS 都走不到城墙（12 行，从 row 0 起）', () => {
+    expect(RAGE_CONFIG.speedMult).toBe(2);
+    expect(RAGE_CONFIG.duration).toBe(10);
+    for (const b of bossesData.bosses) {
+      const dist = b.speed * RAGE_CONFIG.speedMult * RAGE_CONFIG.duration;
+      expect(dist, `${b.id} 狂暴 ${RAGE_CONFIG.duration}s 走 ${dist.toFixed(1)} 行`).toBeLessThan(12);
+    }
+  });
+
+  it('B 回归（边界）：×2 速仍保留威胁——从 row 6 起狂暴的 BOSS 多数能到墙', () => {
+    const reaching = bossesData.bosses.filter(b => b.speed * RAGE_CONFIG.speedMult * RAGE_CONFIG.duration >= 6);
+    expect(reaching.length).toBe(bossesData.bosses.length); // 全部：从半场起狂暴都能撞墙，不是"无害化"
+  });
+
+  it('反例锁定：若恢复 ×4 速或 15s，测试会揭示撞墙——防止有人改回原版数值而不自知', () => {
+    const wouldHitWall = (mult, dur) => bossesData.bosses.filter(b => b.speed * mult * dur >= 12).length;
+    expect(wouldHitWall(4, 15)).toBe(10); // 原配置：全部撞墙（这就是修复前的 bug 现象）
+    expect(wouldHitWall(2, 15)).toBe(9);  // 仅改速度不够
+    expect(wouldHitWall(2, 10)).toBe(0);  // 当前配置：全部安全
   });
 });

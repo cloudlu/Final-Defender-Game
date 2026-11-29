@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { EquipmentForgeSystem, QUALITY_ORDER, QUALITY_NAMES } from './EquipmentForgeSystem.js';
+import { EquipmentForgeSystem, QUALITY_ORDER, QUALITY_NAMES, ROLL_POOL } from './EquipmentForgeSystem.js';
+import { SeededRNG } from './SeededRNG.js';
 import equipmentData from '../data/equipment.json';
 
 const freshSave = () => ({
@@ -57,15 +58,223 @@ describe('EquipmentForgeSystem (v7.2 属性容器重构)', () => {
     expect(a.affixes.length).toBe(4); // 彩 4 条
   });
 
-  it('reroll refreshes specific affix; locked affix skipped; costs stones', () => {
+  it('reroll: 对齐原版整条重掷（类型+数值）、锁定条跳过、扣基础价', () => {
     const s = new EquipmentForgeSystem(equipmentData, freshSave());
     const a = s.generate({ slot: 'weapon', tier: 1, quality: 'blue', rngLike: rng01 });
     s.save.forgeStones = 100;
-    const r = s.rerollSlot(a.uid, 0, rng01);
+    const before = { ...a.affixes[0] };
+    const r = s.rerollSlot(a.uid, 0, { next: () => 0.999 }); // 高随机 → 必出与 rng01(=0) 不同的词条/数值
     expect(r.success).toBe(true);
-    expect(s.save.forgeStones).toBe(80);
+    expect(s.save.forgeStones).toBe(100 - EquipmentForgeSystem.REROLL_COST);
+    expect(r.cost).toBe(EquipmentForgeSystem.REROLL_COST);
+    expect(r.prev).toEqual(before);               // 返回旧词条供 UI 显示"旧→新"
+    expect(a.affixes[0].poolId).not.toBe(before.poolId); // 类型变了（整条重掷，非仅数值）
+    expect(a.affixes[0].name).toBe(ROLL_POOL[ROLL_POOL.length - 1].name);
+    expect(a.affixes[0].value).toBeGreaterThan(before.value); // 数值也重掷（偏高区间）
+    const afterFirst = s.save.forgeStones;
     a.affixes[0].locked = true;
     expect(s.rerollSlot(a.uid, 0, rng01).reason).toBe('locked');
+    expect(s.save.forgeStones).toBe(afterFirst); // 锁定不扣费
+  });
+
+  it('reroll 允许同词条重复出现（原版"三条物理系攻击力"）', () => {
+    const s = new EquipmentForgeSystem(equipmentData, freshSave());
+    const a = s.generate({ slot: 'weapon', tier: 1, quality: 'red', rngLike: rng01 }); // 红 3 条
+    s.save.forgeStones = 1000;
+    // 洗到三条都是同一词条（rng 恒 0 → 永远抽 ROLL_POOL[0]）
+    for (let i = 0; i < 3; i++) s.rerollSlot(a.uid, i, rng01);
+    const ids = a.affixes.map(x => x.poolId);
+    expect(new Set(ids).size).toBe(1);
+    expect(ids[0]).toBe(ROLL_POOL[0].id);
+  });
+
+  it('reroll 余额不足 → 不扣费不改词条；cost 随失败返回', () => {
+    const s = new EquipmentForgeSystem(equipmentData, freshSave());
+    const a = s.generate({ slot: 'weapon', tier: 1, quality: 'blue', rngLike: rng01 });
+    s.save.forgeStones = 9; // 基础价 10（v9.16）
+    const before = JSON.stringify(a.affixes[0]);
+    const r = s.rerollSlot(a.uid, 0, rng01);
+    expect(r.success).toBe(false);
+    expect(r.reason).toBe('poor_stones');
+    expect(r.cost).toBe(10);
+    expect(s.save.forgeStones).toBe(9);
+    expect(JSON.stringify(a.affixes[0])).toBe(before);
+  });
+
+  it('基础消耗 10；VIP 折扣按比例向下取整（VIP15 ×0.7 → 7），下限 1', () => {
+    const s = new EquipmentForgeSystem(equipmentData, freshSave());
+    expect(EquipmentForgeSystem.REROLL_COST).toBe(10);
+    expect(s.getRerollCost()).toBe(10);
+    expect(s.getRerollCost(1)).toBe(10);
+    expect(s.getRerollCost(0.7)).toBe(7);
+    expect(s.getRerollCost(0.9)).toBe(9);
+    expect(s.getRerollCost(0.05)).toBe(1);
+    // 实扣按折扣价
+    const a = s.generate({ slot: 'coat', tier: 1, quality: 'blue', rngLike: rng01 });
+    s.save.forgeStones = 10;
+    expect(s.rerollSlot(a.uid, 0, rng01, 0.7).cost).toBe(7);
+    expect(s.save.forgeStones).toBe(3);
+  });
+
+  describe('一键洗练 rerollAll（🔒 锁定条保留——锁定的意义所在）', () => {
+    it('重掷全部未锁定条，锁定条类型/数值不变；消耗 = 单价 × 未锁定数', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'weapon', tier: 1, quality: 'red', rngLike: rng01 }); // 红 3 条
+      s.save.forgeStones = 1000;
+      // 第 1 条洗成 0.999（高值）后锁定
+      s.rerollSlot(a.uid, 0, { next: () => 0.999 });
+      a.affixes[0].locked = true;
+      const lockedSnap = JSON.stringify(a.affixes[0]); // 锁定后再拍快照
+      const r = s.rerollAll(a.uid, { next: () => 0.5 });
+      expect(r.success).toBe(true);
+      expect(r.results.length).toBe(2);           // 只洗了 2 条
+      expect(r.cost).toBe(20);                     // 10 × 2
+      expect(s.save.forgeStones).toBe(1000 - 10 - 20); // 单条洗 10 + 一键洗 20（均无折扣）
+      expect(JSON.stringify(a.affixes[0])).toBe(lockedSnap); // 锁定条原样
+      expect(a.affixes[0].locked).toBe(true);
+      expect(r.results.map(x => x.idx)).toEqual([1, 2]);
+    });
+
+    it('全部锁定 → all_locked，不扣费', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'coat', tier: 1, quality: 'purple', rngLike: rng01 });
+      a.affixes.forEach(x => { x.locked = true; });
+      s.save.forgeStones = 100;
+      const r = s.rerollAll(a.uid);
+      expect(r.success).toBe(false);
+      expect(r.reason).toBe('all_locked');
+      expect(s.save.forgeStones).toBe(100);
+    });
+
+    it('余额不足 → 原子失败：不扣费、任何条都不变', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'coat', tier: 1, quality: 'red', rngLike: rng01 }); // 3 条
+      s.save.forgeStones = 25; // 需要 30
+      const snap = JSON.stringify(a.affixes);
+      const r = s.rerollAll(a.uid);
+      expect(r.success).toBe(false);
+      expect(r.reason).toBe('poor_stones');
+      expect(r.cost).toBe(30);
+      expect(s.save.forgeStones).toBe(25);
+      expect(JSON.stringify(a.affixes)).toBe(snap);
+    });
+
+    it('VIP 折扣作用于一键洗练总价', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'coat', tier: 1, quality: 'red', rngLike: rng01 }); // 3 条
+      s.save.forgeStones = 100;
+      const r = s.rerollAll(a.uid, null, 0.7); // 单价 7 × 3 = 21
+      expect(r.cost).toBe(21);
+      expect(s.save.forgeStones).toBe(79);
+    });
+
+    it('不存在的装备 → no_entry', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      expect(s.rerollAll('nope').reason).toBe('no_entry');
+    });
+  });
+
+  describe('精炼 refineSlot（v9.17：锁词条类型，只重掷数值）', () => {
+    it('类型不变、数值在词条池范围内重掷、消耗 = 洗练价 ×1.5', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'weapon', tier: 1, quality: 'blue', rngLike: rng01 }); // rng01 → ROLL_POOL[0]=atk
+      s.save.forgeStones = 100;
+      const before = { ...a.affixes[0] };
+      expect(before.poolId).toBe(ROLL_POOL[0].id);
+      const r = s.refineSlot(a.uid, 0, { next: () => 0.999 }); // 高随机 → 数值靠近上限
+      expect(r.success).toBe(true);
+      expect(r.cost).toBe(15); // 10 × 1.5
+      expect(s.save.forgeStones).toBe(85);
+      expect(a.affixes[0].poolId).toBe(before.poolId); // 类型锁定
+      expect(a.affixes[0].name).toBe(before.name);
+      expect(a.affixes[0].stat).toBe(before.stat);
+      const [lo, hi] = ROLL_POOL[0].range;
+      expect(a.affixes[0].value).toBeGreaterThanOrEqual(lo);
+      expect(a.affixes[0].value).toBeLessThanOrEqual(hi);
+      expect(a.affixes[0].value).toBeGreaterThan(before.value); // 0 → 高值
+      expect(r.prev).toEqual(before);
+    });
+
+    it('多轮精炼：类型永远不变，数值始终落在池范围', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'coat', tier: 1, quality: 'red', rngLike: rng01 }); // 红 3 条
+      s.save.forgeStones = 100000;
+      const rng = new SeededRNG(42);
+      const types = a.affixes.map(x => x.poolId);
+      for (let round = 0; round < 50; round++) {
+        for (let i = 0; i < 3; i++) {
+          const r = s.refineSlot(a.uid, i, rng);
+          expect(r.success).toBe(true);
+        }
+      }
+      expect(a.affixes.map(x => x.poolId)).toEqual(types);
+      for (const x of a.affixes) {
+        const pool = ROLL_POOL.find(p => p.id === x.poolId);
+        const [lo, hi] = pool.range;
+        expect(x.value).toBeGreaterThanOrEqual(lo);
+        expect(x.value).toBeLessThanOrEqual(hi);
+      }
+    });
+
+    it('VIP 折扣：VIP15（×0.7）→ ceil(10×1.5×0.7)=11', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      expect(s.getRefineCost()).toBe(15);
+      expect(s.getRefineCost(1)).toBe(15);
+      expect(s.getRefineCost(0.7)).toBe(11);
+      expect(s.getRefineCost(0.5)).toBe(8);
+      expect(s.getRefineCost(0.01)).toBe(1);
+    });
+
+    it('🔒 锁定条不可精炼；余额不足不扣费', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'coat', tier: 1, quality: 'blue', rngLike: rng01 });
+      s.save.forgeStones = 14; // 需要 15
+      const snap = JSON.stringify(a.affixes[0]);
+      const r = s.refineSlot(a.uid, 0, rng01);
+      expect(r.reason).toBe('poor_stones');
+      expect(r.cost).toBe(15);
+      expect(s.save.forgeStones).toBe(14);
+      expect(JSON.stringify(a.affixes[0])).toBe(snap);
+      s.save.forgeStones = 100;
+      a.affixes[0].locked = true;
+      expect(s.refineSlot(a.uid, 0, rng01).reason).toBe('locked');
+      expect(s.save.forgeStones).toBe(100);
+    });
+
+    it('未知 poolId → unknown_pool 不扣费；不存在的词条 → no_roll', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'coat', tier: 1, quality: 'blue', rngLike: rng01 });
+      s.save.forgeStones = 100;
+      a.affixes[0].poolId = 'ghost';
+      expect(s.refineSlot(a.uid, 0, rng01).reason).toBe('unknown_pool');
+      expect(s.save.forgeStones).toBe(100);
+      expect(s.refineSlot(a.uid, 7, rng01).reason).toBe('no_roll');
+      expect(s.refineSlot('nope', 0, rng01).reason).toBe('no_roll');
+    });
+
+    it('白装精炼无品质偏移：数值 = 0.4×rand×范围（bias 0）', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'coat', tier: 1, quality: 'green', rngLike: rng01 }); // 绿 1 条，bias=1/6
+      // 用白装验证 bias=0：临时改品质
+      a.quality = 'white';
+      s.save.forgeStones = 100;
+      const pool = ROLL_POOL[0];
+      s.refineSlot(a.uid, 0, { next: () => 0.5 });
+      const [lo, hi] = pool.range;
+      expect(a.affixes[0].value).toBeCloseTo(lo + (hi - lo) * 0.4 * 0.5, 2);
+    });
+  });
+
+  it('_rollAffix 三处同源：generate / 升品补 roll / 洗练 产出结构一致', () => {
+    const s = new EquipmentForgeSystem(equipmentData, freshSave());
+    const a = s.generate({ slot: 'coat', tier: 1, quality: 'white', rngLike: rng01 });
+    expect(a.affixes.length).toBe(0);
+    s.save.forgeStones = 1000;
+    s.upgradeQuality(a.uid); // 白→绿，补 1 条
+    const keys = Object.keys(a.affixes[0]).sort();
+    expect(keys).toEqual(['locked', 'name', 'pct', 'poolId', 'stat', 'type', 'value']);
+    const b = s.generate({ slot: 'coat', tier: 1, quality: 'green', rngLike: rng01 });
+    expect(Object.keys(b.affixes[0]).sort()).toEqual(keys);
   });
 
   it('scrap returns gold + stones by quality/tier', () => {
@@ -143,5 +352,45 @@ describe('EquipmentForgeSystem (v7.2 属性容器重构)', () => {
     expect(s.upgradeResearch(5).reason).toBe('poor_notes');
     expect(s.upgradeResearch(10).level).toBe(1);
     expect(s.getResearchMultiplier()).toBeCloseTo(1.05, 5);
+  });
+});
+
+describe('锻造石双写修复（absorbOrphanMaterials）', () => {
+  it('顶层孤儿字段并入 equipment（取和），并清除顶层', () => {
+    const g = { forgeStones: 52, gunNotes: 22, equipment: { forgeStones: 3, gunNotes: 1 } };
+    const moved = EquipmentForgeSystem.absorbOrphanMaterials(g);
+    expect(moved).toEqual({ stones: 52, notes: 22 });
+    expect(g.equipment.forgeStones).toBe(55);
+    expect(g.equipment.gunNotes).toBe(23);
+    expect(g.forgeStones).toBeUndefined();
+    expect(g.gunNotes).toBeUndefined();
+  });
+
+  it('equipment 缺失时自动创建', () => {
+    const g = { forgeStones: 10 };
+    EquipmentForgeSystem.absorbOrphanMaterials(g);
+    expect(g.equipment.forgeStones).toBe(10);
+  });
+
+  it('无孤儿字段时不动（幂等，重复调用安全）', () => {
+    const g = { equipment: { forgeStones: 7, gunNotes: 2 } };
+    expect(EquipmentForgeSystem.absorbOrphanMaterials(g)).toEqual({ stones: 0, notes: 0 });
+    expect(EquipmentForgeSystem.absorbOrphanMaterials(g)).toEqual({ stones: 0, notes: 0 });
+    expect(g.equipment.forgeStones).toBe(7);
+    expect('forgeStones' in g).toBe(false);
+  });
+
+  it('null 安全', () => {
+    expect(EquipmentForgeSystem.absorbOrphanMaterials(null)).toEqual({ stones: 0, notes: 0 });
+  });
+
+  it('端到端回归：存档顶层 52 颗 → 合并后洗练不再提示不足', () => {
+    // 复现玩家现场：顶层有 52（波次掉落写的），equipment 里 0 → 旧代码洗练报"锻造石不足 20"
+    const g = { gold: 0, forgeStones: 52, equipment: { inventory: [], nextUid: 1, forgeLevels: {}, forgeStones: 0 } };
+    EquipmentForgeSystem.absorbOrphanMaterials(g);
+    const s = new EquipmentForgeSystem(equipmentData, g.equipment);
+    const a = s.generate({ slot: 'weapon', tier: 1, quality: 'blue', rngLike: rng01 });
+    expect(s.rerollSlot(a.uid, 0, rng01).success).toBe(true);
+    expect(s.save.forgeStones).toBe(52 - EquipmentForgeSystem.REROLL_COST);
   });
 });

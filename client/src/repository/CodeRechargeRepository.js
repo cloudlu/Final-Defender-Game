@@ -20,13 +20,13 @@ export class CodeRechargeRepository extends IRechargeRepository {
   }
 
   async getHistory(playerId) {
-    const res = await fetch(`${BASE_URL}/recharge/history?playerId=${playerId}`);
+    const res = await fetch(`${BASE_URL}/recharge/history?playerId=${encodeURIComponent(playerId)}`);
     if (!res.ok) throw new Error('Failed to get history');
     return res.json();
   }
 
   async getVipInfo(playerId) {
-    const res = await fetch(`${BASE_URL}/vip/info?playerId=${playerId}`);
+    const res = await fetch(`${BASE_URL}/recharge/vip/info?playerId=${encodeURIComponent(playerId)}`);
     if (!res.ok) throw new Error('Failed to get VIP info');
     return res.json();
   }

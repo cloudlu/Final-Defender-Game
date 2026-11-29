@@ -65,4 +65,16 @@ export class VipSystem {
   getPerkNames() {
     return this.perks.map(p => PERK_NAMES[p] || p);
   }
+
+  // ===== v9.16 材料特权（本作扩展，原版 VIP 为纯功能性；只作用于锻造石产出/洗练消耗，不碰战斗数值）=====
+
+  /** 锻造石掉落倍率：每 3 级 +10%（VIP15 = ×1.5） */
+  get stoneDropMult() {
+    return 1 + Math.floor(this.level / 3) * 0.10;
+  }
+
+  /** 洗练消耗折扣：每级 -2%（VIP15 = ×0.7） */
+  get rerollDiscount() {
+    return Math.max(0.5, 1 - this.level * 0.02);
+  }
 }
