@@ -1,3 +1,4 @@
+import Phaser from 'phaser';
 import { GAME_WIDTH } from '../engine/GridConstants.js';
 import { SKILL_COLORS } from './EffectsLayer.js';
 
@@ -35,13 +36,16 @@ export class SkillBar {
     const lines = this._tooltipFor(skill).split('\n');
     const w = 200, lineH = 17;
     const h = lines.length * lineH + 16;
-    const ty = Math.min(y + 26, this.scene.cameras.main.height - h - 8);
+    const cam = this.scene.cameras.main;
+    const ty = Phaser.Math.Clamp(y + 26, 8, cam.height - h - 8);
+    // 技能栏贴右边缘，提示框向左展开并钳位在画布内
+    const tx = Phaser.Math.Clamp(x - w - 20, 8, cam.width - w - 8);
     const g = this.scene.add.graphics().setDepth(300);
     g.fillStyle(0x000000, 0.92);
-    g.fillRoundedRect(x + 20, ty, w, h, 8);
+    g.fillRoundedRect(tx, ty, w, h, 8);
     g.lineStyle(1, 0x5577aa, 1);
-    g.strokeRoundedRect(x + 20, ty, w, h, 8);
-    const txt = this.scene.add.text(x + 30, ty + 8, this._tooltipFor(skill), {
+    g.strokeRoundedRect(tx, ty, w, h, 8);
+    const txt = this.scene.add.text(tx + 10, ty + 8, this._tooltipFor(skill), {
       fontSize: '12px', fill: '#ddeeff', fontFamily: 'Arial', lineSpacing: 4,
     }).setDepth(301);
     this.tooltip = { g, txt };

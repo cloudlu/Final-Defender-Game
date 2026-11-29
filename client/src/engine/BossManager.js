@@ -15,10 +15,13 @@
  *    empField   电磁场：我方技能冷却 ×(1+cdMult)
  */
 export const RAGE_CONFIG = {
-  timeTriggerSec: 360,   // 6 分钟
-  hpTriggerPct: 0.2,     // 血量 20%
-  duration: 15,
-  speedMult: 4,          // +300%
+  timeTriggerSec: 360,   // 6 分钟（原版软时限：打太慢的惩罚）
+  // v9.18 A：移除血量触发（原 0.2）。此前血 <20% 即狂暴 → 打得越快狂暴越早（惩罚高输出），
+  // 且 ×4 速在 12 行短战场 15s 可走 21~33 行必撞墙，玩家最后 20% 血零操作空间。
+  // 原版本意是"对局 6 分钟后"的软时限，血量阈值仅部分 BOSS 特例。
+  hpTriggerPct: null,    // null/0 = 禁用血量触发
+  duration: 10,          // v9.18 B：15s → 10s。原版 15s 在 12 行短战场必撞墙；10s ×2 速全 BOSS 走 7~11 行到不了墙
+  speedMult: 2,          // v9.18 B：×4 → ×2（原版 +300% 按 12 行短战场折算）
   invulnerable: true,
 };
 
@@ -68,9 +71,11 @@ export class BossManager {
         events.push({ type: 'rageEnd', bossId: boss.id });
       }
     } else if (!boss._rageUsed) {
-      // 触发判定：存活时长 或 血量阈值
+      // 触发判定：存活时长（软时限）；血量阈值仅在配置 >0 时启用（null/0 = 禁用）
       const hpPct = boss.hp / boss.maxHp;
-      if (boss._aliveSec >= RAGE_CONFIG.timeTriggerSec || hpPct <= RAGE_CONFIG.hpTriggerPct) {
+      const byTime = boss._aliveSec >= RAGE_CONFIG.timeTriggerSec;
+      const byHp = RAGE_CONFIG.hpTriggerPct > 0 && hpPct <= RAGE_CONFIG.hpTriggerPct;
+      if (byTime || byHp) {
         boss._rageUsed = true; // 每场一次（原版部分 BOSS 可二次，简化为一次）
         boss._rage = { timeLeft: RAGE_CONFIG.duration };
         if (RAGE_CONFIG.invulnerable) boss.invulnerable = true;

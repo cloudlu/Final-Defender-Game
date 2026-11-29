@@ -31,12 +31,16 @@ function fmtVal(a) {
  * - 宝石挂孔位（部位）：换装备宝石自动保留，无需拆卸重镶（比原版手动拆卸更友好，词条按部位专属的语义不变）
  */
 export class ForgePanel {
-  constructor(scene, forgeSystem, globalSave, { onClose, onPersist, gemSystem = null }) {
+  /** 钻石换锻造石档位（本作扩展：签到/关卡送钻，给免费玩家一条补石通道） */
+  static STONE_PACK = { diamond: 100, stones: 50 };
+
+  constructor(scene, forgeSystem, globalSave, { onClose, onPersist, gemSystem = null, vipSystem = null }) {
     this.scene = scene;
     this.forge = forgeSystem;
     this.save = globalSave;
     this.save.equipped = this.save.equipped || {};
     this.gems = gemSystem;
+    this.vip = vipSystem; // 可选：VIP 洗练折扣（无则原价）
     this.onClose = onClose;
     this.onPersist = onPersist;
     this.activeSlot = null;      // null = 主页；'weapon' 等 = 部位弹窗
@@ -44,6 +48,11 @@ export class ForgePanel {
     this._page = 1;
     this.build();
   }
+
+  /** 洗练折扣（VIP 特权，0.7~1） */
+  get _rerollDiscount() { return this.vip?.rerollDiscount ?? 1; }
+  /** 单条洗练价（已含折扣） */
+  get _rerollCost() { return this.forge.getRerollCost(this._rerollDiscount); }
 
   /** 装备战力评分（与 GemSystem.gemPower 同锚点折算 + 品质/品阶/强化权重） */
   score(entry) {
@@ -92,6 +101,24 @@ export class ForgePanel {
     }).setOrigin(0.5);
     this.container.add(this.resText);
 
+    // 💎 钻石换锻造石（v9.16：洗练缺石时就地补足；100💎 → 50⚒️）
+    const SHOP = ForgePanel.STONE_PACK; // { diamond, stones }
+    const shopBtn = this.scene.add.rectangle(cx + 232, 60, 64, 20, 0x2a5a8a).setInteractive({ useHandCursor: true });
+    this.container.add(shopBtn);
+    this.container.add(this.scene.add.text(cx + 232, 60, `💎${SHOP.diamond}→⚒️${SHOP.stones}`, {
+      fontSize: '9.5px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold',
+    }).setOrigin(0.5));
+    shopBtn.on('pointerdown', () => {
+      const dia = this.save.diamond || 0;
+      if (dia < SHOP.diamond) { this._toast(`⚠ 钻石不足（需 ${SHOP.diamond}，持有 ${dia}）`, '#ffaa66'); return; }
+      this.save.diamond = dia - SHOP.diamond;
+      const fsave = this.forge.save;
+      fsave.forgeStones = (fsave.forgeStones || 0) + SHOP.stones;
+      this.onPersist?.();
+      this.refresh();
+      this._toast(`💎-${SHOP.diamond} → ⚒️+${SHOP.stones}（持有 ${fsave.forgeStones}）`, '#88ddff');
+    });
+
     // ===== 快捷操作行（v8.23：一键合成×2 + 一键穿戴；y=96 在资源行与部位卡之间）=====
     const mkQuick = (idx, label, color, onClick) => {
       // 三按钮等宽 164，间距 12：总宽 3×164+2×12=516 ≤ 540
@@ -128,7 +155,7 @@ export class ForgePanel {
   }
 
   refresh() {
-    this.resText.setText(`💰 ${this.save.gold || 0}    ⚒️ 锻造石 ${this.forge.save.forgeStones || 0}    图纸 ${this.forge.save.gunResearch?.level || 0} 级`);
+    this.resText.setText(`💰 ${this.save.gold || 0}  💎 ${this.save.diamond || 0}  ⚒️ ${this.forge.save.forgeStones || 0}  📜 ${this.forge.save.gunResearch?.level || 0}级`);
     this._buildPage();
     this._buildPopup();
   }
@@ -477,33 +504,81 @@ export class ForgePanel {
       fontSize: '11.5px', fill: rc.color, fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
     // 词条+洗练/锁定（显示 4 条，超出折叠——固定区域高度不随词条数漂移）
+    // v9.16 洗练对齐原版：🎲 重掷整条词条（类型+数值）；🔒锁定 → 一键洗练时保留
     const tierMult = 1 + 0.1 * ((sel.tier || 1) - 1);
     const shownAffixes = (sel.affixes || []).slice(0, 4);
+    const unit = this._rerollCost;
+    const refineUnit = this.forge.getRefineCost(this._rerollDiscount);
+    const vipTag = this._rerollDiscount < 1 ? ` · VIP${this.vip.level} 折扣 -${Math.round((1 - this._rerollDiscount) * 100)}%` : '';
+    this.popupContainer.add(this.scene.add.text(px - 228, dY - 30, `附加属性（🎲洗练 ${unit}⚒️ 换词条 · 🎯精炼 ${refineUnit}⚒️ 锁词条刷数值${vipTag}）`, {
+      fontSize: '10px', fill: '#6688aa', fontFamily: 'Arial',
+    }).setOrigin(0, 0.5));
+    // 一键洗练：重掷全部未锁定条（锁定条保留）——这才是 🔒 的意义
+    const unlockedCnt = (sel.affixes || []).filter(a => !a.locked).length;
+    const allCost = unit * unlockedCnt;
+    const canAll = unlockedCnt > 0 && (this.forge.save.forgeStones || 0) >= allCost;
+    const allBtn = this.scene.add.rectangle(px + 170, dY - 30, 116, 18, canAll ? 0x2a7a4a : 0x2a2f3a)
+      .setInteractive({ useHandCursor: true });
+    this.popupContainer.add(allBtn);
+    this.popupContainer.add(this.scene.add.text(px + 170, dY - 30, unlockedCnt === 0 ? '全部已锁定' : `🔀一键洗练 ${allCost}⚒️`, {
+      fontSize: '9.5px', fill: canAll ? '#fff' : '#667', fontFamily: 'Arial', fontStyle: 'bold',
+    }).setOrigin(0.5));
+    allBtn.on('pointerdown', () => {
+      if (unlockedCnt === 0) { this._toast('⚠ 所有词条已锁定，先解锁', '#ffaa66'); return; }
+      const r = this.forge.rerollAll(sel.uid, null, this._rerollDiscount);
+      if (r.success) {
+        this.onPersist?.();
+        this.refresh();
+        this._toast(`🔀 一键洗练 ${r.results.length} 条 · 花 ${r.cost}⚒️`, '#88ddff');
+      } else if (r.reason === 'poor_stones') {
+        this._toast(`⚠ 锻造石不足（需${r.cost}，持有${this.forge.save.forgeStones || 0}）`, '#ffaa66');
+      }
+    });
     shownAffixes.forEach((a, idx) => {
       const ay = dY + 8 + idx * 20;
       const finalVal = a.pct ? a.value : Math.round(a.value * tierMult * 10) / 10;
       this.popupContainer.add(this.scene.add.text(px - 228, ay, `${affixCn(a.name)} ${a.pct ? `+${fmtVal(a)}` : `+${finalVal}`}${a.locked ? ' 🔒' : ''}`, {
         fontSize: '11px', fill: '#88ff88', fontFamily: 'Arial',
       }).setOrigin(0, 0.5));
-      const canReroll = !a.locked && (this.forge.save.forgeStones || 0) >= 20;
-      const rr = this.scene.add.rectangle(px + 96, ay, 46, 17, canReroll ? 0x2288aa : 0x2a2f3a)
+      const stones = this.forge.save.forgeStones || 0;
+      // 🎲 洗练：换词条（类型+数值全重掷）
+      const canReroll = !a.locked && stones >= unit;
+      const rr = this.scene.add.rectangle(px + 92, ay, 54, 17, canReroll ? 0x2288aa : 0x2a2f3a)
         .setInteractive({ useHandCursor: canReroll });
       this.popupContainer.add(rr);
-      this.popupContainer.add(this.scene.add.text(px + 96, ay, '🎲', { fontSize: '10px' }).setOrigin(0.5));
+      this.popupContainer.add(this.scene.add.text(px + 92, ay, '🎲洗练', { fontSize: '9px', fill: canReroll ? '#fff' : '#556' }).setOrigin(0.5));
       rr.on('pointerdown', () => {
-        const r = this.forge.rerollSlot(sel.uid, idx, null);
+        const r = this.forge.rerollSlot(sel.uid, idx, null, this._rerollDiscount);
         if (r.success) {
           this.onPersist?.();
           this.refresh();
-          this._toast(`🎲 ${affixCn(a.name)} → ${fmtVal(a)}`, '#88ddff');
+          const same = r.prev.poolId === r.affix.poolId;
+          this._toast(`🎲 ${affixCn(r.prev.name)} → ${same ? '' : affixCn(r.affix.name) + ' '}${fmtVal(r.affix)}`, '#88ddff');
         } else {
-          this._toast(r.reason === 'poor_stones' ? `⚠ 锻造石不足（需20）` : '⚠ 词条已锁定', '#ffaa66');
+          this._toast(r.reason === 'poor_stones' ? `⚠ 锻造石不足（需${r.cost ?? unit}，持有${this.forge.save.forgeStones || 0}）` : '⚠ 词条已锁定，先解锁', '#ffaa66');
         }
       });
-      const lk = this.scene.add.rectangle(px + 152, ay, 34, 17, a.locked ? 0xcc8833 : 0x2a3444)
+      // 🎯 精炼：锁词条类型，只刷数值（v9.17）
+      const canRefine = !a.locked && stones >= refineUnit;
+      const rf = this.scene.add.rectangle(px + 150, ay, 46, 17, canRefine ? 0x8a5a2a : 0x2a2f3a)
+        .setInteractive({ useHandCursor: canRefine });
+      this.popupContainer.add(rf);
+      this.popupContainer.add(this.scene.add.text(px + 150, ay, '🎯精炼', { fontSize: '9px', fill: canRefine ? '#fff' : '#556' }).setOrigin(0.5));
+      rf.on('pointerdown', () => {
+        const r = this.forge.refineSlot(sel.uid, idx, null, this._rerollDiscount);
+        if (r.success) {
+          this.onPersist?.();
+          this.refresh();
+          const up = r.affix.value > r.prev.value ? '▲' : r.affix.value < r.prev.value ? '▼' : '=';
+          this._toast(`🎯 ${affixCn(r.affix.name)} ${fmtVal(r.prev)} → ${fmtVal(r.affix)} ${up}`, up === '▲' ? '#88ff88' : '#ffaa66');
+        } else {
+          this._toast(r.reason === 'poor_stones' ? `⚠ 锻造石不足（需${r.cost ?? refineUnit}，持有${this.forge.save.forgeStones || 0}）` : '⚠ 词条已锁定，先解锁', '#ffaa66');
+        }
+      });
+      const lk = this.scene.add.rectangle(px + 203, ay, 30, 17, a.locked ? 0xcc8833 : 0x2a3444)
         .setInteractive({ useHandCursor: true });
       this.popupContainer.add(lk);
-      this.popupContainer.add(this.scene.add.text(px + 152, ay, a.locked ? '🔓' : '🔒', { fontSize: '10px' }).setOrigin(0.5));
+      this.popupContainer.add(this.scene.add.text(px + 203, ay, a.locked ? '🔓' : '🔒', { fontSize: '10px' }).setOrigin(0.5));
       lk.on('pointerdown', () => { this.forge.toggleLock(sel.uid, idx); this.refresh(); });
     });
     const extraAffixes = (sel.affixes || []).length - shownAffixes.length;

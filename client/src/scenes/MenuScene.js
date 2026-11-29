@@ -10,6 +10,8 @@ import { GemSystem } from '../engine/GemSystem.js';
 import { DailyRewardSystem } from '../engine/DailyRewardSystem.js';
 import { VipSystem } from '../engine/VipSystem.js';
 import { VipClient } from '../repository/VipClient.js';
+import { StoryLog } from '../engine/StoryLog.js';
+import { StoryPanel } from '../ui/StoryPanel.js';
 import { AuthClient } from '../repository/AuthClient.js';
 import { AuthPanel } from '../ui/AuthPanel.js';
 import { AccountPanel } from '../ui/AccountPanel.js';
@@ -64,6 +66,15 @@ export class MenuScene extends Phaser.Scene {
     const cx = width / 2;
     this.playerId = this.playerId || AuthClient.getSession()?.username || 'player1';
     this.playerSlot = this.playerSlot || AuthClient.getSession()?.slot || 1;;
+    // restart 后旧 Phaser 对象已销毁但实例属性仍持有引用（Phaser 不清实例属性）：
+    // 面板引用不清空 → 下次点按钮被 `if (this._xxxPanel) return` 永久挡住；vipBtnText 不清空 → setText 崩溃
+    // 面板自带的 DOM 输入框挂在 body 上不随场景销毁，一并清掉
+    this._domCleanup();
+    this._forgePanel = this._gachaPanel = this._tavernPanel = this._accountPanel = null;
+    this._dailyPanel = this._storyPanel = this._vanguardPanel = this._vipPanel = null;
+    this._upgradeContainer = null;
+    this.vipBtn = this.vipBtnText = null;
+
 
     // 菜单背景：复用战场背景图（有夜空/城市剪影/月亮），加深色遮罩保证文字可读
     if (!this.textures.exists('battle_bg')) {
@@ -101,8 +112,9 @@ export class MenuScene extends Phaser.Scene {
     this.vipClient.getVipInfo().then(info => {
       if (info && this._remoteLoaded) {
         this.vipSystem.setInfo(info);
-        globalSave.vip = { vipLevel: info.vipLevel, vipExp: info.vipExp, goldBonus: info.goldBonus };
+        globalSave.vip = { vipLevel: info.vipLevel, vipExp: info.vipExp, goldBonus: info.goldBonus || 0 };
         this._persistGlobalMenuSave();
+        this._refreshVipButton(); // 按钮文字随异步到达的等级刷新（此前只更新数据不更新 UI）
       }
     });
     // 远端存档加载（v9.3 纯远端：到达即应用并重启场景；无远端数据=新号空进度）
@@ -118,6 +130,7 @@ export class MenuScene extends Phaser.Scene {
       const cached = this.registry.get(remoteDataKey);
       if (cached) Object.assign(globalSave, cached);
       this._rebindSystems(cfg); // v9.3d：重挂子系统引用（否则子系统持有旧空对象）
+      this._refreshVipButton(); // 缓存里的 vip.vipLevel 已重挂到 vipSystem，按钮同步
       if (this.registry.get('levelProgress')) {
         this.levelManager = new LevelManager(cfg.levelsConfig, this.registry.get('levelProgress'));
       }
@@ -209,6 +222,7 @@ export class MenuScene extends Phaser.Scene {
       if (this._forgePanel) return;
       this._forgePanel = new ForgePanel(this, this.forgeSystem, this.globalUpgrades.save, {
         gemSystem: this.gemSystem,
+        vipSystem: this.vipSystem, // VIP 洗练折扣
         onClose: () => { this._forgePanel = null; },
         onPersist: () => this._persistGlobalMenuSave(),
       });
@@ -230,21 +244,24 @@ export class MenuScene extends Phaser.Scene {
       });
     });
 
-    // --- 次行按钮 ×4（等宽 96，间距 10：总宽 4×96+3×10=414 ≤ 540）---
+    // --- 次行按钮 ×5（等宽 82，间距 8：总宽 5×82+4×8=442 ≤ 540）---
     const mkSubBtn = (idx, label, color, onClick) => {
-      const total = 4 * 96 + 3 * 10;
-      const x = cx - total / 2 + 96 / 2 + idx * (96 + 10);
-      const b = this.add.rectangle(x, rowBtnY, 96, 30, color).setInteractive({ useHandCursor: true });
-      this.add.text(x, rowBtnY, label, {
-        fontSize: '12.5px', fill: '#ffffff', fontFamily: 'Arial', fontStyle: 'bold',
+      const total = 5 * 82 + 4 * 8;
+      const x = cx - total / 2 + 82 / 2 + idx * (82 + 8);
+      const b = this.add.rectangle(x, rowBtnY, 82, 30, color).setInteractive({ useHandCursor: true });
+      const t = this.add.text(x, rowBtnY, label, {
+        fontSize: '12px', fill: '#ffffff', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0.5);
       b.on('pointerdown', onClick);
+      b.textObj = t; // 供后续 setText 刷新（如 VIP 等级变化）
       return b;
     };
     mkSubBtn(0, `📅 签到`, 0x228866, () => this._openDailyPanel());
-    this.vipBtnText = mkSubBtn(1, `👑 VIP${this.vipSystem.level}`, 0xaa8822, () => this._openVipPanel());
-    mkSubBtn(2, '📊 属性', 0x446688, () => this._openVanguardPanel());
-    mkSubBtn(3, `⚙️ 账号`, 0x556677, () => this._openAccountPanel());
+    this.vipBtn = mkSubBtn(1, `👑 VIP${this.vipSystem.level}`, 0xaa8822, () => this._openVipPanel());
+    this.vipBtnText = this.vipBtn.textObj;
+    mkSubBtn(2, '📖 剧情', 0x7a4a8a, () => this._openStoryPanel());
+    mkSubBtn(3, '📊 属性', 0x446688, () => this._openVanguardPanel());
+    mkSubBtn(4, `⚙️ 账号`, 0x556677, () => this._openAccountPanel());
 
     // 未领取 → 自动弹出
     if (this.dailySystem.canClaim()) {
@@ -296,12 +313,24 @@ export class MenuScene extends Phaser.Scene {
     globalSave.gems = globalSave.gems || { collection: {}, sockets: {}, nextUid: 1 };
     globalSave.daily = globalSave.daily || { lastClaimDate: null, streakDay: 0 };
     globalSave.vip = globalSave.vip || { vipLevel: 0, vipExp: 0, goldBonus: 0 };
+    // 历史双写修复：顶层孤儿锻造石/图纸并入 equipment（锻造系统读写位置）
+    EquipmentForgeSystem.absorbOrphanMaterials(globalSave);
     this.forgeSystem = new EquipmentForgeSystem(cfg.equipment, globalSave.equipment);
     this.mercenarySystem = new MercenarySystem(cfg.mercenaries, globalSave.mercs);
     this.gemSystem = new GemSystem(undefined, globalSave.gems);
     // GachaSystem(equipmentConfigs, save, config, forgeSystem, mercenarySystem, gemSystem)
     this.gachaSystem = new GachaSystem(cfg.equipment, globalSave, undefined, this.forgeSystem, this.mercenarySystem, this.gemSystem);
     this.dailySystem = new DailyRewardSystem(cfg.balance, globalSave.daily);
+    // v9.17：vipSystem 也必须重挂——Object.assign 替换 globalSave.vip 后，旧实例仍指向空骨架的 {vipLevel:0}
+    // （v9.3d 修了 forge/gem/merc/gacha/daily 却漏了 vip，表现为"服务端 VIP15 主页仍显示 VIP0"）
+    if (this.vipSystem) this.vipSystem.setInfo(globalSave.vip);
+  }
+
+  /** 主页 VIP 按钮文字随等级刷新（异步 VIP 到达 / 远端档应用后调用）
+   *  restart 后实例属性仍指向已销毁的旧 text（Phaser 不清实例属性）——必须检查 scene 存活再 setText */
+  _refreshVipButton() {
+    const t = this.vipBtnText;
+    if (t && t.scene) t.setText(`👑 VIP${this.vipSystem?.level ?? 0}`);
   }
 
   _openDailyPanel() {
@@ -309,6 +338,15 @@ export class MenuScene extends Phaser.Scene {
     this._dailyPanel = new DailyPanel(this, this.dailySystem, this.globalUpgrades.save, {
       onClose: () => { this._dailyPanel = null; },
       onPersist: () => this._persistGlobalMenuSave(),
+    });
+  }
+
+  /** 📖 剧情回顾：已解锁节点可读，未解锁灰显（防剧透） */
+  _openStoryPanel() {
+    if (this._storyPanel) return;
+    const log = new StoryLog(this.levelManager.save, this.globalUpgrades.save);
+    this._storyPanel = new StoryPanel(this, log, {
+      onClose: () => { this._storyPanel = null; },
     });
   }
 
@@ -450,6 +488,8 @@ export class MenuScene extends Phaser.Scene {
     document.querySelectorAll('input[style*="z-index:999"]').forEach(el => el.remove());
   }
 
+  static LEVELS_PER_PAGE = 6;
+
   /** 章节主题（图片式选择卡；章号 → 视觉主题） */
   static CHAPTERS = [
     { id: 'S1', name: '荒郊夜袭', icon: '🌃', color: 0x1d3a5c, accent: '#55a0e0' },
@@ -477,7 +517,17 @@ export class MenuScene extends Phaser.Scene {
     const cx = width / 2;
     const chapters = MenuScene.CHAPTERS;
     const allLevels = this.levelManager.getLevelList();
-    const goto = (view) => { this._chapterIdx = view; this._page = 0; this._renderLevelSelect(eliteCfg); };
+    const goto = (view) => {
+      this._chapterIdx = view;
+      // 进入章节直接定位到最新进度所在页（第一个未通关的已解锁关卡；全通则末页），免去手动翻页
+      this._page = 0;
+      if (view !== null) {
+        const ids = allLevels.filter(l => l.id.startsWith(chapters[view].id)).map(l => l.id);
+        const latest = this.levelManager.getLatestLevelIndex(ids);
+        if (latest >= 0) this._page = Math.floor(latest / MenuScene.LEVELS_PER_PAGE);
+      }
+      this._renderLevelSelect(eliteCfg);
+    };
 
     // ===== 视图 A：章节图卡 =====
     if (this._chapterIdx === null) {
@@ -535,7 +585,7 @@ export class MenuScene extends Phaser.Scene {
     // ===== 视图 B：章内小关（每页 6 关 · 2 列 × 3 行，滑动/箭头翻页） =====
     const ch = chapters[this._chapterIdx];
     const levels = allLevels.filter(l => l.id.startsWith(ch.id));
-    const PER_PAGE = 6;
+    const PER_PAGE = MenuScene.LEVELS_PER_PAGE;
     const totalPages = Math.ceil(levels.length / PER_PAGE);
     this._page = Math.max(0, Math.min(this._page, totalPages - 1));
 

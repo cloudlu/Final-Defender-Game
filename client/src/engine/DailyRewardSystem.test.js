@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { DailyRewardSystem } from './DailyRewardSystem.js';
+import balanceData from '../data/balance.json';
 
 /** 固定"今天"的工具 */
 const at = (y, m, d) => new Date(y, m - 1, d, 12, 0, 0); // 正午避免时区边缘
@@ -65,5 +66,35 @@ describe('DailyRewardSystem', () => {
     const r = s.claim(balances); // day2 diamond
     expect(r.reward.type).toBe('diamond');
     expect(balances.diamond).toBe(50);
+  });
+
+  it('stone/notes rewards route into balances.equipment (锻造系统读写位置), not top-level', () => {
+    let now = at(2026, 9, 20);
+    const s = new DailyRewardSystem(balanceData, { lastClaimDate: null, streakDay: 0 }, () => now);
+    const balances = { equipment: { forgeStones: 5, gunNotes: 0 } };
+    for (let d = 1; d <= 4; d++) { // 真实表：day1 gold, day2 diamond, day3 gold, day4 stone
+      const r = s.claim(balances);
+      if (d === 4) expect(r.reward.type).toBe('stone');
+      now = new Date(now.getTime() + 24 * 3600 * 1000 + 60000);
+    }
+    expect(balances.equipment.forgeStones).toBe(35); // 5 + 30
+    expect(balances.forgeStones).toBeUndefined();     // 顶层不再双写
+    for (let d = 5; d <= 6; d++) { // day5 gold, day6 notes
+      s.claim(balances);
+      now = new Date(now.getTime() + 24 * 3600 * 1000 + 60000);
+    }
+    expect(balances.equipment.gunNotes).toBe(10);
+    expect(balances.gunNotes).toBeUndefined();
+  });
+
+  it('without equipment sub-object, stone/notes fall back to top-level (兼容旧调用方)', () => {
+    let now = at(2026, 9, 20);
+    const s = new DailyRewardSystem(balanceData, { lastClaimDate: null, streakDay: 0 }, () => now);
+    const balances = {};
+    for (let d = 1; d <= 4; d++) {
+      s.claim(balances);
+      now = new Date(now.getTime() + 24 * 3600 * 1000 + 60000);
+    }
+    expect(balances.forgeStones).toBe(30);
   });
 });

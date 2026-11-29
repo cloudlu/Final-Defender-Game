@@ -62,25 +62,36 @@ export class MercenarySystem {
 
   // ===== 品质/等级 =====
 
-  /** 升品：契约碎片提品质（提高继承比例与攻击加成） */
+  /** 升品消耗（钻石）：按当前品质档位 20/40/60... × 钻石倍率。已满品质返回 null */
   getUpgradeQualityCost(id) {
     const st = this.save.owned[id];
     if (!st) return null;
     const order = this.config.qualityOrder;
     const idx = order.indexOf(st.quality);
     if (idx < 0 || idx >= order.length - 1) return null;
-    return (idx + 1) * 20; // 20/40/60...契约碎片
+    return (idx + 1) * 20 * (this.config.upgradeQualityDiamondMult ?? 5);
   }
 
-  upgradeQuality(id) {
+  /**
+   * 升品：消耗**钻石**提升品质（提高继承比例与攻击加成）。
+   * v9.17 修复：原实现检查 contractShards（从未有任何途径获得 → 永远失败），而 UI 先扣钻石再调用
+   * → 钻石被吞、品质不升、无任何提示。改为引擎内原子扣费：传入余额，不足不扣。
+   * @param {string} id
+   * @param {number} diamond 玩家当前钻石余额（传入的全局档对象或数值）
+   * @param {object} [globalSave] 传入则原地扣减 diamond 字段
+   * @returns {{ success: true, quality, cost }|{ success: false, reason, cost? }}
+   */
+  upgradeQuality(id, diamond = null, globalSave = null) {
     const cost = this.getUpgradeQualityCost(id);
     if (!cost) return { success: false, reason: 'maxed' };
     const st = this.save.owned[id];
-    if ((st.contractShards || 0) < cost) return { success: false, reason: 'poor', cost };
-    st.contractShards -= cost;
+    const have = typeof diamond === 'object' && diamond !== null ? (diamond.diamond || 0) : (diamond ?? Infinity);
+    if (have < cost) return { success: false, reason: 'poor', cost, have };
+    const bag = globalSave || (typeof diamond === 'object' ? diamond : null);
+    if (bag) bag.diamond = (bag.diamond || 0) - cost;
     const order = this.config.qualityOrder;
     st.quality = order[order.indexOf(st.quality) + 1];
-    return { success: true, quality: st.quality };
+    return { success: true, quality: st.quality, cost };
   }
 
   /** 升级费用：金币（阶梯式），等级不可重置 */

@@ -1209,8 +1209,18 @@ export class GameState {
     this.lives = Math.max(1, Math.round(this.wallHpMax * wallHpRestorePct));
     if (clearEnemies) {
       this.enemies = [];
+      this.projectiles = [];
+      this._enemyShots = [];
+      this._roarPendings = [];
+      this.groundZones.zones = [];
+      // 幽灵 BOSS：enemies 清空后 BossManager 仍持有 alive=true 的 BOSS 引用，会继续召唤/发射——必须一并清除
+      this.bossManager.clear();
+      this.arena = null;
       this.waveManager.spawnQueue = [];
       this.waveManager.endWave();
+      // 复活重打当前波（而非 currentWave++ 开新波）：终波（BOSS 波）死亡复活若开新波，currentWave 会越过 totalWaves，
+      // 既多打一波又因 fallback 重刷 BOSS；普通波同理应重打而非跳过
+      if (this.waveManager.currentWave > 0) this.waveManager.currentWave--;
       this.waveCountdown = Math.max(this.waveCountdown, 3);
     }
     this.invulnTimer = invulnSeconds;

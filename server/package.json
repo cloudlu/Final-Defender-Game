@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch src/index.js",
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "gen:codes": "node scripts/genCodes.js"
   },
   "dependencies": {
     "express": "^4.21.0",

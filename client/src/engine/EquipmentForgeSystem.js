@@ -36,6 +36,26 @@ const ROLL_SLOTS = { white: 0, green: 1, blue: 1, purple: 2, orange: 2, red: 3, 
 const RARITY_REFUND = { white: 50, green: 100, blue: 150, purple: 500, orange: 1500 };
 
 export class EquipmentForgeSystem {
+  /**
+   * 修复历史双写：v9.15 前波次掉落/签到/结算页分解把锻造石、图纸写在全局档**顶层**，
+   * 而洗练/升品/锻造面板分解读写的是 **equipment 子对象**——两边永不汇合，表现为"存档里明明有石头却提示不足"。
+   * 构造前调用：把顶层孤儿字段合并进 equipment（取两者之和，不丢任何一边），并清掉顶层避免继续双写。
+   * @param {object} globalSave 全局档（会被原地修改）
+   */
+  static absorbOrphanMaterials(globalSave) {
+    if (!globalSave) return { stones: 0, notes: 0 };
+    const eq = globalSave.equipment || (globalSave.equipment = {});
+    const topStones = globalSave.forgeStones || 0;
+    const topNotes = globalSave.gunNotes || 0;
+    if (topStones || topNotes) {
+      eq.forgeStones = (eq.forgeStones || 0) + topStones;
+      eq.gunNotes = (eq.gunNotes || 0) + topNotes;
+      delete globalSave.forgeStones;
+      delete globalSave.gunNotes;
+    }
+    return { stones: topStones, notes: topNotes };
+  }
+
   constructor(equipmentConfigs = [], save = null) {
     this.equipmentConfigs = equipmentConfigs; // 兼容旧签名保留（不再消费具名表）
     this.save = save || {
@@ -123,11 +143,7 @@ export class EquipmentForgeSystem {
     const maxSlots = this.getRollSlots(quality);
     const rand = () => (rngLike?.next?.() ?? Math.random());
     for (let i = 0; i < maxSlots; i++) {
-      const pick = ROLL_POOL[Math.floor(rand() * ROLL_POOL.length)];
-      const [lo, hi] = pick.range;
-      const bias = quality === 'white' ? 0 : QUALITY_ORDER.indexOf(quality) / (QUALITY_ORDER.length - 1);
-      const value = Math.round((lo + (hi - lo) * (0.4 * rand() + 0.6 * bias)) * 100) / 100;
-      entry.affixes.push({ poolId: pick.id, name: pick.name, stat: pick.stat, type: pick.type, value, pct: !!pick.pct, locked: false });
+      entry.affixes.push(this._rollAffix(entry, rand));
     }
     this.save.inventory.push(entry);
     return entry;
@@ -184,38 +200,118 @@ export class EquipmentForgeSystem {
     const prevSlots = this.getRollSlots(entry.quality);
     entry.quality = QUALITY_ORDER[QUALITY_ORDER.indexOf(entry.quality) + 1];
     this.save.forgeStones -= cost;
-    // 升品补 roll 新解锁条
+    // 升品补 roll 新解锁条（roll 规则与生成/洗练同源）
     const maxSlots = this.getRollSlots(entry.quality);
-    const rand = () => Math.random();
     while ((entry.affixes || []).length < maxSlots) {
-      const pick = ROLL_POOL[Math.floor(rand() * ROLL_POOL.length)];
-      const [lo, hi] = pick.range;
-      const bias = QUALITY_ORDER.indexOf(entry.quality) / (QUALITY_ORDER.length - 1);
-      const value = Math.round((lo + (hi - lo) * (0.4 * rand() + 0.6 * bias)) * 100) / 100;
-      entry.affixes.push({ poolId: pick.id, name: pick.name, stat: pick.stat, type: pick.type, value, pct: !!pick.pct, locked: false });
+      entry.affixes.push(this._rollAffix(entry, Math.random));
     }
     return { success: true, quality: entry.quality, newRolls: maxSlots - prevSlots };
   }
 
-  // ===== 洗练（单条刷新，锁定条跳过）=====
+  // ===== 洗练（整条重掷；锁定条跳过；支持一键洗全部未锁定条）=====
 
-  static REROLL_COST = 20;
+  /** 基础消耗/条（v9.16：20→10，对齐产出速率；VIP 折扣另算） */
+  static REROLL_COST = 10;
 
-  rerollSlot(uid, affixIdx, rngLike) {
+  /**
+   * 当前单条洗练价（基础 × VIP 折扣，向上取整）。
+   * @param {number} [discount=1] VipSystem.rerollDiscount（0.7~1）
+   */
+  getRerollCost(discount = 1) {
+    return Math.max(1, Math.ceil(EquipmentForgeSystem.REROLL_COST * discount));
+  }
+
+  /**
+   * 洗练一条词条（对齐原版：消耗锻造石**重置编码属性**——词条类型与数值全部重新随机，
+   * 同一词条可重复出现，如"三条物理系攻击力"）。锁定条不洗。
+   * @param {number} [discount] VIP 折扣
+   * @returns {{ success: true, affix, prev, cost }|{ success: false, reason, cost? }}
+   */
+  rerollSlot(uid, affixIdx, rngLike, discount = 1) {
     const entry = this.save.inventory.find(i => i.uid === uid);
     if (!entry || !entry.affixes?.[affixIdx]) return { success: false, reason: 'no_roll' };
-    const cost = EquipmentForgeSystem.REROLL_COST;
-    if ((this.save.forgeStones || 0) < cost) return { success: false, reason: 'poor_stones' };
+    const cost = this.getRerollCost(discount);
+    if ((this.save.forgeStones || 0) < cost) return { success: false, reason: 'poor_stones', cost };
     const affix = entry.affixes[affixIdx];
-    if (affix.locked) return { success: false, reason: 'locked' };
+    if (affix.locked) return { success: false, reason: 'locked', cost };
     this.save.forgeStones -= cost;
-    const pool = ROLL_POOL.find(pl => pl.id === affix.poolId) || ROLL_POOL[0];
-    const [lo, hi] = pool.range;
-    const qualityIdx = QUALITY_ORDER.indexOf(entry.quality);
-    const bias = qualityIdx / (QUALITY_ORDER.length - 1);
     const rand = () => (rngLike?.next?.() ?? Math.random());
-    affix.value = Math.round((lo + (hi - lo) * (0.4 * rand() + 0.6 * bias)) * 100) / 100;
-    return { success: true, affix };
+    const prev = { ...affix };
+    const next = this._rollAffix(entry, rand);
+    Object.assign(affix, next, { locked: false }); // 原地替换（保持数组引用）
+    return { success: true, affix, prev, cost };
+  }
+
+  /**
+   * 一键洗练：重掷该装备全部未锁定词条（锁定条保留——这才是 🔒 的意义所在）。
+   * 消耗 = 单价 × 未锁定条数；不足则整体失败不扣费（原子）。
+   * @returns {{ success: true, results: Array, cost }|{ success: false, reason, cost?, need? }}
+   */
+  rerollAll(uid, rngLike = null, discount = 1) {
+    const entry = this.save.inventory.find(i => i.uid === uid);
+    if (!entry) return { success: false, reason: 'no_entry' };
+    const idxs = (entry.affixes || []).map((a, i) => a.locked ? -1 : i).filter(i => i >= 0);
+    if (idxs.length === 0) return { success: false, reason: 'all_locked' };
+    const unit = this.getRerollCost(discount);
+    const cost = unit * idxs.length;
+    if ((this.save.forgeStones || 0) < cost) return { success: false, reason: 'poor_stones', cost, need: cost };
+    this.save.forgeStones -= cost;
+    const rand = () => (rngLike?.next?.() ?? Math.random());
+    const results = idxs.map(i => {
+      const affix = entry.affixes[i];
+      const prev = { ...affix };
+      Object.assign(affix, this._rollAffix(entry, rand), { locked: false });
+      return { idx: i, prev, affix };
+    });
+    return { success: true, results, cost };
+  }
+
+  /**
+   * 从词条池随机抽一条（类型+数值）。generate / 升品补 roll / 洗练三处共用，
+   * 避免生成端与洗练端的 roll 规则分裂（v7.3 教训）。
+   * 数值 = range 内随机，品质越高越偏高区间（bias 0→1）。
+   * @param {object} [fixedPool] 指定词条池项 → 只 roll 数值不抽类型（精炼用）
+   */
+  _rollAffix(entry, rand = Math.random, fixedPool = null) {
+    const pick = fixedPool || ROLL_POOL[Math.floor(rand() * ROLL_POOL.length)];
+    const bias = entry.quality === 'white' ? 0 : QUALITY_ORDER.indexOf(entry.quality) / (QUALITY_ORDER.length - 1);
+    const value = this._rollValue(pick, bias, rand);
+    return { poolId: pick.id, name: pick.name, stat: pick.stat, type: pick.type, value, pct: !!pick.pct, locked: false };
+  }
+
+  /** 词条数值：range 内随机，0.4 随机 + 0.6 品质偏移（与原 roll 公式一致） */
+  _rollValue(pick, bias, rand = Math.random) {
+    const [lo, hi] = pick.range;
+    return Math.round((lo + (hi - lo) * (0.4 * rand() + 0.6 * bias)) * 100) / 100;
+  }
+
+  /**
+   * 精炼一条词条：**锁定词条类型，只重掷数值**（v9.17）。
+   * 用途：洗练洗出想要的词条后，用精炼把数值刷高。锁定条（🔒）不可精炼。
+   * 消耗 = 洗练价 × REFINE_COST_MULT，吃 VIP 折扣。
+   * @returns {{ success: true, affix, prev, cost }|{ success: false, reason, cost? }}
+   */
+  static REFINE_COST_MULT = 1.5;
+
+  getRefineCost(discount = 1) {
+    return Math.max(1, Math.ceil(EquipmentForgeSystem.REROLL_COST * EquipmentForgeSystem.REFINE_COST_MULT * discount));
+  }
+
+  refineSlot(uid, affixIdx, rngLike, discount = 1) {
+    const entry = this.save.inventory.find(i => i.uid === uid);
+    if (!entry || !entry.affixes?.[affixIdx]) return { success: false, reason: 'no_roll' };
+    const cost = this.getRefineCost(discount);
+    if ((this.save.forgeStones || 0) < cost) return { success: false, reason: 'poor_stones', cost };
+    const affix = entry.affixes[affixIdx];
+    if (affix.locked) return { success: false, reason: 'locked', cost };
+    const pool = ROLL_POOL.find(pl => pl.id === affix.poolId);
+    if (!pool) return { success: false, reason: 'unknown_pool', cost };
+    this.save.forgeStones -= cost;
+    const rand = () => (rngLike?.next?.() ?? Math.random());
+    const prev = { ...affix };
+    const bias = entry.quality === 'white' ? 0 : QUALITY_ORDER.indexOf(entry.quality) / (QUALITY_ORDER.length - 1);
+    affix.value = this._rollValue(pool, bias, rand);
+    return { success: true, affix, prev, cost };
   }
 
   /** 锁定/解锁词条（洗练保护） */
