@@ -57,6 +57,17 @@ describe('rollWaveDrop', () => {
     expect(r2.stones).toBeGreaterThanOrEqual(11);
   });
 
+  it('v9.22 宝石掉落：gemChance 概率布尔；缺省 0.08；设 0 关闭', () => {
+    expect(WAVE_DROP_DEFAULTS.gemChance).toBe(0.08);
+    expect(balance.waveDrops.gemChance).toBe(0.08);
+    let hits = 0; const N = 5000;
+    for (let s = 0; s < N; s++) if (rollWaveDrop(undefined, new SeededRNG(s)).gem) hits++;
+    expect(hits / N).toBeGreaterThan(0.06);
+    expect(hits / N).toBeLessThan(0.10);
+    for (let s = 0; s < 200; s++) expect(rollWaveDrop({ gemChance: 0 }, new SeededRNG(s)).gem).toBe(false);
+    for (let s = 0; s < 50; s++) expect(rollWaveDrop({ gemChance: 1 }, new SeededRNG(s)).gem).toBe(true);
+  });
+
   it('VIP 倍率：锻造石向下取整、至少保底 1；图纸不受影响', () => {
     for (let seed = 0; seed < 50; seed++) {
       const base = rollWaveDrop({ stoneBonusChance: 0, noteChance: 0 }, new SeededRNG(seed));

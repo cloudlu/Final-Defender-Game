@@ -58,6 +58,23 @@ export class LevelManager {
     return lastUnlocked;
   }
 
+  /**
+   * 装备品阶（原版规则：1-9 关 1 阶、10-19 关 2 阶 … 每 10 关一档）。
+   * stage = 全局关卡序号（levels.json._stage，S1-01=1 … S4-50=200）。
+   * v9.19 修复：此前 GameState 用 currentWave（关内波次 1~19）算 tier → 永远只有 1~2 阶。
+   */
+  static tierForStage(stage) {
+    const s = Math.max(1, Math.floor(stage || 1));
+    return Math.floor(s / 10) + 1; // 1-9→1, 10-19→2, 20-29→3 …
+  }
+
+  /** 关卡 id → 全局序号（S1-01→1, S2-15→65, S4-50→200）；无法解析返回 1 */
+  static stageForLevelId(levelId) {
+    const m = /^S(\d)-(\d+)$/.exec(String(levelId || ''));
+    if (!m) return 1;
+    return (Number(m[1]) - 1) * 50 + Number(m[2]);
+  }
+
   /** 开始关卡：返回运行时关卡状态（WaveManager 消费） */
   startLevel(levelId, { elite = false } = {}) {
     const lv = this.getLevel(levelId);
@@ -72,6 +89,7 @@ export class LevelManager {
       elite,
       wallHp: lv.wallHp,
       totalWaves: lv.enemyWaves.length,
+      stage: lv._stage ?? LevelManager.stageForLevelId(lv.id), // 全局序号（装备品阶依据）
     };
   }
 

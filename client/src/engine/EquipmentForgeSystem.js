@@ -56,7 +56,7 @@ export class EquipmentForgeSystem {
     return { stones: topStones, notes: topNotes };
   }
 
-  constructor(equipmentConfigs = [], save = null) {
+  constructor(equipmentConfigs = [], save = null, balance = null) {
     this.equipmentConfigs = equipmentConfigs; // 兼容旧签名保留（不再消费具名表）
     this.save = save || {
       inventory: [],   // [{ uid, slot, tier, quality, affixes: [{poolId,name,stat,type,value,pct,locked}] }]
@@ -70,7 +70,14 @@ export class EquipmentForgeSystem {
     this.save.gunNotes = this.save.gunNotes || 0; // 枪械图纸（研发消耗）
     this.save.gunResearch = this.save.gunResearch || { level: 0 };
     this.save.equipped = this.save.equipped || {};
+    this.balance = balance || null;
     this._migrateLegacy();
+  }
+
+  /** 部位强化每级加成（基础攻击 add）。配置：balance.attackPower.forgeAtkPerLevel，默认 5
+   *  （v9.20：15 → 5。此前攻击力根本不进战斗，15 只是评分数字；接上战斗后 15 会让强化贡献压过品阶） */
+  get forgeAtkPerLevel() {
+    return this.balance?.attackPower?.forgeAtkPerLevel ?? EquipmentForgeSystem.FORGE_ATK_PER_LEVEL;
   }
 
   _migrateLegacy() {
@@ -374,6 +381,9 @@ export class EquipmentForgeSystem {
 
   // ===== 战斗 modifiers：基础攻击 + 部位强化 + 品质技能加成 + 附加词条 =====
 
+  /** 部位强化每级加成默认值（可被 balance.attackPower.forgeAtkPerLevel 覆盖） */
+  static FORGE_ATK_PER_LEVEL = 5;
+
   getEquippedModifiers(equippedMap = {}) {
     const mods = [];
     for (const [slot, uid] of Object.entries(equippedMap)) {
@@ -387,6 +397,18 @@ export class EquipmentForgeSystem {
         type: 'add',
         value: this.getBaseAttack(entry),
       });
+      // 部位强化（槽位继承：挂部位不挂装备，换装保留）
+      // v9.19 修复：此前只在 getTotalPower 评分里计入，战斗管线漏接 → 花金币强化零实战效果
+      const forgeLv = this.getSlotLevel(slot);
+      if (forgeLv > 0) {
+        mods.push({
+          id: `forge_${slot}`,
+          source: 'equipment',
+          stat: 'baseAttack',
+          type: 'add',
+          value: forgeLv * this.forgeAtkPerLevel,
+        });
+      }
       // 附加词条（非特殊类进管线）
       for (const a of entry.affixes || []) {
         if (['gunDamage', 'instantKill', 'teleport'].includes(a.stat)) continue; // 特殊词条由 specials 消费

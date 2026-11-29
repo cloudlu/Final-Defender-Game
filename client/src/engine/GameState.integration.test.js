@@ -7,6 +7,7 @@ import balanceData from '../data/balance.json';
 import equipmentData from '../data/equipment.json';
 import { Enemy } from './Enemy.js';
 import { EquipmentForgeSystem } from './EquipmentForgeSystem.js';
+import { GemSystem } from './GemSystem.js';
 
 function createGame() {
   return new GameState(enemiesData, balanceData, equipmentData);
@@ -366,6 +367,70 @@ describe('GameState integration with real config data', () => {
     expect(['white', 'green', 'blue', 'purple', 'orange']).toContain(first.quality); // 品质随掉落 rarity，不固定为白
     expect(first.affixes).toBeDefined();
     expect(JSON.stringify(forgeSave).length).toBeGreaterThan(10);
+  });
+
+  describe('v9.22 BOSS 击杀必掉宝石（此前宝石唯一来源是抽卡）', () => {
+    it('_onKill BOSS：gemSystem.collection +1，派发 gemDrop 事件，保底 q2', () => {
+      const gemSave = { collection: {}, sockets: {}, nextUid: 1 };
+      const gemSys = new GemSystem(undefined, gemSave);
+      const state = new GameState(enemiesData, balanceData, [], null, { gemSystem: gemSys, rngSeed: 1 });
+      const boss = new Enemy({ id: 'bx', name: 'B', hp: 10, speed: 1, bounty: 0, isBoss: true, bossSkills: [] }, 3.5, 0, 1);
+      state.enemies.push(boss);
+      state.bossManager.register(boss);
+      state._onKill(boss);
+      const gemUid = Object.keys(gemSave.collection)[0];
+      expect(gemUid).toBeTruthy();
+      const gem = gemSave.collection[gemUid];
+      expect(gem.quality).toBeGreaterThanOrEqual(2);
+      expect(state.events.find(e => e.type === 'gemDrop')?.gem?.uid).toBe(gemUid);
+      expect(state.events.find(e => e.type === 'bossKill')?.gem?.uid).toBe(gemUid);
+    });
+
+    it('普通怪击杀不掉宝石；无 gemSystem 时 BOSS 击杀不炸', () => {
+      const state = new GameState(enemiesData, balanceData, [], null, { rngSeed: 1 });
+      const e = new Enemy(enemiesData.find(c => c.id === 'enemy_basic'), 4, 4, 1.0);
+      state.enemies.push(e);
+      state._onKill(e);
+      expect(state.events.find(ev => ev.type === 'gemDrop')).toBeFalsy();
+      const boss = new Enemy({ id: 'bx', name: 'B', hp: 10, speed: 1, bounty: 0, isBoss: true, bossSkills: [] }, 3.5, 0, 1);
+      state.enemies.push(boss);
+      expect(() => state._onKill(boss)).not.toThrow();
+      expect(state.events.find(ev => ev.type === 'bossKill')?.gem).toBeNull();
+    });
+  });
+
+  describe('v9.19 回归：掉落装备品阶按全局关卡序号（此前全是 1 阶）', () => {
+    it('_dropTier：S1-35（stage 35）→ 4 阶；精英 +3 → 7 阶', () => {
+      const rt = { levelId: 'S1-35', stage: 35, enemyWaves: [['enemy_basic']], difficulty: 1, elite: false, wallHp: 20, totalWaves: 1 };
+      const s = new GameState(enemiesData, balanceData, [], rt, { rngSeed: 1 });
+      expect(s._dropTier()).toBe(4);
+      s.levelRuntime.elite = true;
+      expect(s._dropTier()).toBe(7);
+    });
+
+    it('无 stage 的旧 runtime / endless：回退 currentWave 公式（兼容）', () => {
+      const noStage = { levelId: 'T', enemyWaves: [['enemy_basic']], difficulty: 1, elite: false, wallHp: 20, totalWaves: 1 };
+      const s1 = new GameState(enemiesData, balanceData, [], noStage, { rngSeed: 1 });
+      s1.waveManager.currentWave = 12;
+      expect(s1._dropTier()).toBe(2);
+      const endless = new GameState(enemiesData, balanceData, [], null, { rngSeed: 1 });
+      endless.waveManager.currentWave = 25;
+      expect(endless._dropTier()).toBe(3);
+    });
+
+    it('端到端：强制掉落 → 入仓装备 tier = 关卡品阶', () => {
+      const forgeSave = { inventory: [], nextUid: 1, forgeLevels: {}, forgeStones: 0, gunResearch: { level: 0 } };
+      const forge = new EquipmentForgeSystem(equipmentData, forgeSave);
+      const rt = { levelId: 'S1-35', stage: 35, enemyWaves: [['enemy_basic']], difficulty: 1, elite: false, wallHp: 20, totalWaves: 1 };
+      const state = new GameState(enemiesData, balanceData, equipmentData, rt, { forgeSystem: forge, rngSeed: 1 });
+      // 强制每次击杀必掉落
+      state.equipmentManager.rollDrop = () => ({ id: 'item_power_ring', rarity: 'purple', slot: 'weapon' });
+      const e = new Enemy(enemiesData.find(c => c.id === 'enemy_basic'), 4, 4, 1.0);
+      state.enemies.push(e);
+      state._onKill(e);
+      expect(forge.save.inventory.length).toBe(1);
+      expect(forge.save.inventory[0].tier).toBe(4); // 不是 1
+    });
   });
 
   it('loot resolved as wear lands in forge inventory persisted (container model regression)', () => {

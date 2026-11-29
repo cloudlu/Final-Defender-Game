@@ -23,6 +23,7 @@ import { RefreshSystem } from '../engine/RefreshSystem.js';
 import { rollWaveDrop } from '../engine/WaveDrop.js';
 import { StoryLog } from '../engine/StoryLog.js';
 import { StoryOverlay } from '../ui/StoryOverlay.js';
+import { ChapterManager } from '../engine/ChapterManager.js';
 import { SyncedSaveRepository } from '../repository/SyncedSaveRepository.js';
 
 // v9.3 纯远端：本地存储已移除（原 LEVEL_SAVE_KEY/GLOBAL_SAVE_KEY 常量删除）
@@ -56,7 +57,7 @@ export class GameScene extends Phaser.Scene {
     this.reviveSystem = new ReviveSystem(this.globalUpgradeSystem.save);
     // 历史双写修复：顶层孤儿锻造石/图纸并入 equipment（锻造系统读写位置）
     EquipmentForgeSystem.absorbOrphanMaterials(this.globalUpgradeSystem.save);
-    this.forgeSystem = new EquipmentForgeSystem(cfg.equipment, this.globalUpgradeSystem.save.equipment);
+    this.forgeSystem = new EquipmentForgeSystem(cfg.equipment, this.globalUpgradeSystem.save.equipment, cfg.balance);
     this.vipSystem = new VipSystem(this.globalUpgradeSystem.save.vip);
     // 佣兵系统（v4.4 起替代宠物系统）
     this.globalUpgradeSystem.save.mercs = this.globalUpgradeSystem.save.mercs || { owned: {}, deployed: [null, null] };
@@ -83,7 +84,10 @@ export class GameScene extends Phaser.Scene {
     this.effects = new EffectsLayer(this);
     this.enemyRenderer = new EnemyRenderer(this);
     this.xpOrbRenderer = new XpOrbRenderer(this);
-    this.world = new WorldRenderer(this, this.state);
+    // v9.21 章节系统：20 章 × 10 关，每章独立背景主题
+    this.chapterManager = new ChapterManager();
+    const chapId = ChapterManager.chapterOfLevel(levelId);
+    this.world = new WorldRenderer(this, this.state, { bgTheme: this.chapterManager.bgForLevel(levelId), chapterId: chapId });
     this.hud = new HudView(this, this.state);
     this.skillBar = new SkillBar(this, this.state);
     // v9.14 平衡调试面板（仅 ?debug=1 激活；生产环境不可见）
@@ -189,15 +193,21 @@ export class GameScene extends Phaser.Scene {
     this._remoteSave?.(this.globalUpgradeSystem.save);
   }
 
-  /** 关卡任务简报（1-2 句剧情，2.8 秒后淡出） */
+  /** 关卡任务简报（章节 + 关名 + 1-2 句，2.8 秒后淡出） */
   _showBriefing(level) {
     const { width } = this.cameras.main;
     const c = this.add.container(0, 0).setDepth(450);
     c.add(this.add.rectangle(GAME_WIDTH / 2, 130, GAME_WIDTH - 40, 110, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
-    c.add(this.add.text(GAME_WIDTH / 2, 100, `【${level.name}】${level.elite ? ' · 精英难度' : ''}`, {
+    const chap = this.chapterManager?.chapterOf(level.levelId);
+    const stage = this.levelRuntime?.stage ?? LevelManager.stageForLevelId(level.levelId);
+    const chapTag = chap ? `第 ${chap.id} 章 · ${chap.name} · ` : '';
+    c.add(this.add.text(GAME_WIDTH / 2, 100, `【${chapTag}第 ${stage} 关】${level.elite ? ' · 精英难度' : ''}`, {
       fontSize: '17px', fill: '#66ccff', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0.5));
-    c.add(this.add.text(GAME_WIDTH / 2, 138, level.brief, {
+    const briefText = (level.brief && !/^第 \d+ 关。?$/.test(level.brief.trim()))
+      ? level.brief
+      : (chap?.sub || level.brief || ''); // 占位符 brief → 用章节副标题
+    c.add(this.add.text(GAME_WIDTH / 2, 138, briefText, {
       fontSize: '12px', fill: '#ddddee', fontFamily: 'Arial',
       wordWrap: { width: GAME_WIDTH - 100 }, align: 'center',
     }).setOrigin(0.5));
@@ -235,19 +245,22 @@ export class GameScene extends Phaser.Scene {
     }
     const { rewardMult, diamondReward, ...result } = this._clearResult;
     const hasNext = !!this.levelManager.getLevel(this._nextLevelId());
-    // 剧情节点（storyUnlock）：先弹全屏过场，点"继续"再进结算——把剧情从结算页小框提升为"事件"。
-    // 过场期间 _clearedHandled 仍为 false（自愈会重入），用 _storyShowing 守卫；关闭时置 true 并标记已见。
-    const story = this.levelRuntime.storyUnlock;
+    // 剧情节点（章末）：先弹全屏过场，点"继续"再进结算——把剧情从结算页小框提升为"事件"。
+    // v9.21：剧情来源改为章节表（20 章每章末一段），不再依赖 levels.json.storyUnlock
+    const story = StoryLog.storyForLevel(this.levelRuntime.levelId);
     if (story && !this._storyShowing) {
       this._storyShowing = true;
       try {
         const log = new StoryLog(this.levelManager.save, this.globalUpgradeSystem.save);
         const entries = log.entries();
         const idx = entries.findIndex(e => e.levelId === this.levelRuntime.levelId);
+        const chap = this.chapterManager?.chapterOf(this.levelRuntime.levelId);
         new StoryOverlay(this, {
-          levelId: this.levelRuntime.levelId, text: story,
+          levelId: this.levelRuntime.levelId,
+          stageLabel: `第 ${this.levelRuntime.stage ?? LevelManager.stageForLevelId(this.levelRuntime.levelId)} 关`,
+          text: story,
           title: StoryLog.extractTitle(story) || this.levelRuntime.name,
-          chapter: this.levelRuntime.levelId.split('-')[0],
+          chapter: chap ? `第 ${chap.id} 章 · ${chap.name}` : '',
           index: idx + 1, total: entries.length,
         }, () => {
           log.markSeen(this.levelRuntime.levelId);
@@ -576,8 +589,15 @@ export class GameScene extends Phaser.Scene {
         fsave.gunNotes = (fsave.gunNotes || 0) + drop.notes;
         this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 100, `📜 枪械图纸 +${drop.notes}`, '#ffcc88', 12);
       }
+      // v9.22：波次通关概率掉 1 颗宝石
+      let gemDrop = null;
+      if (drop.gem && this.gemSystem) {
+        gemDrop = this.gemSystem.generate(() => this.state.rng.next());
+        const affix = this.gemSystem.getAffix(gemDrop.affixId);
+        this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 120, `💎 宝石【${affix?.name || gemDrop.affixId}】`, '#dd88ff', 12);
+      }
       // 掉落即持久化：中途退出（关浏览器/回菜单）不丢材料
-      if (drop.stones > 0 || drop.notes > 0) this._persistGlobalSave();
+      if (drop.stones > 0 || drop.notes > 0 || gemDrop) this._persistGlobalSave();
       this.showWaveComplete(waveResult.wave, waveResult.goldBonus, waveResult.perfectWave);
       if (waveResult.levelCleared) {
         this.time.delayedCall(1200, () => this._onLevelCleared());
@@ -809,6 +829,10 @@ export class GameScene extends Phaser.Scene {
           this._persistGlobalSave();
           this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 40, `🏆 BOSS 击杀! +${ev.gold}G +${ev.diamond}💎`, '#ffdd44', 20);
           this.cameras.main.flash(400, 255, 220, 100);
+          if (ev.gem && this.gemSystem) {
+            const affix = this.gemSystem.getAffix(ev.gem.affixId);
+            this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 15, `💎 宝石【${affix?.name || ev.gem.affixId}】`, '#dd88ff', 14);
+          }
           break;
         }
       }

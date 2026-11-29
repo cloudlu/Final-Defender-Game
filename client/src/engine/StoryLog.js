@@ -1,15 +1,15 @@
+import chaptersData from '../data/chapters.json';
 import levelsData from '../data/levels.json';
 
 /**
- * StoryLog: 剧情记录（纯逻辑，v9.16）。
- * 剧情条目来源 = levels.json 中带 storyUnlock 的关卡（按关卡顺序即剧情时间线）。
- * 解锁条件 = 该关卡已通关（读 levelProgress.cleared，与选关/结算共用同一份进度）。
- * 已解锁条目同时写入 globalSave.storySeen（{ levelId: true }），供"回顾"面板读取——
- * 即使后续进度回滚（换存档/清关记录），已看过的剧情不丢。
+ * StoryLog: 剧情记录（纯逻辑，v9.16；v9.21 扩展为 20 章每章末一段）。
+ * 剧情条目来源 = chapters.json（每章 storyLevel + story），按章节顺序即剧情时间线。
+ * 兼容：旧 levels.json.storyUnlock 若在章节表中无对应，也追加（防丢）。
+ * 解锁条件 = 章末关卡已通关（读 levelProgress.cleared）。已解锁条目同时写入 globalSave.storySeen。
  */
 export class StoryLog {
   /**
-   * @param {{ cleared: object }} levelSave levelManager.save（含 cleared 表）
+   * @param {{ cleared: object }} levelSave levelManager.save
    * @param {object} globalSave 全局档（storySeen 持久化于此）
    */
   constructor(levelSave = { cleared: {} }, globalSave = {}) {
@@ -18,44 +18,59 @@ export class StoryLog {
     this.globalSave.storySeen = this.globalSave.storySeen || {};
   }
 
-  /** 全部剧情条目（按关卡顺序），附 unlocked 状态 */
+  /** 全部剧情条目（章节顺序），附 unlocked 状态 */
   entries() {
-    return levelsData.levels
-      .filter(lv => lv.storyUnlock)
+    const fromChapters = chaptersData.chapters.map((c, i) => ({
+      levelId: c.storyLevel,
+      chapter: c.id,
+      chapterName: c.name,
+      title: StoryLog.extractTitle(c.story) || c.name,
+      text: c.story,
+      unlocked: !!this.levelSave.cleared[c.storyLevel] || !!this.globalSave.storySeen[c.storyLevel],
+      order: i,
+    }));
+    // 兼容旧节点（章节表未覆盖的 levels.storyUnlock）
+    const covered = new Set(fromChapters.map(e => e.levelId));
+    const legacy = levelsData.levels
+      .filter(lv => lv.storyUnlock && !covered.has(lv.id))
       .map(lv => ({
-        levelId: lv.id,
-        chapter: lv.id.split('-')[0],
+        levelId: lv.id, chapter: null, chapterName: '',
         title: StoryLog.extractTitle(lv.storyUnlock) || lv.id,
         text: lv.storyUnlock,
         unlocked: !!this.levelSave.cleared[lv.id] || !!this.globalSave.storySeen[lv.id],
+        order: 1000,
       }));
+    return [...fromChapters, ...legacy];
   }
 
-  /** 已解锁条目 */
   unlockedEntries() {
     return this.entries().filter(e => e.unlocked);
   }
 
-  /** 未解锁数（UI 显示 "n / total"） */
   progress() {
     const all = this.entries();
     const n = all.filter(e => e.unlocked).length;
     return { unlocked: n, total: all.length };
   }
 
-  /** 通关后标记已见（由结算流程调用一次） */
   markSeen(levelId) {
     if (!levelId) return;
     this.globalSave.storySeen[levelId] = true;
   }
 
-  /** 从 storyUnlock 文案里抽【标题】；无则返回空串 */
+  /** 某关若是章末剧情节点，返回其文案；否则 null */
+  static storyForLevel(levelId) {
+    const c = chaptersData.chapters.find(c => c.storyLevel === levelId);
+    if (c) return c.story;
+    const lv = levelsData.levels.find(l => l.id === levelId);
+    return lv?.storyUnlock || null;
+  }
+
   static extractTitle(text) {
     const m = /^【(.+?)】/.exec(text || '');
     return m ? m[1] : '';
   }
 
-  /** 去掉【标题】前缀的正文 */
   static stripTitle(text) {
     return (text || '').replace(/^【.+?】\s*/, '');
   }

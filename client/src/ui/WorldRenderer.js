@@ -5,17 +5,19 @@ import { paintBattleBackground } from './BackgroundPainter.js';
  * WorldRenderer: 战场静态元素一次性绘制（背景/城墙/英雄造型），并持有英雄的动态部件引用。
  */
 export class WorldRenderer {
-  constructor(scene, state) {
+  constructor(scene, state, { bgTheme = null, chapterId = null } = {}) {
     this.scene = scene;
     this.state = state;
+    this.bgTheme = bgTheme;
+    this.chapterId = chapterId;
     this.drawBackground();
     this.drawWall();
     this.drawPlayer();
   }
 
   drawBackground() {
-    // Canvas 预渲染背景（夜空/城市废墟剪影/地面/弹坑/雾），替换旧纯色渐变
-    paintBattleBackground(this.scene);
+    // Canvas 预渲染背景（夜空/城市废墟剪影/地面/弹坑/雾），v9.21 按章节主题
+    paintBattleBackground(this.scene, this.bgTheme, this.chapterId);
   }
 
   drawWall() {

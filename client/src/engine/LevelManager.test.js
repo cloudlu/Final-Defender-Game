@@ -111,4 +111,43 @@ describe('LevelManager', () => {
       expect(clearN(0).getLatestLevelIndex([])).toBe(-1);
     });
   });
+
+  describe('装备品阶（v9.19：按全局关卡序号每 10 关一档）', () => {
+    it('tierForStage：1-9→1阶，10-19→2阶，…，191-200→21阶（原版：200 关解锁 21 阶）', () => {
+      expect(LevelManager.tierForStage(1)).toBe(1);
+      expect(LevelManager.tierForStage(9)).toBe(1);
+      expect(LevelManager.tierForStage(10)).toBe(2);
+      expect(LevelManager.tierForStage(19)).toBe(2);
+      expect(LevelManager.tierForStage(20)).toBe(3);
+      expect(LevelManager.tierForStage(35)).toBe(4);   // 亮亮打到 S1-35 → 应掉 4 阶
+      expect(LevelManager.tierForStage(100)).toBe(11);
+      expect(LevelManager.tierForStage(200)).toBe(21);
+    });
+
+    it('tierForStage 边界：0/null/NaN/undefined → 1 阶', () => {
+      expect(LevelManager.tierForStage(0)).toBe(1);
+      expect(LevelManager.tierForStage(null)).toBe(1);
+      expect(LevelManager.tierForStage(undefined)).toBe(1);
+      expect(LevelManager.tierForStage(NaN)).toBe(1);
+    });
+
+    it('stageForLevelId：S1-01→1, S1-50→50, S2-01→51, S4-50→200；非法→1', () => {
+      expect(LevelManager.stageForLevelId('S1-01')).toBe(1);
+      expect(LevelManager.stageForLevelId('S1-35')).toBe(35);
+      expect(LevelManager.stageForLevelId('S1-50')).toBe(50);
+      expect(LevelManager.stageForLevelId('S2-01')).toBe(51);
+      expect(LevelManager.stageForLevelId('S4-50')).toBe(200);
+      expect(LevelManager.stageForLevelId('nope')).toBe(1);
+      expect(LevelManager.stageForLevelId(null)).toBe(1);
+    });
+
+    it('startLevel runtime 带 stage，与 _stage 一致', () => {
+      const save = { cleared: {}, stars: {}, eliteUnlocked: false };
+      save.cleared[L(34)] = true; // 解锁 S1-35
+      const lm = new LevelManager(levelsData, save);
+      const rt = lm.startLevel(L(35));
+      expect(rt.stage).toBe(35);
+      expect(LevelManager.tierForStage(rt.stage)).toBe(4);
+    });
+  });
 });

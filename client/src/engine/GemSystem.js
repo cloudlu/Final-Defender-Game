@@ -213,7 +213,12 @@ export class GemSystem {
     return { mods, specials };
   }
 
-  /** 合成：3 同词条同品质 → 高品质（词条不变） */
+  /**
+   * 合成：3 颗同词条**同品质** → 1 颗升档（原版规则，词条不变）。
+   * v9.22 曾放宽为"混品质可合成"，玩家指出高品质会被辅料拖低/毁掉——已撤回，保持原版严格规则。
+   * "凑不齐"的问题改由来源端解决：BOSS 必掉 + 波次概率掉宝石（此前唯一来源是抽卡）。
+   * @returns {{ success: true, gem, fromQuality }|{ success: false, reason }}
+   */
   combine(uids) {
     if (!Array.isArray(uids) || uids.length !== 3) return { success: false, reason: 'need_three' };
     const gems = uids.map(u => this.save.collection[u]).filter(Boolean);
@@ -229,6 +234,23 @@ export class GemSystem {
     const quality = a.quality + 1;
     const uid = `g${this.save.nextUid++}`;
     this.save.collection[uid] = { affixId: a.affixId, quality };
-    return { success: true, gem: { uid, affixId: a.affixId, quality } };
+    return { success: true, gem: { uid, affixId: a.affixId, quality }, fromQuality: a.quality };
+  }
+
+  /**
+   * 可合成组（UI/一键合成用）：同词条同品质 ≥3 颗，未镶嵌，且未满品质。
+   * 每组附 pick（前 3 颗的 uid）与 baseQ（当前品质）。
+   */
+  getCombos() {
+    const socketed = new Set(this.getSocketed().map(g => g.uid));
+    const groups = {};
+    for (const [uid, gem] of Object.entries(this.save.collection)) {
+      if (socketed.has(uid)) continue;
+      const key = `${gem.affixId}_${gem.quality}`;
+      (groups[key] = groups[key] || { affixId: gem.affixId, baseQ: gem.quality, items: [] }).items.push(uid);
+    }
+    return Object.values(groups)
+      .filter(g => g.items.length >= 3 && g.baseQ < this.config.qualities.length - 1)
+      .map(g => ({ affixId: g.affixId, baseQ: g.baseQ, pick: g.items.slice(0, 3), count: g.items.length }));
   }
 }

@@ -35,6 +35,65 @@ describe('EquipmentForgeSystem (v7.2 属性容器重构)', () => {
     expect(newEquip.slot).toBe('weapon');
   });
 
+  describe('v9.19 回归：部位强化必须进战斗管线（此前只涨评分不涨实战）', () => {
+    it('强化后 getEquippedModifiers 多出 baseAttack add = lv × 5（v9.20 砍半：15→5）', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'weapon', tier: 1, quality: 'blue', rngLike: rng01 });
+      const before = s.getEquippedModifiers({ weapon: a.uid });
+      expect(before.find(m => m.id === 'forge_weapon')).toBeUndefined(); // 0 级无加成
+      s.forgeSlot('weapon', 100000);
+      s.forgeSlot('weapon', 100000);
+      s.forgeSlot('weapon', 100000);
+      const after = s.getEquippedModifiers({ weapon: a.uid });
+      const forgeMod = after.find(m => m.id === 'forge_weapon');
+      expect(forgeMod).toBeTruthy();
+      expect(forgeMod.stat).toBe('baseAttack');
+      expect(forgeMod.type).toBe('add');
+      expect(forgeMod.value).toBe(15); // 3 级 × 5
+      expect(EquipmentForgeSystem.FORGE_ATK_PER_LEVEL).toBe(5);
+    });
+
+    it('balance.attackPower.forgeAtkPerLevel 可覆盖默认值', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave(), { attackPower: { forgeAtkPerLevel: 8 } });
+      const a = s.generate({ slot: 'weapon', tier: 1, quality: 'blue', rngLike: rng01 });
+      s.forgeSlot('weapon', 100000);
+      expect(s.forgeAtkPerLevel).toBe(8);
+      expect(s.getEquippedModifiers({ weapon: a.uid }).find(m => m.id === 'forge_weapon').value).toBe(8);
+      const dflt = new EquipmentForgeSystem(equipmentData, freshSave());
+      expect(dflt.forgeAtkPerLevel).toBe(5);
+    });
+
+    it('槽位继承：换装备后强化加成仍按部位生效，id 不随装备变', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'coat', tier: 1, quality: 'blue', rngLike: rng01 });
+      s.forgeSlot('coat', 100000);
+      const b = s.generate({ slot: 'coat', tier: 3, quality: 'purple', rngLike: rng01 });
+      const mods = s.getEquippedModifiers({ coat: b.uid });
+      const forge = mods.find(m => m.id === 'forge_coat');
+      expect(forge.value).toBe(5);
+      expect(mods.find(m => m.id === `baseatk_${a.uid}`)).toBeUndefined(); // 旧件不在穿戴表
+    });
+
+    it('未强化部位不产生空 modifier（0 级跳过）', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const a = s.generate({ slot: 'helmet', tier: 1, quality: 'blue', rngLike: rng01 });
+      const mods = s.getEquippedModifiers({ helmet: a.uid });
+      expect(mods.filter(m => m.id.startsWith('forge_')).length).toBe(0);
+    });
+
+    it('满级 10 = +50 攻/部位，六部位满级 = +300', () => {
+      const s = new EquipmentForgeSystem(equipmentData, freshSave());
+      const eq = {};
+      for (const slot of ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes']) {
+        const e = s.generate({ slot, tier: 1, quality: 'white', rngLike: rng01 });
+        eq[slot] = e.uid;
+        for (let i = 0; i < 10; i++) s.forgeSlot(slot, 1000000);
+      }
+      const total = s.getEquippedModifiers(eq).filter(m => m.id.startsWith('forge_')).reduce((t, m) => t + m.value, 0);
+      expect(total).toBe(300);
+    });
+  });
+
   it('slot forge validates gold and max level', () => {
     const s = new EquipmentForgeSystem(equipmentData, freshSave());
     expect(s.forgeSlot('weapon', 0).reason).toBe('poor_gold');

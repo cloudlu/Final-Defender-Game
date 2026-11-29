@@ -1,0 +1,48 @@
+{
+  "_doc": "章节表（v9.21）：20 章 × 10 关，按 levels._stage 划分。每章末一关为剧情节点。bg 为战场背景主题参数（BackgroundPainter 消费）。",
+  "chapters": [
+    { "id": 1,  "name": "荒郊夜袭", "sub": "重返地表的第一夜", "stageFrom": 1,   "stageTo": 10,  "storyLevel": "S1-10", "bg": { "sky": ["#0a0a1e", "#141433", "#1e1a3e"], "ground": ["#1c1815", "#12100d"], "moon": "#e8e8f8", "fog": "rgba(90,90,140,0.22)", "ruinDensity": 0.5, "craters": 9,  "lights": "rgba(255,200,100,0.35)" },
+      "story": "【跨海大桥】跨海大桥收复。低级僵尸源源不断，但先锋官的火力网从未停歇。大陆的门户打开了。" },
+    { "id": 2,  "name": "桥头堡", "sub": "海风带来的不只是咸味", "stageFrom": 11,  "stageTo": 20,  "storyLevel": "S1-20", "bg": { "sky": ["#0b1220", "#16203a", "#1f2a4a"], "ground": ["#1a1a18", "#101010"], "moon": "#dfe6f8", "fog": "rgba(80,110,150,0.25)", "ruinDensity": 0.4, "craters": 7,  "lights": "rgba(150,220,255,0.35)" },
+      "story": "【深海惊魂】深海巨兽从水中浮现——瘟疫已经污染了海洋。研究所警告：变异正在向全方位蔓延。" },
+    { "id": 3,  "name": "研究所外围", "sub": "尸体不会说谎", "stageFrom": 21,  "stageTo": 30,  "storyLevel": "S1-30", "bg": { "sky": ["#0e0a18", "#1a1228", "#241a38"], "ground": ["#1a1414", "#0f0c0c"], "moon": "#f0e8f8", "fog": "rgba(140,90,150,0.2)", "ruinDensity": 0.6, "craters": 8,  "lights": "rgba(200,120,255,0.3)" },
+      "story": "【巨魔陨落】巨魔僵尸首领的尸体被送去研究所。它受伤自愈的能力证实了：瘟疫在主动\"优化\"宿主。" },
+    { "id": 4,  "name": "元素封锁", "sub": "火焰结冰，闪电熄灭", "stageFrom": 31,  "stageTo": 40,  "storyLevel": "S1-40", "bg": { "sky": ["#100a0a", "#221410", "#2e1a14"], "ground": ["#1c1410", "#120c08"], "moon": "#f8d8c8", "fog": "rgba(200,80,40,0.18)", "ruinDensity": 0.7, "craters": 12, "lights": "rgba(255,120,60,0.4)" },
+      "story": "【元素封锁】元素破解者免疫一切元素伤害——纯物理火力成了唯一的答案。武器研究所连夜立项。" },
+    { "id": 5,  "name": "风暴前夜", "sub": "先锋之后，还有先锋", "stageFrom": 41,  "stageTo": 50,  "storyLevel": "S1-50", "bg": { "sky": ["#080c14", "#101828", "#182238"], "ground": ["#161616", "#0c0c0c"], "moon": "#c8d8f0", "fog": "rgba(60,90,130,0.3)", "ruinDensity": 0.5, "craters": 10, "lights": "rgba(120,180,255,0.25)" },
+      "story": "【风暴前夜】风暴先锋首领倒下，但它的\"先锋\"之名名副其实：真正的风暴还在后面。" },
+
+    { "id": 6,  "name": "隧道入口", "sub": "地下，另一种黑暗", "stageFrom": 51,  "stageTo": 60,  "storyLevel": "S2-10", "bg": { "sky": ["#0d0a06", "#1a1408", "#241c0c"], "ground": ["#1a1610", "#0e0c08"], "moon": "#f0e0b8", "fog": "rgba(160,120,60,0.25)", "ruinDensity": 0.8, "craters": 6,  "lights": "rgba(255,180,80,0.4)" },
+      "story": "【烈焰之主】烈焰掌控者首次现身。火焰对它无效——它就是火焰本身。" },
+    { "id": 7,  "name": "熔岩隧道", "sub": "墙壁在呼吸", "stageFrom": 61,  "stageTo": 70,  "storyLevel": "S2-20", "bg": { "sky": ["#140806", "#2a100a", "#38160c"], "ground": ["#1e1210", "#100a08"], "moon": "#f8c0a0", "fog": "rgba(255,100,40,0.22)", "ruinDensity": 0.3, "craters": 14, "lights": "rgba(255,90,40,0.5)" },
+      "story": "【隧道深处】隧道尽头是一片熔岩湖。烈焰掌控者的尸体沉入其中——水面没有涟漪，只有更高的温度。" },
+    { "id": 8,  "name": "相持线", "sub": "七十到八十，反复拉锯", "stageFrom": 71,  "stageTo": 80,  "storyLevel": "S2-30", "bg": { "sky": ["#0c0c0c", "#181818", "#202020"], "ground": ["#1a1a1a", "#0e0e0e"], "moon": "#d8d8d8", "fog": "rgba(100,100,100,0.28)", "ruinDensity": 0.9, "craters": 16, "lights": "rgba(255,200,120,0.2)" },
+      "story": "【相持】战线在 70-80 关之间反复拉锯。前线开始流传一句话：撑住，就是胜利。" },
+    { "id": 9,  "name": "混沌裂隙", "sub": "空间在这里折叠", "stageFrom": 81,  "stageTo": 90,  "storyLevel": "S2-40", "bg": { "sky": ["#0a0614", "#160e2a", "#201438"], "ground": ["#16121c", "#0c0a10"], "moon": "#c0a0f8", "fog": "rgba(120,80,200,0.3)", "ruinDensity": 0.4, "craters": 11, "lights": "rgba(180,120,255,0.35)" },
+      "story": "【裂隙】混沌制造者撕开的裂隙没有随它关闭。研究所检测到：另一侧的\"东西\"正在学习我们的战术。" },
+    { "id": 10, "name": "百关之门", "sub": "一百关了，先锋官", "stageFrom": 91,  "stageTo": 100, "storyLevel": "S2-50", "bg": { "sky": ["#06060c", "#100e1a", "#181426"], "ground": ["#141414", "#0a0a0a"], "moon": "#a8a8c8", "fog": "rgba(80,80,120,0.35)", "ruinDensity": 0.7, "craters": 18, "lights": "rgba(255,255,200,0.2)" },
+      "story": "【混沌之眼】混沌制造者作为第 100 关的守门人出现。指挥部的电报只有一句话：一百关了，先锋官。人类还在。" },
+
+    { "id": 11, "name": "城区边缘", "sub": "曾经的家园", "stageFrom": 101, "stageTo": 110, "storyLevel": "S3-10", "bg": { "sky": ["#0a0e14", "#141c28", "#1e2836"], "ground": ["#1c1a16", "#100e0c"], "moon": "#e0e8f0", "fog": "rgba(90,110,130,0.25)", "ruinDensity": 1.0, "craters": 8,  "lights": "rgba(255,210,130,0.35)" },
+      "story": "【归途】城区的轮廓在地平线上出现。老兵们沉默了——那是他们的家。现在里面住着别的东西。" },
+    { "id": 12, "name": "巷战", "sub": "每一扇门后面", "stageFrom": 111, "stageTo": 120, "storyLevel": "S3-20", "bg": { "sky": ["#0c0c10", "#181820", "#22222c"], "ground": ["#1a1816", "#0e0d0c"], "moon": "#d0d0d8", "fog": "rgba(110,110,120,0.3)", "ruinDensity": 1.0, "craters": 12, "lights": "rgba(255,180,100,0.3)" },
+      "story": "【巷战】狭窄的街道让尸潮变成了刀锋。先锋官学会了在墙与墙之间生存。" },
+    { "id": 13, "name": "新生", "sub": "孩子们出生在了地表", "stageFrom": 121, "stageTo": 130, "storyLevel": "S3-30", "bg": { "sky": ["#0e1216", "#1c242c", "#28343c"], "ground": ["#1c1a18", "#100f0e"], "moon": "#f0f4f8", "fog": "rgba(120,150,170,0.22)", "ruinDensity": 0.8, "craters": 7,  "lights": "rgba(200,240,255,0.35)" },
+      "story": "【僵持】战线暂时稳定。地下城市的人口首次出现正增长——孩子们出生在了地表。" },
+    { "id": 14, "name": "补给线", "sub": "打通它", "stageFrom": 131, "stageTo": 140, "storyLevel": "S3-40", "bg": { "sky": ["#0c100e", "#18201c", "#222e28"], "ground": ["#1a1c16", "#0e100c"], "moon": "#d8e8d8", "fog": "rgba(90,140,110,0.25)", "ruinDensity": 0.9, "craters": 10, "lights": "rgba(140,255,180,0.3)" },
+      "story": "【补给】第一条地表补给线打通了。不是武器，不是弹药——是蔬菜。有人在废墟里种出了蔬菜。" },
+    { "id": 15, "name": "中点", "sub": "一半的路，一半的希望", "stageFrom": 141, "stageTo": 150, "storyLevel": "S3-50", "bg": { "sky": ["#0a0c12", "#161a24", "#202630"], "ground": ["#181818", "#0c0c0c"], "moon": "#e0e0f0", "fog": "rgba(100,110,140,0.28)", "ruinDensity": 0.8, "craters": 14, "lights": "rgba(255,220,140,0.3)" },
+      "story": "【中点】150 关，混沌制造者再度被击溃。一半的路程，一半的希望。" },
+
+    { "id": 16, "name": "核心外围", "sub": "瘟疫的源头近在眼前", "stageFrom": 151, "stageTo": 160, "storyLevel": "S4-10", "bg": { "sky": ["#100608", "#1e0c10", "#2a1218"], "ground": ["#1c1214", "#100a0c"], "moon": "#f0b8b8", "fog": "rgba(180,60,80,0.28)", "ruinDensity": 0.9, "craters": 15, "lights": "rgba(255,100,100,0.35)" },
+      "story": "【外围】核心区的轮廓出现了：一座被瘟疫重塑的城市。它的\"心跳\"能被地震仪捕捉到。" },
+    { "id": 17, "name": "黎明前", "sub": "最黑暗的时刻", "stageFrom": 161, "stageTo": 170, "storyLevel": "S4-20", "bg": { "sky": ["#08060a", "#120c14", "#1a121c"], "ground": ["#161214", "#0a080a"], "moon": "#c8b8d8", "fog": "rgba(140,100,140,0.32)", "ruinDensity": 0.7, "craters": 16, "lights": "rgba(220,160,255,0.3)" },
+      "story": "【黎明前】敌人越来越强，但人类也在越来越强。宝石、佣兵、装备——每一环都在提升。" },
+    { "id": 18, "name": "核心区", "sub": "进入它的心脏", "stageFrom": 171, "stageTo": 180, "storyLevel": "S4-30", "bg": { "sky": ["#120408", "#200a10", "#2c1018"], "ground": ["#1a0e10", "#0c0608"], "moon": "#f8a0a0", "fog": "rgba(220,50,80,0.3)", "ruinDensity": 0.5, "craters": 20, "lights": "rgba(255,80,80,0.4)" },
+      "story": "【心脏】核心区的\"心脏\"不是器官，是一口井。井里没有水，只有不断涌出的瘟疫。" },
+    { "id": 19, "name": "封井", "sub": "把源头埋回去", "stageFrom": 181, "stageTo": 190, "storyLevel": "S4-40", "bg": { "sky": ["#0c0408", "#180810", "#220c14"], "ground": ["#181012", "#0c0808"], "moon": "#e0a0b0", "fog": "rgba(200,70,100,0.3)", "ruinDensity": 0.4, "craters": 22, "lights": "rgba(255,120,120,0.3)" },
+      "story": "【封井】工程兵用了三天三夜把井填平。第四天早上，填平的地方鼓起了一个包。" },
+    { "id": 20, "name": "里程碑", "sub": "二百关，未完待续", "stageFrom": 191, "stageTo": 200, "storyLevel": "S4-50", "bg": { "sky": ["#06080e", "#0e1420", "#161e2c"], "ground": ["#141414", "#080808"], "moon": "#f0f0f8", "fog": "rgba(80,100,140,0.3)", "ruinDensity": 0.6, "craters": 24, "lights": "rgba(255,255,255,0.25)" },
+      "story": "【里程碑】第 200 关，混沌制造者第三次倒下。远处的地平线上，新的阴影正在聚集。（未完待续）" }
+  ]
+}

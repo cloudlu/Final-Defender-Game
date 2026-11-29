@@ -20,11 +20,17 @@ function makeScene() {
   const scene = {
     cameras: { main: { width: 540, height: 960 } },
     add: {
-      text: (_x, _y, str) => { const o = mkObj(); o.text = String(str ?? ''); return o; },
-      rectangle: () => mkObj(), container: () => mkObj(), graphics: () => mkObj(),
+      text: (x, y, str) => { const o = mkObj(); o.x = x; o.y = y; o.text = String(str ?? ''); return o; },
+      rectangle: (x, y, w, h) => { const o = mkObj(); o.x = x; o.y = y; o.width = w; o.height = h; return o; },
+      container: () => mkObj(), graphics: () => mkObj(),
     },
     tweens: { add: (cfg) => { tweens.push(cfg); return {}; } },
-    time: { addEvent: (cfg) => { events.push(cfg); return { remove: vi.fn() }; }, delayCall: vi.fn() },
+    time: {
+      addEvent: (cfg) => { events.push(cfg); return { remove: vi.fn() }; },
+      // 真正执行回调（而非空 mock）：展开后"按真实文本高度重排"的路径才会被跑到。
+      // 曾因 mock 写成 delayCall（Phaser 实为 delayedCall）而测试绿、线上炸
+      delayedCall: (_ms, fn) => { fn(); return { remove: vi.fn() }; },
+    },
   };
   return { scene, tweens, events, mkObj };
 }
@@ -113,6 +119,58 @@ describe('StoryPanel', () => {
     expect(panel._expanded).toBe(0);
     expect(() => panel._toggle(0)).not.toThrow();
     expect(panel._expanded).toBeNull();
+  });
+
+  it('展开：delayedCall 重排只触发一次（收敛，不无限递归）；使用的是 Phaser 正确方法名', () => {
+    const { scene } = makeScene();
+    let calls = 0;
+    scene.time.delayedCall = (_ms, fn) => { calls++; fn(); return { remove: vi.fn() }; };
+    const log = new StoryLog({ cleared: { 'S1-10': true } }, {});
+    const panel = new StoryPanel(scene, log, { onClose: vi.fn() });
+    expect(calls).toBe(0);          // 初始渲染无展开，不重排
+    panel._toggle(0);
+    expect(calls).toBe(1);          // 首次测量高度变化 → 重排 1 次 → 第二次相等收敛
+    expect(panel._expandedH).toBe(56); // 40(mock text height) + 16
+    expect(panel.container).toBeTruthy();
+  });
+
+  it('scene.time 上没有 delayCall（错误名）——若产品代码误用会在此抛 TypeError', () => {
+    const { scene } = makeScene();
+    expect(typeof scene.time.delayedCall).toBe('function');
+    expect(scene.time.delayCall).toBeUndefined();
+  });
+
+  it('展开第 0 条（S1-10）时下方行必须下移——_expanded=0 不可当 falsy', () => {
+    const { scene } = makeScene();
+    const log = new StoryLog({ cleared: { 'S1-10': true } }, {});
+    const panel = new StoryPanel(scene, log, { onClose: vi.fn() });
+    panel._toggle(0); // 展开第一条（index 0）
+    expect(panel._expanded).toBe(0);
+    expect(panel._expandedH).toBe(56);
+    const idTexts = panel.listLayer.list.filter(o => /^第\s*\d+章$/.test(String(o.text)));
+    expect(idTexts.length).toBe(20); // 全部 20 章（未解锁灰显）
+    expect(idTexts[0].text).toBe('第1章');
+    expect(idTexts[1].text).toBe('第2章');
+    // 第 1 行（第 2 章）的 y 必须 = startY(150) + rowH(56) + expandedH(56) = 262
+    // bug 时（0 被当 falsy）y=206，与展开正文（从 184 起、高 40 → 底 224）重叠
+    expect(idTexts[0].y).toBe(150);
+    expect(idTexts[1].y).toBe(262);
+    expect(idTexts[2].y).toBe(318); // 后续行同样后移
+    const body = panel.listLayer.list.find(o => String(o.text).startsWith('跨海大桥收复'));
+    expect(body.y).toBe(150 + 28 + 6);
+    expect(body.y + 40).toBeLessThanOrEqual(262 - 24); // 正文底边不进入第 1 行矩形（顶 238）
+  });
+
+  it('展开非首条（index 1）时：第 0 行不动，第 2 行及之后下移', () => {
+    const { scene } = makeScene();
+    const log = new StoryLog({ cleared: { 'S1-10': true, 'S1-20': true } }, {});
+    const panel = new StoryPanel(scene, log, { onClose: vi.fn() });
+    panel._toggle(1);
+    const idTexts = panel.listLayer.list.filter(o => /^第\s*\d+章$/.test(String(o.text)));
+    expect(idTexts[0].y).toBe(150);
+    expect(idTexts[1].y).toBe(206);
+    expect(idTexts[2].y).toBe(318); // 第 1 行 + rowH(56) + expandedH(56)
+    expect(idTexts[19].y - idTexts[2].y).toBe(17 * 56); // 之后均匀
   });
 
   it('点击空白关闭并回调 onClose', () => {

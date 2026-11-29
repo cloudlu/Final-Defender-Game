@@ -30,7 +30,7 @@ export class StoryOverlay {
     this.container.add(this.scene.add.text(cx, 150, `📖 剧情记录 ${this.entry.index} / ${this.entry.total}`, {
       fontSize: '12px', fill: '#667788', fontFamily: 'Arial',
     }).setOrigin(0.5));
-    this.container.add(this.scene.add.text(cx, 190, `— ${this.entry.chapter} · ${this.entry.levelId} —`, {
+    this.container.add(this.scene.add.text(cx, 190, `— ${this.entry.chapter} · ${this.entry.stageLabel || this.entry.levelId} —`, {
       fontSize: '13px', fill: '#88aacc', fontFamily: 'Arial',
     }).setOrigin(0.5));
 

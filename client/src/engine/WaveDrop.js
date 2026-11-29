@@ -20,6 +20,7 @@ export const WAVE_DROP_DEFAULTS = {
   stoneBonus: [2, 4],
   noteChance: 0.15,
   noteAmount: [1, 2],
+  gemChance: 0.08, // v9.22：波次通关概率掉 1 颗宝石（此前宝石唯一来源是抽卡）
 };
 
 export function rollWaveDrop(drops = {}, rng = null, stoneMult = 1) {
@@ -32,5 +33,6 @@ export function rollWaveDrop(drops = {}, rng = null, stoneMult = 1) {
   if (bonus) stones += next(d.stoneBonus[0], d.stoneBonus[1]);
   if (stoneMult && stoneMult !== 1) stones = Math.max(1, Math.floor(stones * stoneMult));
   const notes = chance(d.noteChance) ? next(d.noteAmount[0], d.noteAmount[1]) : 0;
-  return { stones, bonus, notes };
+  const gem = chance(d.gemChance ?? 0); // v9.22
+  return { stones, bonus, notes, gem };
 }

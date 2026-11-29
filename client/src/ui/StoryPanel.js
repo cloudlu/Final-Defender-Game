@@ -49,16 +49,17 @@ export class StoryPanel {
     const rowH = 56;
     const startY = 150;
     entries.forEach((e, i) => {
-      const y = startY + i * rowH + (this._expanded && i > this._expandedIdx ? this._expandedH : 0);
+      // 注意 _expanded 可能为 0（第一条）——不能用 `this._expanded &&` 判真，否则展开首条时下方行不后移，正文盖在下一行上
+      const y = startY + i * rowH + (this._expanded !== null && i > this._expandedIdx ? this._expandedH : 0);
       const row = this.scene.add.rectangle(cx, y, width - 40, rowH - 8, e.unlocked ? 0x16243a : 0x101418)
         .setStrokeStyle(1, e.unlocked ? 0x3d6a9a : 0x222830);
       row.setInteractive({ useHandCursor: e.unlocked });
       this.listLayer.add(row);
-      this.listLayer.add(this.scene.add.text(cx - (width - 40) / 2 + 14, y, e.levelId, {
+      this.listLayer.add(this.scene.add.text(cx - (width - 40) / 2 + 14, y, `第${e.chapter ?? '?'}章`, {
         fontSize: '13px', fill: e.unlocked ? '#ffcc44' : '#444c58', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0, 0.5));
-      this.listLayer.add(this.scene.add.text(cx - (width - 40) / 2 + 90, y, e.unlocked ? e.title : '🔒 未解锁', {
-        fontSize: '14px', fill: e.unlocked ? '#ffffff' : '#444c58', fontFamily: 'Arial', fontStyle: 'bold',
+      this.listLayer.add(this.scene.add.text(cx - (width - 40) / 2 + 90, y, e.unlocked ? `${e.title}  ·  ${e.chapterName || ''}` : `🔒 ${e.chapterName || '未解锁'}`, {
+        fontSize: '13px', fill: e.unlocked ? '#ffffff' : '#444c58', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0, 0.5));
       if (!e.unlocked) return;
       row.on('pointerdown', (ev) => { ev?.event?.stopPropagation?.(); this._toggle(i); });
@@ -75,7 +76,7 @@ export class StoryPanel {
       const measured = txt.height + 16;
       if (measured !== this._expandedH) {
         this._expandedH = measured;
-        this.scene.time.delayCall(0, () => { if (this.container) this._renderList(); });
+        this.scene.time.delayedCall(0, () => { if (this.container) this._renderList(); });
       }
     } else {
       this._expandedH = 0;

@@ -83,4 +83,58 @@ describe('GemSystem (v5.3 部位池+套装)', () => {
     const r2 = g.combine([d.uid, e2.uid, r.gem.uid]);
     expect(r2.reason).toBe('socketed');
   });
+
+  describe('v9.22 合成：保持原版严格规则（同词条同品质 ×3）', () => {
+    const mk = (spec) => { // spec: [[affixId, q], ...]
+      const g = new GemSystem(gemData, freshSave());
+      const uids = spec.map(([affixId, q], i) => { const u = `t${i}`; g.save.collection[u] = { affixId, quality: q }; return u; });
+      return { g, uids };
+    };
+    const A = 'atk';
+
+    it('同词条同品质 q3×3 → q4', () => {
+      const { g, uids } = mk([[A, 3], [A, 3], [A, 3]]);
+      const r = g.combine(uids);
+      expect(r.success).toBe(true);
+      expect(r.gem.quality).toBe(4);
+      expect(r.fromQuality).toBe(3);
+    });
+
+    it('回归（玩家反馈）：混品质一律拒绝 mismatch_quality——高品质不得被低品质辅料拖低/毁掉', () => {
+      // 曾放宽为"中位数+1"：q4/q1/q1 会被拖成 q2、q4/q0/q0 毁成 q1 → 玩家拒绝，已撤回
+      for (const spec of [[[A, 4], [A, 1], [A, 1]], [[A, 4], [A, 0], [A, 0]], [[A, 4], [A, 3], [A, 3]], [[A, 0], [A, 2], [A, 5]]]) {
+        const { g, uids } = mk(spec);
+        const r = g.combine(uids);
+        expect(r.success, JSON.stringify(spec)).toBe(false);
+        expect(r.reason).toBe('mismatch_quality');
+        expect(g.save.collection[uids[0]].quality).toBe(spec[0][1]); // 原封不动
+      }
+    });
+
+    it('不同词条拒绝 mismatch_affix；满品质拒绝 max_quality', () => {
+      expect(mk([[A, 1], ['crit', 1], [A, 1]]).g.combine(['t0', 't1', 't2']).reason).toBe('mismatch_affix');
+      expect(mk([[A, 6], [A, 6], [A, 6]]).g.combine(['t0', 't1', 't2']).reason).toBe('max_quality');
+    });
+
+    it('getCombos：只列同词条同品质 ≥3 的组；混品质组不列出', () => {
+      const { g } = mk([[A, 2], [A, 2], [A, 2], [A, 5], ['crit', 1], ['crit', 1]]);
+      const combos = g.getCombos();
+      expect(combos.length).toBe(1);
+      expect(combos[0].affixId).toBe(A);
+      expect(combos[0].baseQ).toBe(2);
+      expect(combos[0].pick.length).toBe(3);
+      expect(g.combine(combos[0].pick).gem.quality).toBe(3);
+      expect(g.save.collection.t3).toBeTruthy(); // q5 那颗没动
+    });
+
+    it('getCombos 排除已镶嵌和满品质组', () => {
+      const { g, uids } = mk([[A, 2], [A, 2], [A, 2], ['crit', 6], ['crit', 6], ['crit', 6]]);
+      g.equip('weapon', 0, uids[0]);
+      expect(g.getCombos()).toEqual([]);
+    });
+
+    it('getCombos 空背包 → []', () => {
+      expect(new GemSystem(gemData, freshSave()).getCombos()).toEqual([]);
+    });
+  });
 });

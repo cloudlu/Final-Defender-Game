@@ -505,7 +505,8 @@ export class ForgePanel {
     }).setOrigin(0, 0.5));
     // 词条+洗练/锁定（显示 4 条，超出折叠——固定区域高度不随词条数漂移）
     // v9.16 洗练对齐原版：🎲 重掷整条词条（类型+数值）；🔒锁定 → 一键洗练时保留
-    const tierMult = 1 + 0.1 * ((sel.tier || 1) - 1);
+    // v9.19：删除 tierMult 显示倍率——原版品阶只影响基础攻击，词条数值与品阶无关；
+    // 此前显示按 ×(1+0.1×(阶-1)) 放大但引擎不放大，造成"显示 ≠ 实际生效"
     const shownAffixes = (sel.affixes || []).slice(0, 4);
     const unit = this._rerollCost;
     const refineUnit = this.forge.getRefineCost(this._rerollDiscount);
@@ -536,8 +537,7 @@ export class ForgePanel {
     });
     shownAffixes.forEach((a, idx) => {
       const ay = dY + 8 + idx * 20;
-      const finalVal = a.pct ? a.value : Math.round(a.value * tierMult * 10) / 10;
-      this.popupContainer.add(this.scene.add.text(px - 228, ay, `${affixCn(a.name)} ${a.pct ? `+${fmtVal(a)}` : `+${finalVal}`}${a.locked ? ' 🔒' : ''}`, {
+      this.popupContainer.add(this.scene.add.text(px - 228, ay, `${affixCn(a.name)} +${fmtVal(a)}${a.locked ? ' 🔒' : ''}`, {
         fontSize: '11px', fill: '#88ff88', fontFamily: 'Arial',
       }).setOrigin(0, 0.5));
       const stones = this.forge.save.forgeStones || 0;
@@ -686,13 +686,7 @@ export class ForgePanel {
 
     // ===== 双标签页：镶嵌（默认）/ 合成 =====
     // 可合成组：同词条同品质 ×3（原版规则）
-    const comboGroups = {};
-    for (const [uid, gem] of Object.entries(this.gems.save.collection)) {
-      if (socketed.has(uid)) continue;
-      const key = `${gem.affixId}_${gem.quality}`;
-      (comboGroups[key] = comboGroups[key] || { affixId: gem.affixId, quality: gem.quality, uids: [] }).uids.push(uid);
-    }
-    const combos = Object.values(comboGroups).filter(g => g.uids.length >= 3);
+    const combos = this.gems.getCombos();
 
     const tabY = gY + 26;
     const mkTab = (x, w, label, active, onClick) => {
@@ -717,13 +711,13 @@ export class ForgePanel {
         this.popupContainer.add(this.scene.add.text(px, tabY + 60, [
           '暂无可合成组', '',
           '规则（原版）：3 颗同词条同品质 → 1 颗高一档品质',
-          '去 💎 镶嵌页查看全部宝石',
+          '宝石来源：BOSS 击杀必掉 · 波次通关概率掉 · 抽卡',
         ].join('\n'), {
           fontSize: '11.5px', fill: '#667788', fontFamily: 'Arial', align: 'center', lineSpacing: 4,
         }).setOrigin(0.5));
         return;
       }
-      // 一键合成全部（原版批量合成语义）
+      // 一键合成全部（循环至无可合成组）
       const allBtn = this.scene.add.rectangle(px + 150, tabY + 6, 156, 30, 0x7755aa)
         .setInteractive({ useHandCursor: true });
       this.popupContainer.add(allBtn);
@@ -735,16 +729,9 @@ export class ForgePanel {
         let guard = 0;
         while (guard < 100) {
           guard++;
-          const sock = new Set(this.gems.getSocketed().map(g => g.uid));
-          const groups = {};
-          for (const [uid, gem] of Object.entries(this.gems.save.collection)) {
-            if (sock.has(uid)) continue;
-            const key = `${gem.affixId}_${gem.quality}`;
-            (groups[key] = groups[key] || []).push(uid);
-          }
-          const ready = Object.values(groups).find(arr => arr.length >= 3);
+          const ready = this.gems.getCombos()[0];
           if (!ready) break;
-          const r = this.gems.combine(ready.slice(0, 3));
+          const r = this.gems.combine(ready.pick);
           if (r.success) { done++; gained += this.gems.gemPower(this.gems.save.collection[r.gem.uid]); }
           else break;
         }
@@ -760,13 +747,11 @@ export class ForgePanel {
       const pageCombos = combos.slice((this._comboPage - 1) * PERC, this._comboPage * PERC);
       pageCombos.forEach((cg, i) => {
         const affix = this.gems.getAffix(cg.affixId);
-        const qc = GEM_QC[cg.quality] || '#fff';
-        const nqc = GEM_QC[cg.quality + 1] || '?';
-        // 战力对比：3 颗现分 vs 1 颗新分
-        const sample = { affixId: cg.affixId, quality: cg.quality };
-        const next = { affixId: cg.affixId, quality: cg.quality + 1 };
-        const curPow = this.gems.gemPower(sample) * 3;
-        const newPow = this.gems.gemPower(next);
+        const qc = GEM_QC[cg.baseQ] || '#fff';
+        const nqc = GEM_QC[cg.baseQ + 1] || '?';
+        // 战力对比：3 颗参与合成现分 vs 1 颗新分
+        const curPow = cg.pick.reduce((s, u) => s + this.gems.gemPower(this.gems.save.collection[u]), 0);
+        const newPow = this.gems.gemPower({ affixId: cg.affixId, quality: cg.baseQ + 1 });
         const y = tabY + 52 + i * 88;
 
         const g = this.scene.add.graphics();
@@ -779,7 +764,7 @@ export class ForgePanel {
         this.popupContainer.add(g);
 
         this.popupContainer.add(this.scene.add.text(px - 204, y - 14,
-          `【${qc}】${affix?.name || cg.affixId} ×${cg.uids.length}  →  【${nqc}】`, {
+          `【${qc}】${affix?.name || cg.affixId} ×${cg.count}  →  【${nqc}】`, {
           fontSize: '13px', fill: qc, fontFamily: 'Arial', fontStyle: 'bold',
         }).setOrigin(0, 0.5));
         this.popupContainer.add(this.scene.add.text(px - 204, y + 10,
@@ -794,7 +779,7 @@ export class ForgePanel {
           fontSize: '12px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold',
         }).setOrigin(0.5));
         cb.on('pointerdown', () => {
-          const r = this.gems.combine(cg.uids.slice(0, 3));
+          const r = this.gems.combine(cg.pick);
           if (r.success) {
             this.onPersist?.();
             this._toast(`💎 合成成功 → ${nqc}【${affix?.name}】，战力 ${curPow}→${newPow}`, '#ffdd44');

@@ -133,7 +133,8 @@ describe('通关结算可靠性', () => {
   describe('剧情节点过场（storyUnlock）', () => {
     function storyScene() {
       const ctx = makeScene();
-      ctx.s.levelRuntime.storyUnlock = '【测试标题】这是剧情正文。';
+      // v9.21：剧情源 = chapters.json 章末关卡。S1-10 是第 1 章末 → 有剧情
+      ctx.s.levelRuntime.levelId = 'S1-10';
       runToCleared(ctx.s); // 建真实 state（_onLevelCleared 读 state.gold/score/lives）
       ctx.s._clearedRewarded = false; ctx.s._clearedHandled = false; ctx.s._storyShowing = false;
       ctx.s._clearPendingSince = null;
@@ -158,7 +159,7 @@ describe('通关结算可靠性', () => {
       const origText = s.add.text;
       // 只让 StoryOverlay 的 text 调用抛错（按文案识别），结算页正常创建
       s.add.text = (x, y, str, style) => {
-        if (typeof str === 'string' && (str.includes('剧情记录') || str.includes('测试标题') || str.includes('剧情正文'))) throw new Error('story-boom');
+        if (typeof str === 'string' && (str.includes('剧情记录') || str.includes('跨海大桥'))) throw new Error('story-boom');
         return origText(x, y, str, style);
       };
       s._onLevelCleared();
@@ -167,9 +168,9 @@ describe('通关结算可靠性', () => {
       expect(s.levelManager.completeLevel).toHaveBeenCalledTimes(1);
     });
 
-    it('无 storyUnlock 的普通关：直接结算，不进过场', () => {
+    it('非章末的普通关（S1-15）：直接结算，不进过场', () => {
       const { s } = makeScene();
-      delete s.levelRuntime.storyUnlock;
+      s.levelRuntime.levelId = 'S1-15';
       runToCleared(s);
       s._onLevelCleared();
       expect(s._storyShowing).toBe(false);

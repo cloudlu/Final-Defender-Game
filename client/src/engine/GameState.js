@@ -6,6 +6,7 @@ import { ModifierPipeline } from './ModifierPipeline.js';
 import { XpOrbSystem } from './XpOrbSystem.js';
 import { GroundZoneSystem } from './GroundZoneSystem.js';
 import { BossManager } from './BossManager.js';
+import { LevelManager } from './LevelManager.js';
 import { SeededRNG } from './SeededRNG.js';
 import { distanceCells, GRID } from './GridConstants.js';
 
@@ -133,7 +134,7 @@ export class GameState {
         duration: result.effect?.duration || 4,
         tickDamage: result.effect?.type === 'burn'
           ? (result.effect.damage || 5) * (hasThermalIgnite ? 2 : 1)
-          : (result.damage * 0.15),
+          : (stats.damage * (stats.attackMult ?? 1) * result.damage * 0.15), // 与 _rollDamage 同口径（result.damage 含技能强化卡）
         slowFactor: null, freezeOnEnter: result.effect?.type === 'freeze' ? (result.effect.duration || 1.5) : 0,
         color: this._getSkillColor(skillId),
         onDeathLeaveZone: result.milestones?.includes('igniteOnDeath') || false,
@@ -310,7 +311,7 @@ export class GameState {
    *  enemyRow 可选：距离系数；element/skillId 可选：宝石六系/技能专属增伤；
    *  enemy 可选：精英/首领增伤判定（v8.12 修复：旧版引用未定义 enemy 直接 ReferenceError） */
   _rollDamageWithCrit(stats, baseDamage, enemyRow = null, { element = null, skillId = null, enemy = null } = {}) {
-    let dmg = stats.damage * baseDamage;
+    let dmg = stats.damage * (stats.attackMult ?? 1) * baseDamage; // attackMult=攻击力独立乘区（v9.20）
     if (enemyRow !== null) dmg *= this._distanceMultiplier(enemyRow);
     // 宝石：六系伤害 / 技能专属伤害（对齐原版词条乘区）
     const sp = this.gemSpecials;
@@ -331,7 +332,7 @@ export class GameState {
 
   /** Resolve base damage without a separate crit roll (crit decided on projectile impact). */
   _rollDamage(stats, baseDamage) {
-    return stats.damage * baseDamage;
+    return stats.damage * (stats.attackMult ?? 1) * baseDamage;
   }
 
   /**
@@ -364,14 +365,23 @@ export class GameState {
     const baseDamage = 1, baseCritRate = 0.05, baseCritDamage = 1.25;
     const attackIntervalScale = this.modifiers.resolve(1, 'attackSpeed', mods); // <1 = faster
     const attackSpeed = attackIntervalScale > 0 ? 1 / attackIntervalScale : 1;
+    // v9.20 攻击力接入战斗：baseAttack（装备底盘+部位强化+攻击力词条+宝石）此前从未被解析 →
+    // 品阶/强化/攻击力词条全部零实战效果。现作为**独立乘区** attackMult = 1 + atk × toDamage，
+    // 在 _rollDamage 处与 damage 相乘——不并入 damage 的 add 乘区（damage cap=3.0 会把攻击力砍没）。
+    // 系数 0.002（balance.attackPower.toDamage）：满氪 ~760 攻 → ×2.5，平民 ~110 攻 → ×1.2。
+    // 相对优势约 2 倍；naive 加法底盘 (20+atk) 会给满氪 ×69（BOSS 0.3s 秒杀）——已否决。
+    const attackPower = this.modifiers.resolve(0, 'baseAttack', mods);
+    const atkToDamage = this.balance?.attackPower?.toDamage ?? 0.002;
     return {
       damage: this.modifiers.resolve(baseDamage, 'damage', mods),
+      attackMult: 1 + attackPower * atkToDamage, // 攻击力独立乘区（不受 damage cap）
       attackSpeed,
       range: this.modifiers.resolve(0, 'range', mods),
       critRate: this.modifiers.resolve(baseCritRate, 'critRate', mods),
       // 原版暴击伤害成长曲线（玩家等级分段递增），基础倍率 125%
       critDamage: this.modifiers.resolve(baseCritDamage + this._critDamageGrowth(), 'critDamage', mods),
       goldBonus: this.modifiers.resolve(1, 'goldBonus', mods),
+      attackPower, // 面板用：已结算的攻击力
     };
   }
 
@@ -466,7 +476,7 @@ export class GameState {
         const slots = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
         const slot = slots[Math.floor(this.rng.next() * slots.length)];
         const qMap = { white: 'white', blue: 'blue', purple: 'purple', orange: 'orange' };
-        this.forgeSystem.generate({ slot, tier: Math.max(1, Math.ceil(this.waveManager.currentWave / 10)), quality: qMap[drop.rarity] || 'white', rngLike: this.rng });
+        this.forgeSystem.generate({ slot, tier: this._dropTier(), quality: qMap[drop.rarity] || 'white', rngLike: this.rng });
       }
       this.events.push({ type: 'itemDrop', item: drop });
     }
@@ -489,13 +499,20 @@ export class GameState {
       this.bossRewardDiamond = (this.bossRewardDiamond || 0) + (enemy.bossReward?.diamond || 0);
       this.score += (enemy.bossReward?.gold || 500);
       this.bossManager.clear();
-      this.events.push({ type: 'bossKill', bossId: enemy.id, gold: enemy.bossReward?.gold || 500, diamond: enemy.bossReward?.diamond || 0 });
+      // v9.22：BOSS 必掉 1 颗宝石（此前宝石唯一来源是抽卡）
+      let gemDrop = null;
+      if (this.gemSystem) {
+        gemDrop = this.gemSystem.generate(() => this.rng.next(), null, 2); // 保底蓝色起
+        this.events.push({ type: 'gemDrop', gem: gemDrop });
+      }
+      this.events.push({ type: 'bossKill', bossId: enemy.id, gold: enemy.bossReward?.gold || 500, diamond: enemy.bossReward?.diamond || 0, gem: gemDrop });
     }
 
     // 连锁爆炸被动：击杀时小范围爆炸（40% 伤害 × 该被动等级）
     const boomLv = this.player.getPassiveLevel('chainboom');
     if (boomLv > 0) {
-      const dmg = this.getResolvedStats().damage * 20 * 0.4 * boomLv;
+      const cbStats = this.getResolvedStats();
+      const dmg = cbStats.damage * (cbStats.attackMult ?? 1) * 20 * 0.4 * boomLv;
       for (const other of this.enemies) {
         if (!other.alive || other === enemy) continue;
         if (distanceCells(enemy.col, enemy.row, other.col, other.row) <= 1.0) {
@@ -665,7 +682,7 @@ export class GameState {
             if (isMain) {
               // 主弹：追踪 targetEnemy（锁定发射目标，飞行中跟随）
               this._createProjectile('attack', this.player.x, this.player.y, t.col, t.row, {
-                damage: stats.damage * auto.damage * (1 + 0.1 * giantLv) * gunMult,
+                damage: stats.damage * (stats.attackMult ?? 1) * auto.damage * (1 + 0.1 * giantLv) * gunMult,
                 targetEnemy: t, color, size,
                 speed: Math.round(22 * this._arenaProjSpeedMult() * 100) / 100, pierce: pierceLv,
               });
@@ -673,7 +690,7 @@ export class GameState {
               // 副弹：方向弹朝扇形偏角（打偏移目标位置，允许打空）
               const angle = Math.atan2(t.row - this.player.y, t.col - this.player.x) + shotIdx * SPREAD_ARC;
               this._createProjectile('attack', this.player.x, this.player.y, angle, 0, {
-                damage: stats.damage * auto.damage * (1 + 0.1 * giantLv) * 0.6 * gunMult,
+                damage: stats.damage * (stats.attackMult ?? 1) * auto.damage * (1 + 0.1 * giantLv) * 0.6 * gunMult,
                 targetEnemy: null, color, size: size * 0.85,
                 speed: Math.round(22 * this._arenaProjSpeedMult() * 100) / 100, pierce: pierceLv,
                 directionAngle: angle,
@@ -690,8 +707,8 @@ export class GameState {
 
     // 佣兵（上阵 2 位）：按各自间隔周期施放（伤害=主角攻击×继承比例×系数，不吃装备/技能卡加成）
     if (this.mercenarySystem) {
-      this.mercenarySystem.setPlayerAttack(stats.damage * 8); // 面板攻击近似：基础枪伤 8 为基准 × 加成
-      const mercs = this.mercenarySystem.getCombatStats(stats.damage * 8);
+      this.mercenarySystem.setPlayerAttack(stats.damage * (stats.attackMult ?? 1) * 8); // 面板攻击近似：基础枪伤 8 为基准 × 加成 × 攻击力乘区
+      const mercs = this.mercenarySystem.getCombatStats(stats.damage * (stats.attackMult ?? 1) * 8);
       mercs.forEach((merc, idx) => {
         this._mercTimers[idx] = Math.max(0, this._mercTimers[idx] - dt);
         if (this._mercTimers[idx] <= 0 && this.enemies.some(e => e.alive)) {
@@ -1066,7 +1083,7 @@ export class GameState {
           else if (a.stat === 'wallHp') equipmentPower += a.value * 0.1;
           else if (a.stat !== 'baseAttack') equipmentPower += a.value;     // add 型攻击 1:1（baseAttack 在底盘里）
         }
-        equipmentPower += this.forgeSystem.getSlotLevel(slot) * 15;        // 部位强化 ≈ 每级 +15 攻
+        equipmentPower += this.forgeSystem.getSlotLevel(slot) * this.forgeSystem.forgeAtkPerLevel; // 部位强化（与战斗管线同锚点）
       }
     }
     // 2) 宝石侧：已镶宝石折算 + 套装
@@ -1151,6 +1168,19 @@ export class GameState {
     const drained = this.events;
     this.events = [];
     return drained;
+  }
+
+  /**
+   * 掉落装备品阶（v9.19 修复）：按**全局关卡序号**每 10 关一档（原版规则）。
+   * 此前按 currentWave（关内波次 1~19）算 → 永远只有 1~2 阶，玩家打 35 关背包全是 1 阶。
+   * 精英难度 +3 阶（原版寰球救援对齐，v5.8 规则此前未落地）。
+   * 无 stage（endless/旧 runtime）回退旧公式，保证兼容。
+   */
+  _dropTier() {
+    const stage = this.levelRuntime?.stage;
+    let tier = stage ? LevelManager.tierForStage(stage) : Math.max(1, Math.ceil(this.waveManager.currentWave / 10));
+    if (this.levelRuntime?.elite) tier += 3;
+    return tier;
   }
 
   /** 生成关卡 BOSS（按 levels.bossId 匹配 boss.json；默认第一个） */
