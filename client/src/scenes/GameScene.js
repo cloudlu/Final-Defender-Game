@@ -335,11 +335,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   bindInput() {
-    // 首次交互解锁音频（浏览器自动播放策略）+ 启动 BGM
-    this.input.once('pointerdown', () => {
-      audio.unlock();
-      audio.startBgm();
-    });    // 场地点击 = 施放当前选中技能（默认 attack）
+    // 首次交互解锁音频（浏览器自动播放策略）+ 启动章节 BGM（v9.25 按章节主题）
+    // 若 AudioContext 已在菜单解锁，立即切到本章主题；否则等首次点击
+    const startChapterBgm = () => { audio.unlock(); audio.startBgm(this.chapterManager.chapterOf(this.levelRuntime.levelId)?.id ?? null); };
+    if (audio.ctx?.state === 'running') startChapterBgm();
+    else this.input.once('pointerdown', startChapterBgm);    // 场地点击 = 施放当前选中技能（默认 attack）
     this.input.on('pointerdown', (pointer) => {
       if (this._anyOverlayVisible() || this._clickBlocked()) return;
       // 点击在 interactive UI（按钮/技能图标）上时不施放技能
@@ -544,11 +544,9 @@ export class GameScene extends Phaser.Scene {
     const dt = delta / 1000;
     const waveResult = this.state.update(dt);
 
-    // 自动射击配音（引擎层发射时无音频依赖，UI 层近似对齐：监测新弹道）
-    if (this.state.projectiles.length > (this._lastProjectileCount || 0)) {
-      audio.shoot();
-    }
-    this._lastProjectileCount = this.state.projectiles.length;
+    // 弹道音效（v9.25 按弹种分色）：按 id 追踪新出现的弹道。
+    // 旧实现按"数量比上一帧多"判断——弹道消失时数量下降，下一帧新增会漏判
+    this._playProjectileSounds();
 
     this.enemyRenderer.sync(this.state.enemies, time);
     this.enemyRenderer.prune(this.state.enemies);
@@ -631,10 +629,12 @@ export class GameScene extends Phaser.Scene {
           }).setOrigin(0.5).setDepth(800);
           this.tweens.add({ targets: dur, alpha: 0, delay: 1800, duration: 500, onComplete: () => dur.destroy() });
           audio.explode();
+          audio.setBgmRage(true); // v9.25 狂暴层
           break;
         }
         case 'rageEnd': {
           this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 40, '狂暴结束', '#88ff88', 16);
+          audio.setBgmRage(false);
           break;
         }
         case 'warnRoar': {
@@ -819,9 +819,11 @@ export class GameScene extends Phaser.Scene {
         case 'bossSpawn': {
           const boss = this.state.enemies.find(e => e.isBoss);
           if (boss) this.bossHpBar.show(boss);
-          this.effects.floatingText(GAME_WIDTH / 2, 110, `⚠️ ${ev.name} 来袭!`, '#ff4444', 22);
+          this.effects.warnBanner(`☠️ ${ev.name} 来袭！`, '#ff4444', 1800);
           this.cameras.main.shake(400, 0.008);
+          this.cameras.main.flash(300, 255, 40, 40);
           audio.bossRoar();
+          audio.setBgmBoss(true); // v9.25 BGM 叠鼓点层 + 提速
           break;
         }
         case 'bossSummon':
@@ -856,6 +858,7 @@ export class GameScene extends Phaser.Scene {
             const affix = this.gemSystem.getAffix(ev.gem.affixId);
             this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 15, `💎 宝石【${affix?.name || ev.gem.affixId}】`, '#dd88ff', 14);
           }
+          audio.setBgmBoss(false); // v9.25 BOSS 层退场，回到章节主题
           break;
         }
       }
@@ -863,6 +866,20 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 弹道一次性渲染（快速弹丸用拖尾残影近似） */
+  /** 新弹道出现时按弹种播放对应音色（v9.25）。id 单调递增，用 _maxProjId 只处理新弹道 */
+  _playProjectileSounds() {
+    const maxId = this._maxProjId || 0;
+    for (const p of this.state.projectiles) {
+      if (p.id <= maxId) continue;
+      if (p.skillId === 'attack') audio.shoot();
+      else if (p.skillId === 'thermobaric' || p.skillId === 'fuelbomb') audio.shootHeavy();
+      else if (p.skillId === 'dryice' || p.skillId === 'icestorm') audio.shootIce();
+      else if (p.skillId === 'merc') audio.shootMerc(p.mercId);
+      else audio.shoot();
+      if (p.id > this._maxProjId) this._maxProjId = p.id;
+    }
+  }
+
   renderProjectiles() {
     // v9.24：持久化弹道 sprite（弹头 + 光晕 + 方向拖尾），对象池复用。
     // 旧实现每帧 new 两个 circle 并 70ms 后 destroy（残影式，无方向无拖尾，高密度时每秒创建上千对象）

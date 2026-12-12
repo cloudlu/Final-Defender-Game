@@ -399,7 +399,7 @@ export class GameState {
       const len = Math.sqrt(dx * dx + dy * dy) || 1;
       dirX = dx / len; dirY = dy / len;
     }
-    this.projectiles.push({
+    const proj = {
       id: nextProjectileId++, skillId, col: fromCol, row: fromRow,
       targetCol: toCol, targetRow: toRow, targetEnemy: opts.targetEnemy,
       damage: opts.damage, aoe: opts.aoe || 0, effect: opts.effect || null,
@@ -411,7 +411,9 @@ export class GameState {
       // 角度弹（连射/分裂扇面）：无反弹、限时 lifespan；纯角度弹不再依赖 bouncesLeft
       bouncesLeft: opts.bouncesLeft ?? null, lifespan: opts.lifespan ?? (opts.directionAngle !== undefined ? 1.2 : null),
       angleBullet: opts.directionAngle !== undefined,
-    });
+    };
+    this.projectiles.push(proj);
+    return proj; // v9.25：返回弹道引用（佣兵弹挂 mercId 供 UI 播专属音色）
   }
 
   _getSkillColor(id) {
@@ -1024,7 +1026,7 @@ export class GameState {
     const fireAt = (t, dmg) => {
       this._createProjectile('merc', mx, my, t.col, t.row, {
         damage: dmg, targetEnemy: null, color, size: 4, speed: 14, effect: merc.effect, // 稍慢+大弹体：玩家可感知的佣兵弹道
-      });
+      }).mercId = merc.id;
     };
     if (merc.type === 'spread') {
       // 霰弹：扇形多发
@@ -1038,7 +1040,7 @@ export class GameState {
       const t = targets[0];
       this._createProjectile('merc', mx, my, t.col, t.row, {
         damage: merc.damage, targetEnemy: null, color, size: 5, speed: 12, aoe: merc.aoe, effect: merc.effect,
-      });
+      }).mercId = merc.id; // 供 UI 播放佣兵专属音色（v9.25）
     } else {
       fireAt(targets[0], merc.damage);
     }
@@ -1181,7 +1183,7 @@ export class GameState {
     const cfgId = this.levelRuntime?.bossId;
     const cfg = this.bossConfig?.find(b => b.id === cfgId) || this.bossConfig?.[0];
     if (!cfg) return;
-    const diffMult = 1 + (this.waveManager.currentWave - 1) * this.balance.difficultyScalePerWave;
+    const diffMult = this._difficultyMult();
     const boss = new Enemy({
       id: cfg.id, name: cfg.name, hp: cfg.hp, speed: cfg.speed, armor: cfg.armor,
       bounty: cfg.bounty || 0, isBoss: true, bossSkills: cfg.skills,
@@ -1201,12 +1203,23 @@ export class GameState {
     this.events.push({ type: 'bossSpawn', bossId: boss.id, name: cfg.name });
   }
 
+  /**
+   * 统一难度乘数（v9.25）：关卡难度 × 波次递增。
+   * 此前 BOSS / 召唤物各自手写公式且**漏乘 level.difficulty**——S4-50 的 BOSS 实际血 21280，
+   * 比一只精英胖尸（41587）还脆一半，玩家反馈"BOSS 不经打、死得比精英快"。
+   * 所有敌方单位必须经由本方法取乘数。
+   */
+  _difficultyMult() {
+    const lv = this.levelRuntime?.difficulty ?? 1;
+    const wave = this.waveManager?.currentWave ?? 1;
+    return lv * (1 + (wave - 1) * this.balance.difficultyScalePerWave);
+  }
+
   /** BOSS 召唤的小怪（顶部随机列） */
   _spawnMinion(enemyId) {
     const cfg = this.enemyConfigs.find(c => c.id === enemyId) || this.enemyConfigs[0];
     const col = 1 + Math.floor(this.rng.next() * (GRID.COLS - 2));
-    const diffMult = 1 + (this.waveManager.currentWave - 1) * this.balance.difficultyScalePerWave;
-    this.enemies.push(new Enemy(cfg, col, 0, diffMult, this.rng));
+    this.enemies.push(new Enemy(cfg, col, 0, this._difficultyMult(), this.rng));
   }
 
   /**

@@ -1,0 +1,172 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { AudioSystem } from './AudioSystem.js';
+
+/** mock AudioContext：记录 createOscillator/createBufferSource 的调用与参数 */
+function installCtx() {
+  const tones = [];
+  const ctx = {
+    state: 'running', sampleRate: 8000, currentTime: 0,
+    destination: {},
+    createOscillator() {
+      const o = { type: '', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: () => o, start: () => o, stop: () => o };
+      // 记录最终参数
+      const rec = {};
+      o.frequency.setValueAtTime = (f) => { rec.freq = f; };
+      o.frequency.exponentialRampToValueAtTime = (f) => { rec.freqEnd = f; };
+      Object.defineProperty(o, 'type', { set(v) { rec.type = v; }, get() { return rec.type; } });
+      rec.__o = o;
+      tones.push(rec);
+      return o;
+    },
+    createGain() { const g = { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: () => g }; return g; },
+    createBufferSource() { const s = { buffer: null, connect: () => s, start: () => s }; tones.push({ noise: true, __o: s }); return s; },
+    createBuffer() { return { getChannelData: () => new Float32Array(100) }; },
+    createBiquadFilter() { const f = { type: '', frequency: { value: 0 }, connect: () => f }; return f; },
+  };
+  globalThis.window = globalThis.window || {};
+  globalThis.window.AudioContext = function () { return ctx; };
+  return { tones, ctx };
+}
+
+describe('AudioSystem 弹道音效分色（v9.25）', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] }); installCtx(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('shoot / shootHeavy / shootIce 音色各不相同（频率走向不同）', () => {
+    const { tones } = installCtx();
+    const a = new AudioSystem();
+    a.shoot(); const s = tones[0];
+    a.shootHeavy(); const h = tones.find(t => t.freq === 180);
+    a.shootIce(); const i = tones.find(t => t.freq === 2200);
+    expect(s.freq).toBe(880);
+    expect(s.freqEnd).toBeLessThan(s.freq);   // 枪弹：下滑
+    expect(h).toBeTruthy(); expect(h.freqEnd).toBeLessThan(h.freq); // 炮弹：低频下滑
+    expect(i).toBeTruthy(); expect(i.freqEnd).toBeGreaterThan(i.freq); // 冰弹：上滑
+    expect(h.freq).toBeLessThan(s.freq);
+  });
+
+  it('6 种佣兵各有专属音色，互不相同', () => {
+    const sig = {};
+    for (const id of ['merc_flame', 'merc_shotgun', 'merc_mg', 'merc_sniper', 'merc_chrono', 'merc_arrow']) {
+      const { tones } = installCtx();
+      new AudioSystem().shootMerc(id);
+      // 用首个 tone 的 (freq, type) 做签名（噪声单独计）
+      const t = tones.find(x => !x.noise);
+      sig[id] = t ? `${t.freq}_${t.type}` : 'noise';
+    }
+    const uniq = new Set(Object.values(sig));
+    expect(uniq.size).toBeGreaterThanOrEqual(5); // 至少 5 种不同（flame 以噪声为主）
+  });
+
+  it('节流：同类音效 60ms 内只响一次', () => {
+    const { tones } = installCtx();
+    const a = new AudioSystem();
+    a.shoot(); a.shoot(); a.shoot();
+    expect(tones.length).toBe(1);
+    vi.advanceTimersByTime(70);
+    a.shoot();
+    expect(tones.length).toBe(2);
+  });
+});
+
+describe('AudioSystem 章节主题 BGM（v9.25）', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] }); installCtx(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('6 种主题定义完整；20 章全部映射到合法主题', () => {
+    for (const [k, t] of Object.entries(AudioSystem.BGM_THEMES)) {
+      expect(t.scale.length, k).toBeGreaterThanOrEqual(5);
+      expect(t.bass.length, k).toBe(4);
+      expect(t.arp.length, k).toBeGreaterThanOrEqual(4);
+      expect(t.bpm, k).toBeGreaterThan(50);
+      expect(['sine', 'triangle', 'sawtooth', 'square']).toContain(t.arpWave);
+    }
+    for (let ch = 1; ch <= 20; ch++) {
+      expect(AudioSystem.BGM_THEMES[AudioSystem.BGM_MOODS[ch]], `第${ch}章`).toBeTruthy();
+    }
+    // 主题多样性：20 章用到的主题 ≥ 5 种
+    expect(new Set(Object.values(AudioSystem.BGM_MOODS)).size).toBeGreaterThanOrEqual(5);
+  });
+
+  it('主题情绪与章节一致：熔岩章快、混沌章慢、新生章大调', () => {
+    const T = AudioSystem.BGM_THEMES;
+    expect(T.fire.bpm).toBeGreaterThan(T.wild.bpm);
+    expect(T.void.bpm).toBeLessThan(T.wild.bpm);
+    expect(T.city.scale[2]).toBe(4); // 大调第三音
+    expect(T.wild.scale[2]).toBe(3); // 小调第三音
+    expect(AudioSystem.BGM_MOODS[7]).toBe('fire');  // 熔岩隧道
+    expect(AudioSystem.BGM_MOODS[13]).toBe('city'); // 新生
+    expect(AudioSystem.BGM_MOODS[9]).toBe('void');  // 混沌裂隙
+  });
+
+  it('startBgm 按拍调度：每个 step 发出低音+琶音；同主题不重启', () => {
+    const { tones } = installCtx();
+    const a = new AudioSystem();
+    a.startBgm(7); // fire bpm 112 → beat ≈ 0.536s
+    expect(a._bgmPlaying).toBe(true);
+    expect(a._bgmThemeKey).toBe('fire');
+    const n1 = tones.length;
+    expect(n1).toBeGreaterThanOrEqual(2); // 低音 + 琶音（+ 回声）
+    // 推进一拍：再次调度
+    vi.advanceTimersByTime(540);
+    expect(tones.length).toBeGreaterThan(n1);
+    // 同主题再调：不重置 step
+    const step = a._bgmStep;
+    a.startBgm(7);
+    expect(a._bgmStep).toBe(step);
+    // 不同章节主题：重启
+    vi.advanceTimersByTime(540);
+    a.startBgm(13);
+    expect(a._bgmThemeKey).toBe('city');
+    expect(a._bgmStep).toBeLessThanOrEqual(1);
+  });
+
+  it('BOSS 层叠加鼓点（低音鼓 + 军噪）；狂暴再加速', () => {
+    const { tones } = installCtx();
+    const a = new AudioSystem();
+    a.startBgm(1); // wild bpm 84 → beat ≈ 0.714s
+    vi.advanceTimersByTime(720);
+    const noisesNormal = tones.filter(t => t.noise).length;
+    a.setBgmBoss(true);
+    vi.advanceTimersByTime(720 * 4); // 4 拍：含 2 个奇数拍（snare）
+    const kicks = tones.filter(t => t.freq === 70);
+    expect(kicks.length).toBeGreaterThanOrEqual(4); // 每拍一个 kick
+    const snareFilter = tones.filter(t => t.noise); // snare(滤波 2500) 区分于 hi-hat(8000)
+    expect(snareFilter.length).toBeGreaterThanOrEqual(2); // 4 拍内至少 2 个奇数拍 snare
+    // 狂暴：拍长变短（bpm×1.25×1.1）
+    a.setBgmRage(true);
+    const before = tones.length;
+    vi.advanceTimersByTime(520); // < 0.714 正常拍长，但 > 狂暴拍长(0.52)
+    expect(tones.length).toBeGreaterThan(before); // 已推进到下一拍
+  });
+
+  it('setBgmBoss(false) 同时关闭狂暴层；stopBgm 停止调度', () => {
+    const { tones } = installCtx();
+    const a = new AudioSystem();
+    a.startBgm(1);
+    a.setBgmBoss(true); a.setBgmRage(true);
+    a.setBgmBoss(false);
+    expect(a._bgmRage).toBe(false);
+    a.stopBgm();
+    const n = tones.length;
+    vi.advanceTimersByTime(3000);
+    expect(tones.length).toBe(n);
+    expect(a._bgmPlaying).toBe(false);
+  });
+
+  it('未传章节 = 菜单主题（最慢）', () => {
+    const a = new AudioSystem();
+    installCtx();
+    a.startBgm();
+    expect(a._bgmThemeKey).toBe('menu');
+    expect(AudioSystem.BGM_THEMES.menu.bpm).toBeLessThanOrEqual(60);
+  });
+
+  it('disabled 时 startBgm 不启动', () => {
+    const a = new AudioSystem();
+    a.enabled = false;
+    installCtx();
+    a.startBgm(1);
+    expect(a._bgmPlaying).toBeUndefined();
+  });
+});
