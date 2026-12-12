@@ -8,6 +8,8 @@ import { LevelClearOverlay } from '../ui/LevelClearOverlay.js';
 import { EffectsLayer, SKILL_COLORS } from '../ui/EffectsLayer.js';
 import { EnemyRenderer } from '../ui/EnemyRenderer.js';
 import { XpOrbRenderer } from '../ui/XpOrbRenderer.js';
+import { ProjectileRenderer } from '../ui/ProjectileRenderer.js';
+import { MercRenderer } from '../ui/MercRenderer.js';
 import { HudView } from '../ui/HudView.js';
 import { SkillBar } from '../ui/SkillBar.js';
 import { WorldRenderer } from '../ui/WorldRenderer.js';
@@ -84,6 +86,8 @@ export class GameScene extends Phaser.Scene {
     this.effects = new EffectsLayer(this);
     this.enemyRenderer = new EnemyRenderer(this);
     this.xpOrbRenderer = new XpOrbRenderer(this);
+    this.projectileRenderer = new ProjectileRenderer(this);
+    this.mercRenderer = new MercRenderer(this);
     // v9.21 章节系统：20 章 × 10 关，每章独立背景主题
     this.chapterManager = new ChapterManager();
     const chap = this.chapterManager.chapterOf(levelId);
@@ -165,19 +169,9 @@ export class GameScene extends Phaser.Scene {
 
   /** 出战佣兵的局内形象（英雄两侧漂浮，最多 2 位） */
   _createMercSprites() {
-    this._mercSprites = [];
-    const mercs = this.mercenarySystem.getDeployed();
-    mercs.forEach((merc, i) => {
-      const basePos = gridToPixel(this.state.player.x, this.state.player.y);
-      const x = i === 0 ? basePos.x - 36 : basePos.x + 36;
-      const sprite = this.add.text(x, basePos.y - 6, merc.cfg.icon, {
-        fontSize: '18px',
-      }).setOrigin(0.5).setDepth(84);
-      this._mercSprites[i] = sprite;
-      this.tweens.add({
-        targets: sprite, y: basePos.y - 14, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-      });
-    });
+    // v9.24：佣兵造型（专属色小人 + 对应武器 + 悬浮呼吸），替代悬浮 emoji
+    const basePos = gridToPixel(this.state.player.x, this.state.player.y);
+    this.mercRenderer.build(this.mercenarySystem.getDeployed(), basePos);
   }
 
   // v9.3 纯远端：无本地存储。关卡进度经 registry 传入（MenuScene 远端加载后 set），持久化只推远端。
@@ -665,16 +659,9 @@ export class GameScene extends Phaser.Scene {
           this.cameras.main.flash(200, 255, 230, 120);
           break;
         }
-        case 'mercFire': {          // 出战佣兵开火反馈：图标高亮脉冲 + 从佣兵位置发出手光圈（用佣兵专属色）
-          const spr = this._mercSprites?.[ev.slotIdx];
-          if (spr) {
-            this.tweens.add({ targets: spr, scale: { from: 1.6, to: 1 }, duration: 260, ease: 'Cubic.easeOut' });
-            spr.setTintFill(0xffffff);
-            this.time.delayedCall(120, () => spr.clearTint());
-          }
-          const basePos = gridToPixel(this.state.player.x, this.state.player.y);
-          const mx = basePos.x + (ev.slotIdx === 0 ? -36 : 36);
-          this.effects.impactRing(mx, basePos.y - 16, ev.color || 0xffcc88);
+        case 'mercFire': {
+          // 出战佣兵开火反馈：武器口闪光 + 身体脉冲（v9.24 由 MercRenderer 承担）
+          this.mercRenderer.fireFeedback(ev.slotIdx);
           break;
         }
         case 'projectileHit': {
@@ -877,21 +864,9 @@ export class GameScene extends Phaser.Scene {
 
   /** 弹道一次性渲染（快速弹丸用拖尾残影近似） */
   renderProjectiles() {
-    for (const p of this.state.projectiles) {
-      if (!p.alive) continue;
-      const pos = gridToPixel(p.col, p.row);
-      const body = this.add.circle(pos.x, pos.y, p.size, p.color).setDepth(120);
-      const glow = this.add.circle(pos.x, pos.y, p.size * 1.5, p.color, 0.2).setDepth(118);
-      this.time.delayedCall(70, () => { body.destroy(); glow.destroy(); });
-    }
-    // v9.11 敌方弹（BOSS 远程攻击，紫红色易辨识）
-    for (const s of this.state._enemyShots || []) {
-      if (!s.alive) continue;
-      const pos = gridToPixel(s.col, s.row);
-      const body = this.add.circle(pos.x, pos.y, 5, 0xff4488).setDepth(121);
-      const glow = this.add.circle(pos.x, pos.y, 9, 0xff4488, 0.25).setDepth(119);
-      this.time.delayedCall(70, () => { body.destroy(); glow.destroy(); });
-    }
+    // v9.24：持久化弹道 sprite（弹头 + 光晕 + 方向拖尾），对象池复用。
+    // 旧实现每帧 new 两个 circle 并 70ms 后 destroy（残影式，无方向无拖尾，高密度时每秒创建上千对象）
+    this.projectileRenderer.sync(this.state.projectiles, this.state._enemyShots || []);
   }
 
   showWaveComplete(wave, gold, perfect) {

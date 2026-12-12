@@ -8,6 +8,17 @@ import mercData from '../data/mercenaries.json';
  * - 佣兵不吃主角的宝石/技能强化等加成（原版特性：只继承面板攻击力）
  * 纯逻辑。
  */
+
+/** 佣兵专属色（弹道 + 战场造型共用，单一数据源） */
+export const MERC_COLORS = {
+  merc_flame: 0xff5522,    // 火焰尖兵：炽红
+  merc_shotgun: 0xddaa33,  // 霰弹：土黄
+  merc_mg: 0xffee66,       // 机枪：亮黄
+  merc_sniper: 0x66ffcc,   // 狙击：青绿
+  merc_arrow: 0x88ff44,    // 弓箭：草绿
+  merc_chrono: 0xcc66ff,   // 时空：紫
+};
+
 export class MercenarySystem {
   constructor(configs = mercData.mercenaries, save = null, config = mercData) {
     this.configs = configs;

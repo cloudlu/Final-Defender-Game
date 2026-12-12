@@ -95,14 +95,16 @@ describe('AmbientLayer（v9.23 环境动态层）', () => {
     expect(p.obj.x).toBe(540 + 40);
   });
 
-  it('火花类闪烁：alpha 随时间波动且不超过 baseAlpha', () => {
+  it('火花类闪烁：alpha 随时间波动且不超过 baseAlpha（含取整容差）', () => {
     const { scene } = makeScene();
     const a = new AmbientLayer(scene, theme, 'embers');
     const p = a.particles[0];
     const alphas = new Set();
-    for (let i = 0; i < 40; i++) { a.step(1 / 30); alphas.add(Math.round(p.obj.alpha * 100)); }
+    for (let i = 0; i < 120; i++) { a.step(1 / 30); alphas.add(p.obj.alpha); } // 4 秒 ≈ 24 弧度，覆盖多个完整周期
     expect(alphas.size).toBeGreaterThan(3);
-    for (const al of alphas) expect(al / 100).toBeLessThanOrEqual(p.baseAlpha + 1e-9);
+    for (const al of alphas) expect(al).toBeLessThanOrEqual(p.baseAlpha + 1e-9);
+    expect(Math.max(...alphas)).toBeGreaterThan(p.baseAlpha * 0.9); // 确实有亮的时候
+    expect(Math.min(...alphas)).toBeLessThan(p.baseAlpha * 0.65);  // 确实有暗的时候
   });
 
   it('destroy：移除 timer、销毁全部对象、step 不再生效', () => {

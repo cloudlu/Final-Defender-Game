@@ -7,6 +7,7 @@ import { XpOrbSystem } from './XpOrbSystem.js';
 import { GroundZoneSystem } from './GroundZoneSystem.js';
 import { BossManager } from './BossManager.js';
 import { LevelManager } from './LevelManager.js';
+import { MERC_COLORS } from './MercenarySystem.js';
 import { SeededRNG } from './SeededRNG.js';
 import { distanceCells, GRID } from './GridConstants.js';
 
@@ -1019,15 +1020,7 @@ export class GameState {
     // 出发点=佣兵悬浮位（主角左右两侧 36px≈0.72 格）；颜色按佣兵技能元素区分
     const mx = this.player.x + (slotIdx === 0 ? -0.72 : 0.72);
     const my = this.player.y - 0.3;
-    const MERC_COLORS = {
-      merc_flame: 0xff5522,    // 火焰尖兵：炽红
-      merc_shotgun: 0xddaa33,  // 霰弹：土黄
-      merc_mg: 0xffee66,       // 机枪：亮黄
-      merc_sniper: 0x66ffcc,   // 狙击：青绿
-      merc_arrow: 0x88ff44,    // 弓箭：草绿
-      merc_chrono: 0xcc66ff,   // 时空：紫
-    };
-    const color = MERC_COLORS[merc.id] || 0xffaa44;
+    const color = MERC_COLORS[merc.id] || 0xffaa44; // 单一数据源：MercenarySystem.MERC_COLORS（UI 造型共用）
     const fireAt = (t, dmg) => {
       this._createProjectile('merc', mx, my, t.col, t.row, {
         damage: dmg, targetEnemy: null, color, size: 4, speed: 14, effect: merc.effect, // 稍慢+大弹体：玩家可感知的佣兵弹道
