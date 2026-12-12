@@ -24,6 +24,13 @@ export class ChapterManager {
     return ChapterManager.chapterOfStage(LevelManager.stageForLevelId(levelId));
   }
 
+  /** 关卡 id → 章内序号（1~10）。选关卡片短编号用；旧实现取 id 后半段在 S 大区边界会错位 */
+  static shortIdOfLevel(levelId) {
+    const stage = LevelManager.stageForLevelId(levelId);
+    const ch = ChapterManager.chapterOfStage(stage);
+    return stage - (ch - 1) * 10;
+  }
+
   byId(id) {
     return this.chapters.find(c => c.id === id) || null;
   }

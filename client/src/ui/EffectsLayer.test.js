@@ -1,0 +1,164 @@
+import { describe, it, expect, vi } from 'vitest';
+import { EffectsLayer, cssToHex, BLEND_ADD } from './EffectsLayer.js';
+
+/** 最小 mock scene：记录 add 的对象与 tween/time 事件；支持手动触发 tween onComplete 和 delayedCall */
+function makeScene() {
+  const tweens = [], timers = [], objs = [], shakes = [];
+  const mk = () => {
+    const o = { x: 0, y: 0, scaleX: 1, scaleY: 1, alpha: 1, angle: 0, radius: 5, destroyed: false, active: true, blend: 0, list: [] };
+    for (const m of ['setDepth', 'setAlpha', 'setAngle', 'setScale', 'setOrigin', 'setPosition', 'setStrokeStyle', 'setFillStyle', 'setSize', 'setVisible', 'disableInteractive']) {
+      o[m] = (...a) => {
+        if (m === 'setAlpha') o.alpha = a[0];
+        if (m === 'setAngle') o.angle = a[0];
+        if (m === 'setScale') { o.scaleX = a[0]; o.scaleY = a[1] ?? a[0]; }
+        if (m === 'setPosition') { o.x = a[0]; o.y = a[1]; }
+        if (m === 'setSize') { o.width = a[0]; o.height = a[1]; }
+        return o;
+      };
+    }
+    o.setBlendMode = (m) => { o.blend = m; return o; };
+    o.add = (c) => { o.list.push(c); c.__inContainer = true; return o; }; // 子对象随容器销毁
+    o.destroy = () => { o.destroyed = true; o.active = false; };
+    objs.push(o);
+    return o;
+  };
+  const mkGraphics = () => {
+    const o = mk();
+    for (const m of ['fillStyle', 'lineStyle', 'fillCircle', 'strokeCircle', 'lineBetween', 'beginPath', 'moveTo', 'lineTo', 'strokePath', 'fillRect', 'clear']) o[m] = () => o;
+    return o;
+  };
+  const scene = {
+    add: { circle: mk, ellipse: mk, rectangle: mk, triangle: mk, line: mk, container: mk, star: mk, text: mk, graphics: mkGraphics },
+    cameras: { main: { shake: (d, i) => shakes.push({ d, i }), flash() {} } },
+    tweens: { add: (cfg) => { tweens.push(cfg); return {}; } },
+    time: {
+      addEvent: (cfg) => { const t = { cfg, removed: false, fn: cfg.callback, remove() { this.removed = true; } }; timers.push(t); return t; },
+      delayedCall: (ms, fn) => { const t = { ms, fn, removed: false, remove() { this.removed = true; } }; timers.push(t); return t; },
+    },
+  };
+  const flushTweens = () => { for (const t of tweens) t.onComplete?.(); };
+  const fireTimers = (pred = () => true) => { for (const t of timers) if (!t.removed && pred(t)) t.fn?.(); };
+  return { scene, tweens, timers, objs, shakes, flushTweens, fireTimers };
+}
+
+describe('EffectsLayer v9.23 打击感强化', () => {
+  it('cssToHex / BLEND_ADD 常量', () => {
+    expect(cssToHex('#ff6644')).toBe(0xff6644);
+    expect(cssToHex('bad')).toBe(0xffffff);
+    expect(cssToHex(null)).toBe(0xffffff);
+    expect(BLEND_ADD).toBe(1); // Phaser BlendModes.ADD
+  });
+
+  it('explosion：中心闪光+光晕+双冲击波+碎屑+烟团，含震屏；全部可销毁', () => {
+    const { scene, objs, shakes, flushTweens } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.explosion(270, 480, 100, 0xff8800, 1);
+    const created = objs.length;
+    // 2(闪光/光晕) + 2(冲击波) + 14(碎屑) + 4(烟团) = 22
+    expect(created).toBe(22);
+    expect(shakes.length).toBe(1);
+    expect(shakes[0].i).toBeGreaterThan(0.004); // power=1 → 0.008
+    expect(objs.filter(o => o.blend === BLEND_ADD).length).toBeGreaterThan(5); // 闪光/光晕/火色碎屑用加法混合
+    flushTweens();
+    expect(objs.every(o => o.destroyed)).toBe(true);
+  });
+
+  it('explosion power 缩放粒子数与震屏强度', () => {
+    const a = makeScene(); new EffectsLayer(a.scene).explosion(0, 0, 50, 0xff0000, 0.5);
+    const b = makeScene(); new EffectsLayer(b.scene).explosion(0, 0, 50, 0xff0000, 1.5);
+    expect(a.objs.length).toBeLessThan(b.objs.length);
+    expect(b.shakes[0].i).toBeGreaterThan(a.shakes[0].i);
+  });
+
+  it('hitImpact：普通命中无震屏无冲击波；暴击有冲击波+震屏', () => {
+    const a = makeScene(); const fxa = new EffectsLayer(a.scene);
+    fxa.hitImpact(10, 10, 0xffffff, false);
+    expect(a.shakes.length).toBe(0);
+    const b = makeScene(); const fxb = new EffectsLayer(b.scene);
+    fxb.hitImpact(10, 10, 0xffff00, true);
+    expect(b.shakes.length).toBe(1);
+    expect(b.objs.length).toBeGreaterThan(a.objs.length); // 多了冲击波环
+  });
+
+  it('hitSparks：支持 colorOverride 与 count', () => {
+    const { scene, objs } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.hitSparks(0, 0, null, 0xff0000, 7);
+    expect(objs.length).toBe(7);
+  });
+
+  it('fireZone：持续生成火苗，stop() 后停止并清理', () => {
+    const { scene, timers, objs } = makeScene();
+    const fx = new EffectsLayer(scene);
+    const stop = fx.fireZone(100, 100, 50, 2, 0xff6a1a);
+    expect(objs.length).toBe(6); // 开局一波
+    const loop = timers.find(t => t.cfg?.loop);
+    expect(loop).toBeTruthy();
+    const before = objs.length;
+    loop.fn(); loop.fn();
+    expect(objs.length).toBe(before + 2);
+    stop();
+    expect(loop.removed).toBe(true);
+    expect(objs.filter(o => !o.destroyed).length).toBe(0);
+  });
+
+  it('frostZone：结霜图形 + 冰晶 timer；duration 后停止', () => {
+    const { scene, timers, objs } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.frostZone(100, 100, 50, 1, 0x9fe0ff);
+    const loop = timers.find(t => t.cfg?.loop);
+    expect(loop).toBeTruthy();
+    expect(objs.length).toBe(1); // 结霜 graphics
+    loop.fn();
+    expect(objs.length).toBe(2); // + 1 颗冰晶
+    const stopT = timers.find(t => t.ms === 1000);
+    expect(stopT).toBeTruthy();
+    stopT.fn();
+    expect(loop.removed).toBe(true);
+  });
+
+  it('lightningBeam：双层锯齿电弧 + 8 火花 + 震屏', () => {
+    const { scene, objs, shakes, flushTweens } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.lightningBeam(270, 800, 0, -1, 0xffff44, 900);
+    // 2 graphics + 8 sparks
+    expect(objs.length).toBe(10);
+    expect(shakes.length).toBe(1);
+    flushTweens();
+    expect(objs.every(o => o.destroyed)).toBe(true);
+  });
+
+  it('warningCircle：内圈收缩、刻度旋转、到时触发回调并清理', () => {
+    const { scene, timers, objs, flushTweens } = makeScene();
+    const fx = new EffectsLayer(scene);
+    const cb = vi.fn();
+    fx.warningCircle(100, 100, 60, 350, 0xff4444, cb);
+    const fire = timers.find(t => t.ms === 350);
+    expect(fire).toBeTruthy();
+    expect(cb).not.toHaveBeenCalled();
+    fire.fn();
+    expect(cb).toHaveBeenCalledTimes(1);
+    flushTweens();
+    // 容器销毁时子对象随之销毁（真实 Phaser 行为）：mock 里容器 8 个刻度子对象不计入残留
+    const leftover = objs.filter(o => !o.destroyed && !o.__inContainer);
+    expect(leftover.length).toBe(0);
+  });
+
+  it('warnBanner：顶部横幅（背景+线+文字），无效颜色回退白色', () => {
+    const { scene, flushTweens } = makeScene();
+    const fx = new EffectsLayer(scene);
+    expect(() => fx.warnBanner('⚠ 测试', '#ff6644', 500)).not.toThrow();
+    expect(() => fx.warnBanner('⚠ 测试', 'not-a-color', 500)).not.toThrow();
+    flushTweens();
+  });
+
+  it('frostBurst：闪光+冲击环+12 冰晶+震屏', () => {
+    const { scene, objs, shakes, flushTweens } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.frostBurst(100, 100, 60);
+    expect(objs.length).toBe(14);
+    expect(shakes.length).toBe(1);
+    flushTweens();
+    expect(objs.every(o => o.destroyed)).toBe(true);
+  });
+});

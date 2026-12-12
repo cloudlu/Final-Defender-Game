@@ -1,41 +1,57 @@
 import { gridToPixel } from '../engine/GridConstants.js';
 
-/** 敌人全局视觉缩放（v8.21 玩家反馈偏小；碰撞判定用格坐标不受影响） */
+/**
+ * 敌人造型配方（v9.23 美术升级）。
+ * 每种敌人 = 一个"部件配方"：轮廓（shape）+ 五官（eyes/mouth）+ 装备（gear）+ 配色。
+ * 所有造型用 Graphics 程序化绘制（零外部素材），比原"圆形+emoji 标签"更有辨识度。
+ *
+ * shape: 体型轮廓 → 决定身体绘制方式
+ *   zombie  经典僵尸：圆头 + 佝偻身 + 前伸双臂
+ *   brute   巨兽：宽身 + 粗壮双臂 + 小头
+ *   runner  疾瘦：窄身 + 后倾 + 飘带
+ *   flyer   飞行：无腿 + 飘尾
+ *   crawler 低伏：扁宽 + 多足
+ *   ghost   幽体：半透明 + 波浪下摆
+ *   boss    BOSS：巨躯 + 双角 + 獠牙
+ */
 export const ENEMY_SCALE = 1.35;
 
+const ENEMY_GEAR_NONE = 'none'; // 显式"无装备"（与缺省 gear 等价，仅为配方可读）
+
 export const ENEMY_DEFS = {
-  enemy_basic:     { kind: 'basic',   color: 0x66aa44, outline: 0x336622, emoji: '🧟', size: 13 },
-  enemy_runner:    { kind: 'runner',  color: 0xff8844, outline: 0xaa5500, emoji: '💨', size: 10 },
-  enemy_tank:      { kind: 'tank',    color: 0xcc4444, outline: 0x771111, emoji: '🦍', size: 19 },
-  enemy_bucket:    { kind: 'bucket',  color: 0x888888, outline: 0x444444, emoji: '🪣', size: 14 },
-  enemy_bomber:    { kind: 'bomber',  color: 0xff5533, outline: 0x992211, emoji: '💣', size: 12 },
-  enemy_flyer:     { kind: 'flyer',   color: 0xddccff, outline: 0x8866cc, emoji: '👻', size: 12 },
-  enemy_polevault: { kind: 'polevault', color: 0x44aa88, outline: 0x226655, emoji: '🏃', size: 12 },
-  enemy_nurse:     { kind: 'nurse',   color: 0xeeaacc, outline: 0xaa6688, emoji: '💉', size: 12 },
-  enemy_giant:     { kind: 'giant',   color: 0x8866aa, outline: 0x443366, emoji: '🦣', size: 18 },
-  enemy_boar:      { kind: 'boar',    color: 0x997766, outline: 0x553322, emoji: '🐗', size: 13 },
-  enemy_antenna:   { kind: 'antenna', color: 0x66bbdd, outline: 0x336688, emoji: '📡', size: 12 },
-  enemy_driller:   { kind: 'driller', color: 0xaa9955, outline: 0x665522, emoji: '⛏️', size: 12 },
-  enemy_flame:     { kind: 'flame',   color: 0xff7733, outline: 0xaa3311, emoji: '🔥', size: 12 },
-  enemy_frostbeast:{ kind: 'frostbeast', color: 0x66aaff, outline: 0x3366aa, emoji: '🧊', size: 15 },
-  enemy_heavy:     { kind: 'heavy',   color: 0x556677, outline: 0x2a3344, emoji: '🏋️', size: 17 },
-  enemy_fish:      { kind: 'fish',    color: 0x77aacc, outline: 0x3a6688, emoji: '🐟', size: 13 },
-  enemy_mummy:     { kind: 'mummy',   color: 0xddddbb, outline: 0x999977, emoji: '🧻', size: 13 },
-  enemy_tomb:      { kind: 'tomb',    color: 0x777788, outline: 0x444455, emoji: '🪦', size: 15 },
-  enemy_clown:     { kind: 'clown',   color: 0xdd6688, outline: 0x883355, emoji: '🤡', size: 12 },
-  enemy_timid:     { kind: 'timid',   color: 0xaadd88, outline: 0x668855, emoji: '🐔', size: 10 },
-  enemy_puppet:    { kind: 'puppet',  color: 0xbb9977, outline: 0x776644, emoji: '🎭', size: 13 },
-  enemy_tennis:    { kind: 'tennis',  color: 0x88cc44, outline: 0x448822, emoji: '🎾', size: 12 },
-  enemy_bomb:      { kind: 'bomb2',   color: 0xcc8844, outline: 0x774422, emoji: '🧨', size: 12 },
-  enemy_flame2:    { kind: 'flame2',  color: 0xff6633, outline: 0xaa2211, emoji: '🌋', size: 12 },
-  enemy_lizard:    { kind: 'lizard',  color: 0xffff44, outline: 0xaaaa00, emoji: '🦎', size: 14 },
-  enemy_bandage:   { kind: 'bandage', color: 0xeeeecc, outline: 0xaaaa88, emoji: '🩹', size: 14 },
-  enemy_shark:     { kind: 'shark',   color: 0x4488cc, outline: 0x224477, emoji: '🦈', size: 18 },
-  enemy_vampire:   { kind: 'vampire', color: 0x883355, outline: 0x441122, emoji: '🧛', size: 13 },
+  enemy_basic:     { shape: 'zombie',  skin: 0x66aa44, dark: 0x3d6b28, eye: 0xffee66, size: 13, walk: 1.0 },
+  enemy_runner:    { shape: 'runner',  skin: 0xd98a4a, dark: 0x8a4f22, eye: 0xffffff, size: 11, walk: 1.8 },
+  enemy_tank:      { shape: 'brute',   skin: 0xb84a4a, dark: 0x6e2222, eye: 0xffdd33, size: 19, walk: 0.6 },
+  enemy_bucket:    { shape: 'zombie',  skin: 0x7a8a7a, dark: 0x3d4a3d, eye: 0xffffff, size: 14, walk: 0.9, gear: 'bucket' },
+  enemy_bomber:    { shape: 'zombie',  skin: 0xc2452f, dark: 0x6e2114, eye: 0xffcc00, size: 12, walk: 1.2, gear: 'fuse' },
+  enemy_flyer:     { shape: 'flyer',   skin: 0xcfc2ee, dark: 0x7a68b0, eye: 0x330066, size: 12, walk: 0 },
+  enemy_polevault: { shape: 'runner',  skin: 0x4fa886, dark: 0x245c46, eye: 0xffffff, size: 12, walk: 1.6, gear: 'pole' },
+  enemy_nurse:     { shape: 'zombie',  skin: 0xe8a8c4, dark: 0x9c5c78, eye: 0xffffff, size: 12, walk: 1.1, gear: 'nurse' },
+  enemy_giant:     { shape: 'brute',   skin: 0x8666a8, dark: 0x432c5c, eye: 0xff3333, size: 18, walk: 0.55, gear: 'tusks' },
+  enemy_boar:      { shape: 'crawler', skin: 0x946f52, dark: 0x4e3826, eye: 0xff4444, size: 13, walk: 1.3, gear: 'tusks' },
+  enemy_antenna:   { shape: 'zombie',  skin: 0x5fb0d6, dark: 0x2a5c78, eye: 0xffffff, size: 12, walk: 1.0, gear: 'antenna' },
+  enemy_driller:   { shape: 'zombie',  skin: 0xa89850, dark: 0x5c5024, eye: 0xffffff, size: 12, walk: 1.0, gear: 'drill' },
+  enemy_flame:     { shape: 'zombie',  skin: 0xe06a2c, dark: 0x7c2e0c, eye: 0xffee00, size: 12, walk: 1.1, gear: 'flame' },
+  enemy_frostbeast:{ shape: 'crawler', skin: 0x5c9ee0, dark: 0x224a80, eye: 0xaaddff, size: 15, walk: 0.8, gear: 'ice' },
+  enemy_heavy:     { shape: 'brute',   skin: 0x4e5d6e, dark: 0x232d38, eye: 0xffaa00, size: 17, walk: 0.5, gear: 'armor' },
+  enemy_fish:      { shape: 'flyer',   skin: 0x6aa0cc, dark: 0x2e5878, eye: 0xffffff, size: 13, walk: 0, gear: 'fins' },
+  enemy_mummy:     { shape: 'zombie',  skin: 0xd8d2a8, dark: 0x8a8458, eye: 0x44ff88, size: 13, walk: 0.9, gear: 'bandage' },
+  enemy_tomb:      { shape: 'crawler', skin: 0x6c6c7c, dark: 0x34343e, eye: 0x88ff88, size: 15, walk: 0.3, gear: 'tomb' },
+  enemy_clown:     { shape: 'zombie',  skin: 0xd86488, dark: 0x7c2c44, eye: 0xffffff, size: 12, walk: 1.3, gear: 'clown' },
+  enemy_timid:     { shape: 'runner',  skin: 0xa2d67e, dark: 0x548a32, eye: 0x000000, size: 10, walk: 2.0, gear: 'chicken' },
+  enemy_puppet:    { shape: 'zombie',  skin: 0xb89870, dark: 0x6a5030, eye: 0xffffff, size: 13, walk: 1.0, gear: 'mask' },
+  enemy_tennis:    { shape: 'zombie',  skin: 0x86c43e, dark: 0x44701a, eye: 0xffffff, size: 12, walk: 1.1, gear: 'tennis' },
+  enemy_bomb:      { shape: 'crawler', skin: 0xc8843c, dark: 0x6e4418, eye: 0xffee00, size: 12, walk: 0.4, gear: 'fuse' },
+  enemy_flame2:    { shape: 'brute',   skin: 0xe05828, dark: 0x7a1e08, eye: 0xffff00, size: 13, walk: 0.7, gear: 'flame' },
+  enemy_lizard:    { shape: 'crawler', skin: 0xe8e03a, dark: 0x8a8618, eye: 0xff3333, size: 14, walk: 1.4, gear: ENEMY_GEAR_NONE },
+  enemy_bandage:   { shape: 'zombie',  skin: 0xe0dcbc, dark: 0x8a8660, eye: 0x333333, size: 14, walk: 0.7, gear: 'bandage' },
+  enemy_shark:     { shape: 'brute',   skin: 0x3c7cb8, dark: 0x1a3c68, eye: 0x000000, size: 18, walk: 0.9, gear: 'teeth' },
+  enemy_vampire:   { shape: 'zombie',  skin: 0x8a3048, dark: 0x3e0c1a, eye: 0xff2222, size: 13, walk: 1.2, gear: 'cape' },
 };
 
 /**
- * EnemyRenderer: 敌人精灵的创建/同步/销毁，含每种敌人独立造型。
+ * EnemyRenderer: 敌人精灵的创建/同步/销毁。
+ * v9.23：每种敌人用 Graphics 程序化造型（头/身/眼/嘴/装备），行走时肢体摆动，受击闪白抖动。
  * 只读引擎状态来画，不修改状态。
  */
 export class EnemyRenderer {
@@ -44,7 +60,6 @@ export class EnemyRenderer {
     this.sprites = [];
   }
 
-  /** 删除已死亡（从引擎列表消失）敌人的精灵；在 sync 前后调用均可 */
   sync(enemies, timeNow) {
     const existingIds = new Set(this.sprites.map(s => s.enemyId));
     for (const enemy of enemies) {
@@ -56,23 +71,45 @@ export class EnemyRenderer {
       const e = enemies.find(en => en.id === s.enemyId);
       if (!e) continue;
       const pos = gridToPixel(e.col, e.row);
-      // 飞行怪大幅正弦悬浮，视觉离地
       const bob = s.isFlyer
         ? Math.sin(timeNow / 180 + e.bobOffset) * 7 - 14
-        : Math.sin(e.row * 2 + e.bobOffset) * 1.5;
+        : Math.sin(timeNow / 110 + e.bobOffset) * 1.2; // 行走上下起伏（节奏更快）
       s.container.setPosition(pos.x, pos.y + bob);
+
+      // 行走摆动：身体左右轻微摇摆 + 手臂前后摆
+      if (s.walkAmp > 0 && !e.reachedEnd) {
+        const ph = timeNow / 140 + e.bobOffset;
+        s.bodyGroup.setAngle(Math.sin(ph) * 4 * s.walkAmp);
+        if (s.armL) s.armL.setAngle(Math.sin(ph) * 18 * s.walkAmp);
+        if (s.armR) s.armR.setAngle(-Math.sin(ph) * 18 * s.walkAmp);
+        if (s.legL) s.legL.setAngle(-Math.sin(ph) * 14 * s.walkAmp);
+        if (s.legR) s.legR.setAngle(Math.sin(ph) * 14 * s.walkAmp);
+      } else {
+        s.bodyGroup.setAngle(0);
+      }
+
+      // 血条
       s.hpBar.setSize(s.hpBarW * Math.max(0, e.hp / e.maxHp), 3);
 
-      if (e.hitFlash > 0) s.body.setFillStyle(0xffffff);
-      else if (e.stunTimer > 0) s.body.setFillStyle(0xffff00);
-      else if (e.slowFactor < 1) s.body.setFillStyle(0x66aaff);
-      else if (e.dotEffects.length > 0) s.body.setFillStyle(0x88ff44);
-      else if (s.isBoss) s.body.setFillStyle(s.baseColor); // BOSS 恒用专属色（DEFS 无其条目）
-      else s.body.setFillStyle((ENEMY_DEFS[e.configId] || ENEMY_DEFS.enemy_basic).color);
+      // 受击反馈：闪白 + 短暂向后顿
+      if (e.hitFlash > 0) {
+        s.tint(0xffffff);
+        s.bodyGroup.setX(2);
+      } else {
+        s.bodyGroup.setX(0);
+        if (e.stunTimer > 0) s.tint(0xffff88);
+        else if (e.slowFactor < 1) s.tint(0x88bbff);
+        else if (e.dotEffects.length > 0) s.tint(0xaaff66);
+        else s.tint(null);
+      }
+
+      // 死亡前低血：身体轻微颤动
+      if (e.hp / e.maxHp < 0.3) s.bodyGroup.setY(Math.sin(timeNow / 30) * 0.8);
+      else s.bodyGroup.setY(0);
     }
   }
 
-  /** 移除并销毁已经不存在的敌人精灵，返回存活精灵数 */
+  /** 移除并销毁已经不存在的敌人精灵 */
   prune(enemies) {
     this.sprites = this.sprites.filter(s => {
       if (!enemies.find(e => e.id === s.enemyId)) { s.container.destroy(); return false; }
@@ -82,269 +119,300 @@ export class EnemyRenderer {
 
   _create(enemy) {
     const pos = gridToPixel(enemy.col, enemy.row);
-    // v9.7 BOSS 专属造型：bossMeta（size/color/icon）驱动，远超普通怪的体型+王冠+名条
     const isBoss = !!enemy.isBoss;
-    const isElite = !!enemy.elite && !isBoss; // v9.8 精英怪（BOSS 优先级更高）
+    const isElite = !!enemy.elite && !isBoss;
     const def = isBoss
-      ? { kind: 'boss', color: enemy.bossMeta?.color || 0xcc4444, outline: 0x2a0808, emoji: enemy.bossMeta?.icon || '👑', size: Math.max(30, (enemy.bossMeta?.size || 30) * 0.9) }
+      ? { shape: 'boss', skin: enemy.bossMeta?.color || 0xcc4444, dark: 0x2a0808, eye: 0xffdd00, size: Math.max(30, (enemy.bossMeta?.size || 30) * 0.9), walk: 0.5 }
       : (ENEMY_DEFS[enemy.configId] || ENEMY_DEFS.enemy_basic);
     const c = this.scene.add.container(pos.x, pos.y).setDepth(isBoss ? 75 : 60);
-    c.setScale(ENEMY_SCALE * (isElite ? 1.25 : 1)); // v8.21 全局放大 + v9.8 精英 1.25×
+    c.setScale(ENEMY_SCALE * (isElite ? 1.25 : 1));
 
-    const isFlyer = enemy.behavior?.type === 'fly';
+    const isFlyer = def.shape === 'flyer';
     if (!isFlyer) {
-      c.add(this.scene.add.ellipse(0, def.size + 3, def.size * 1.6, 5, 0x000000, 0.2));
+      c.add(this.scene.add.ellipse(0, def.size + 3, def.size * 1.6, 5, 0x000000, 0.25));
     }
 
-    // v9.8 精英怪：金色脉冲描边 + "精英"名条
-    let eliteRing = null;
+    // 精英/BOSS 光环
+    let aura = null;
+    if (isElite || isBoss) {
+      aura = this.scene.add.circle(0, 0, def.size + (isBoss ? 8 : 5), isBoss ? def.skin : 0xffcc44, 0).setDepth(-1);
+      aura.setStrokeStyle(isBoss ? 3 : 2, isBoss ? def.skin : 0xffcc44, 0.7);
+      c.add(aura);
+      this.scene.tweens.add({ targets: aura, scale: 1.12, alpha: 0.35, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
     if (isElite) {
-      eliteRing = this.scene.add.circle(0, 0, def.size + 5, 0xffcc44, 0).setDepth(-1);
-      eliteRing.setStrokeStyle(2, 0xffcc44, 0.8);
-      c.add(eliteRing);
-      this.scene.tweens.add({ targets: eliteRing, scale: 1.1, alpha: 0.4, duration: 800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-      c.add(this.scene.add.text(0, -def.size - 20, '精英', {
-        fontSize: '8.5px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold',
-      }).setOrigin(0.5));
+      c.add(this.scene.add.text(0, -def.size - 20, '精英', { fontSize: '8.5px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold' }).setOrigin(0.5));
     }
 
-    // BOSS 光环（脉冲圈，出生即辨识度拉满）
-    let bossAura = null;
-    if (isBoss) {
-      bossAura = this.scene.add.circle(0, 0, def.size + 8, def.color, 0).setDepth(-1);
-      bossAura.setStrokeStyle(3, def.color, 0.55);
-      c.add(bossAura);
-      this.scene.tweens.add({
-        targets: bossAura, scale: 1.12, alpha: 0.35, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-      });
-    }
+    const parts = this._buildBody(def, isBoss);
+    c.add(parts.bodyGroup);
 
-    const { bodyGroup, body } = this._buildBody(def);
-    c.add(bodyGroup);
-
-    // BOSS 王冠
-    if (isBoss) {
-      const crown = this.scene.add.triangle(0, -def.size - 14, 0, -10, -9, 0, 9, 0, 0xffcc44);
-      crown.setStrokeStyle(1, 0x886600);
-      c.add(crown);
-    }
-
-    // 血条（BOSS 更宽 + 名条）
+    // 血条
     const barW = isBoss ? 46 : 22;
-    const hpBg = this.scene.add.rectangle(0, -def.size - 10, barW, 3, 0x222222);
-    hpBg.setStrokeStyle(1, 0x444444);
-    c.add(hpBg);
+    c.add(this.scene.add.rectangle(0, -def.size - 10, barW, 3, 0x222222).setStrokeStyle(1, 0x444444));
     const hpBar = this.scene.add.rectangle(-barW / 2, -def.size - 10, barW, 3, 0x44ff44);
     hpBar.setOrigin(0, 0.5);
     c.add(hpBar);
     if (isBoss) {
-      c.add(this.scene.add.text(0, -def.size - 20, enemy.name || 'BOSS', {
-        fontSize: '9px', fill: '#ff8888', fontFamily: 'Arial', fontStyle: 'bold', align: 'center',
+      c.add(this.scene.add.text(0, -def.size - 22, enemy.name || 'BOSS', {
+        fontSize: '10px', fill: '#ff8888', fontFamily: 'Arial', fontStyle: 'bold', stroke: '#000', strokeThickness: 3,
       }).setOrigin(0.5));
     }
 
-    return { enemyId: enemy.id, container: c, body, hpBar, isFlyer, isBoss, isElite, bossAura, eliteRing, hpBarW: barW, baseColor: def.color };
+    // tint：对 bodyGroup 内所有可着色对象统一 setTint（Graphics 不支持 tint → 用 alpha/叠加层近似）
+    const tintables = parts.tintables;
+    const state = {
+      enemyId: enemy.id, container: c, bodyGroup: parts.bodyGroup, hpBar, isFlyer, isBoss, isElite, aura,
+      hpBarW: barW, walkAmp: def.walk, armL: parts.armL, armR: parts.armR, legL: parts.legL, legR: parts.legR,
+      tint: (color) => {
+        for (const t of tintables) {
+          if (color === null) { t.setFillStyle(t.__baseColor); }
+          else t.setFillStyle(color);
+        }
+      },
+    };
+    return state;
   }
 
-  /** 每种敌人独立造型，返回 { bodyGroup, body }（body 用于状态变色） */
-  _buildBody(def) {
-    const c = this.scene.add.container(0, 0);
+  /**
+   * 程序化造型。返回 { bodyGroup, armL, armR, legL, legR, tintables, baseColors }
+   * 坐标系：原点在身体中心，y 向下。敌人"面朝玩家"（朝下），所以眼睛在下半部。
+   */
+  _buildBody(def, isBoss) {
+    const g = this.scene.add.container(0, 0);
     const s = def.size;
-    const body = this.scene.add.circle(0, 0, s, def.color);
-    body.setStrokeStyle(2, def.outline);
-    c.add(body);
+    const skin = def.skin, dark = def.dark, eye = def.eye;
+    const tintables = [];
+    const mk = (obj, color) => { obj.__baseColor = color; tintables.push(obj); return obj; };
 
-    switch (def.kind) {
-      case 'runner': {
-        body.setScale(0.75, 1.25);
-        for (const dy of [-4, 2]) {
-          const streak = this.scene.add.line(0, 0, 0, 0, 8, 0, 0xffcc88, 0.7);
-          streak.setPosition(-s - 4, dy);
-          c.add(streak);
+    // ===== 腿（在身体后面） =====
+    let legL = null, legR = null;
+    if (def.shape !== 'flyer' && def.shape !== 'ghost') {
+      const legW = def.shape === 'brute' ? 5 : 3.5;
+      const legH = def.shape === 'crawler' ? s * 0.5 : s * 0.8;
+      const legY = def.shape === 'crawler' ? s * 0.2 : s * 0.55;
+      const legX = def.shape === 'brute' ? s * 0.42 : s * 0.3;
+      legL = mk(this.scene.add.rectangle(-legX, legY, legW, legH, dark).setOrigin(0.5, 0), dark);
+      legR = mk(this.scene.add.rectangle(legX, legY, legW, legH, dark).setOrigin(0.5, 0), dark);
+      g.add(legL); g.add(legR);
+      if (def.shape === 'crawler') { // 多足
+        for (const dx of [-s * 0.65, s * 0.65]) g.add(mk(this.scene.add.rectangle(dx, legY, 2.5, legH * 0.8, dark).setOrigin(0.5, 0), dark));
+      }
+    }
+
+    // ===== 身体 =====
+    let body;
+    switch (def.shape) {
+      case 'brute': {
+        body = mk(this.scene.add.ellipse(0, 0, s * 2.0, s * 1.7, skin), skin);
+        body.setStrokeStyle(2.5, dark);
+        // 胸肌/肚皮高光
+        g.add(this.scene.add.ellipse(0, s * 0.25, s * 1.0, s * 0.7, 0xffffff, 0.12));
+        // 肩甲
+        for (const dx of [-s * 0.85, s * 0.85]) {
+          const pad = mk(this.scene.add.circle(dx, -s * 0.45, s * 0.4, dark), dark);
+          g.add(pad);
         }
-        c.add(this.scene.add.circle(-2.5, -2, 1.4, 0xffee00));
-        c.add(this.scene.add.circle(2.5, -2, 1.4, 0xffee00));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
         break;
       }
-      case 'tank': {
-        body.setScale(1.25, 1.1);
-        for (const [dx, dy] of [[-6, -4], [6, -4], [-6, 3], [6, 3]]) {
-          c.add(this.scene.add.circle(dx, dy, 1.6, 0x554433));
-        }
-        c.add(this.scene.add.line(-3.5, -4, 0, 0, 5, -2.5, 0x440000, 2));
-        c.add(this.scene.add.line(3.5, -4, 0, 0, -5, -2.5, 0x440000, 2));
-        c.add(this.scene.add.rectangle(0, 4, 8, 2, 0x440000));
-        c.add(this.scene.add.text(0, s + 8, def.emoji, { fontSize: '10px' }).setOrigin(0.5));
+      case 'runner': {
+        body = mk(this.scene.add.ellipse(0, 0, s * 1.2, s * 1.9, skin), skin);
+        body.setStrokeStyle(2, dark);
+        body.setAngle(-8); // 前倾
         break;
       }
       case 'flyer': {
-        body.setAlpha(0.85);
-        const tail = this.scene.add.triangle(0, s * 0.8, 0, 8, -5, 0, 5, 0, def.color, 0.7);
-        tail.setStrokeStyle(1, def.outline);
-        c.add(tail);
-        for (const dx of [-s - 2, s + 2]) {
-          c.add(this.scene.add.ellipse(dx, -2, 8, 4, 0xddddff, 0.6));
+        body = mk(this.scene.add.ellipse(0, 0, s * 1.6, s * 1.2, skin, 0.9), skin);
+        body.setStrokeStyle(2, dark);
+        // 翅膀（两侧，扇动）
+        for (const dx of [-1, 1]) {
+          const wing = this.scene.add.ellipse(dx * s * 1.1, -s * 0.2, s * 1.0, s * 0.45, 0xffffff, 0.45).setAngle(dx * 25);
+          g.add(wing);
+          this.scene.tweens.add({ targets: wing, angle: dx * -15, y: -s * 0.35, duration: 180, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
         }
-        c.add(this.scene.add.circle(-2.5, -2, 1.5, 0x4400aa));
-        c.add(this.scene.add.circle(2.5, -2, 1.5, 0x4400aa));
+        // 飘尾
+        const tail = this.scene.add.triangle(0, s * 0.75, 0, s * 0.4, -s * 0.35, 0, s * 0.35, 0, skin, 0.7);
+        tail.setStrokeStyle(1.5, dark);
+        g.add(tail);
         break;
       }
-      case 'bucket': {
-        // 铁桶头盔 + 铆钉
-        const bucket = this.scene.add.rectangle(0, -s * 0.55, s * 1.4, s * 0.7, 0x777777);
-        bucket.setStrokeStyle(2, 0x3a3a3a);
-        c.add(bucket);
-        c.add(this.scene.add.rectangle(0, -s * 0.9, s * 1.1, 3, 0x555555));
-        for (const dx of [-s * 0.5, s * 0.5]) {
-          c.add(this.scene.add.circle(dx, -s * 0.55, 1.3, 0x333333));
+      case 'crawler': {
+        body = mk(this.scene.add.ellipse(0, 0, s * 2.1, s * 1.2, skin), skin);
+        body.setStrokeStyle(2, dark);
+        // 背脊
+        for (let i = -2; i <= 2; i++) {
+          g.add(this.scene.add.triangle(i * s * 0.35, -s * 0.55, 0, -s * 0.3, -3, 0, 3, 0, dark));
         }
-        c.add(this.scene.add.circle(-2.5, 0, 1.3, 0xffffff));
-        c.add(this.scene.add.circle(2.5, 0, 1.3, 0xffffff));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
-        break;
-      }
-      case 'bomber': {
-        // 引线 + 火花
-        const fuse = this.scene.add.line(0, 0, 0, -s, 3, -s - 5, 0x884422, 2);
-        c.add(fuse);
-        c.add(this.scene.add.circle(3.5, -s - 6, 1.8, 0xffee00));
-        c.add(this.scene.add.circle(-2.5, -1, 1.3, 0xffffff));
-        c.add(this.scene.add.circle(2.5, -1, 1.3, 0xffffff));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
-        break;
-      }
-      case 'polevault': {
-        // 手持撑杆 + 前倾姿态
-        body.setScale(0.85, 1.15);
-        const pole = this.scene.add.line(0, 0, s - 1, s, s + 5, -s - 2, 0x996633, 2);
-        c.add(pole);
-        for (const dy of [-3, 3]) {
-          const streak = this.scene.add.line(0, 0, 0, 0, 7, 0, 0xaaffcc, 0.6);
-          streak.setPosition(-s - 3, dy);
-          c.add(streak);
-        }
-        c.add(this.scene.add.circle(-2.5, -2, 1.3, 0xffffff));
-        c.add(this.scene.add.circle(2.5, -2, 1.3, 0xffffff));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
-        break;
-      }
-      case 'nurse': {
-        // 护士帽 + 十字
-        const hat = this.scene.add.rectangle(0, -s * 0.8, s, 4, 0xffffff);
-        hat.setStrokeStyle(1, 0xcc6688);
-        c.add(hat);
-        const cross1 = this.scene.add.rectangle(0, -s * 0.8, 2.5, 8, 0xff4444);
-        const cross2 = this.scene.add.rectangle(0, -s * 0.8, 8, 2.5, 0xff4444);
-        c.add(cross1); c.add(cross2);
-        c.add(this.scene.add.circle(-2.5, -1, 1.3, 0xffffff));
-        c.add(this.scene.add.circle(2.5, -1, 1.3, 0xffffff));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
-        break;
-      }
-      case 'giant': {
-        // 巨型+獠牙
-        body.setScale(1.3, 1.2);
-        for (const dx of [-5, 5]) {
-          c.add(this.scene.add.triangle(dx, s * 0.4, 0, 0, -2, 5, 2, 5, 0xffffff));
-        }
-        c.add(this.scene.add.line(-3.5, -5, 0, 0, 5, -2.5, 0x330033, 2));
-        c.add(this.scene.add.line(3.5, -5, 0, 0, -5, -2.5, 0x330033, 2));
-        c.add(this.scene.add.text(0, s + 8, def.emoji, { fontSize: '10px' }).setOrigin(0.5));
-        break;
-      }
-      case 'boar': {
-        // 獠牙上翘
-        body.setScale(1.1, 0.95);
-        for (const dx of [-4, 4]) {
-          const tusk = this.scene.add.triangle(dx, s * 0.45, 0, 0, -1.5, -5, 1.5, -5, 0xeeeedd);
-          c.add(tusk);
-        }
-        c.add(this.scene.add.circle(-2.5, -2, 1.3, 0xffffff));
-        c.add(this.scene.add.circle(2.5, -2, 1.3, 0xffffff));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
-        break;
-      }
-      case 'antenna': {
-        // 天线两根
-        for (const dx of [-3, 3]) {
-          c.add(this.scene.add.line(dx, -s, 0, 0, dx > 0 ? 3 : -3, -6, def.outline, 1.5));
-          c.add(this.scene.add.circle(dx + (dx > 0 ? 3 : -3), -s - 6, 1.5, 0x66ddff));
-        }
-        c.add(this.scene.add.circle(-2.5, -2, 1.3, 0xffffff));
-        c.add(this.scene.add.circle(2.5, -2, 1.3, 0xffffff));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
-        break;
-      }
-      case 'driller': {
-        // 钻头帽
-        const drill = this.scene.add.triangle(0, -s * 0.7, 0, -s - 8, -5, -s * 0.5, 5, -s * 0.5, 0xbb9944);
-        drill.setStrokeStyle(1, 0x665522);
-        c.add(drill);
-        c.add(this.scene.add.circle(-2.5, -1, 1.3, 0xffffff));
-        c.add(this.scene.add.circle(2.5, -1, 1.3, 0xffffff));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
-        break;
-      }
-      case 'flame': {
-        // 头顶火苗
-        const flame = this.scene.add.triangle(0, -s - 3, 0, -s - 11, -4, -s + 1, 4, -s + 1, 0xff8800);
-        c.add(flame);
-        c.add(this.scene.add.circle(-2.5, -2, 1.3, 0xffffff));
-        c.add(this.scene.add.circle(2.5, -2, 1.3, 0xffffff));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
-        break;
-      }
-      case 'frostbeast': {
-        // 冰晶尖刺
-        for (const dx of [-5, 0, 5]) {
-          c.add(this.scene.add.triangle(dx, -s * 0.6, dx, -s - 7, dx - 3, -s * 0.4, dx + 3, -s * 0.4, 0xaaddff));
-        }
-        c.add(this.scene.add.circle(-2.5, -1, 1.3, 0x224488));
-        c.add(this.scene.add.circle(2.5, -1, 1.3, 0x224488));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
-        break;
-      }
-      case 'heavy': {
-        // 重甲铆钉+宽体
-        body.setScale(1.35, 1.05);
-        for (const [dx, dy] of [[-7, -4], [7, -4], [-7, 4], [7, 4], [0, -6]]) {
-          c.add(this.scene.add.circle(dx, dy, 1.8, 0x333d44));
-        }
-        c.add(this.scene.add.rectangle(0, 5, 10, 2.5, 0x223038));
-        c.add(this.scene.add.text(0, s + 8, def.emoji, { fontSize: '10px' }).setOrigin(0.5));
         break;
       }
       case 'boss': {
-        // v9.7 BOSS 专属造型：獠牙 + 怒目 + 角刺，体型来自 def.size（30+）
-        body.setScale(1.15, 1.05);
-        // 怒目（红色大眼）
-        c.add(this.scene.add.circle(-4, -3, 2.6, 0xffdd00));
-        c.add(this.scene.add.circle(4, -3, 2.6, 0xffdd00));
-        c.add(this.scene.add.circle(-4, -3, 1.2, 0x880000));
-        c.add(this.scene.add.circle(4, -3, 1.2, 0x880000));
-        // 獠牙一对
-        for (const dx of [-7, 7]) {
-          c.add(this.scene.add.triangle(dx, s * 0.42, 0, 0, -2.5, -7, 2.5, -7, 0xffffee));
-        }
-        // 顶部角刺三根
-        for (const dx of [-8, 0, 8]) {
-          c.add(this.scene.add.triangle(dx, -s * 0.75, dx + (dx === 0 ? 0 : dx > 0 ? 2 : -2), -s - 9, dx - 3, -s * 0.45, dx + 3, -s * 0.45, 0xffdd66));
+        body = mk(this.scene.add.ellipse(0, 0, s * 2.1, s * 1.9, skin), skin);
+        body.setStrokeStyle(3, dark);
+        g.add(this.scene.add.ellipse(0, s * 0.25, s * 1.1, s * 0.8, 0xffffff, 0.1));
+        // 双角
+        for (const dx of [-1, 1]) {
+          const horn = this.scene.add.triangle(dx * s * 0.6, -s * 0.95, dx * s * 0.95, -s * 1.5, dx * s * 0.35, -s * 0.8, dx * s * 0.8, -s * 0.75, 0xffdd66);
+          horn.setStrokeStyle(2, 0x886600);
+          g.add(horn);
         }
         break;
       }
-      default: {
-        c.add(this.scene.add.circle(-2.5, -2, 1.3, 0xffffff));
-        c.add(this.scene.add.circle(2.5, -2, 1.3, 0xffffff));
-        c.add(this.scene.add.circle(-2.5, -2, 0.65, 0x000000));
-        c.add(this.scene.add.circle(2.5, -2, 0.65, 0x000000));
-        c.add(this.scene.add.line(0, 3, -3, 0, 3, -1.5, 0x331100, 1.5));
-        c.add(this.scene.add.rectangle(-1.5, 5.5, 2, 2.5, 0xeeeeee));
-        c.add(this.scene.add.rectangle(1.5, 5.5, 2, 2.5, 0xeeeeee));
-        c.add(this.scene.add.text(0, s + 6, def.emoji, { fontSize: '9px' }).setOrigin(0.5));
+      default: { // zombie
+        body = mk(this.scene.add.ellipse(0, s * 0.1, s * 1.5, s * 1.7, skin), skin);
+        body.setStrokeStyle(2, dark);
+        // 破烂衣角
+        for (const dx of [-s * 0.4, 0, s * 0.4]) {
+          g.add(this.scene.add.triangle(dx, s * 0.85, 0, s * 0.3, -3.5, 0, 3.5, 0, dark));
+        }
+        break;
       }
     }
-    return { bodyGroup: c, body };
+    g.add(body);
+
+    // ===== 手臂（僵尸前伸 / 巨兽垂下） =====
+    let armL = null, armR = null;
+    if (def.shape !== 'flyer' && def.shape !== 'crawler' && def.shape !== 'ghost') {
+      const armW = def.shape === 'brute' || isBoss ? 6 : 4;
+      const armH = def.shape === 'brute' || isBoss ? s * 1.0 : s * 0.9;
+      const armX = def.shape === 'brute' || isBoss ? s * 0.95 : s * 0.75;
+      const reach = def.shape === 'zombie'; // 僵尸经典前伸
+      armL = mk(this.scene.add.rectangle(-armX, -s * 0.1, armW, armH, skin).setOrigin(0.5, 0).setAngle(reach ? 160 : 20), skin);
+      armR = mk(this.scene.add.rectangle(armX, -s * 0.1, armW, armH, skin).setOrigin(0.5, 0).setAngle(reach ? -160 : -20), skin);
+      armL.setStrokeStyle(1.5, dark); armR.setStrokeStyle(1.5, dark);
+      g.add(armL); g.add(armR);
+    }
+
+    // ===== 头 =====
+    const headY = def.shape === 'brute' || isBoss ? -s * 0.85 : def.shape === 'flyer' ? 0 : -s * 0.55;
+    const headR = def.shape === 'brute' || isBoss ? s * 0.55 : def.shape === 'flyer' ? s * 0.5 : s * 0.6;
+    if (def.shape !== 'flyer') {
+      const head = mk(this.scene.add.circle(0, headY, headR, skin), skin);
+      head.setStrokeStyle(2, dark);
+      g.add(head);
+    }
+
+    // ===== 眼睛 =====
+    const eyeY = def.shape === 'flyer' ? -s * 0.15 : headY + headR * 0.15;
+    const eyeR = isBoss ? 4 : def.shape === 'brute' ? 3.2 : 2.4;
+    const eyeX = isBoss ? 7 : def.shape === 'brute' ? 5 : headR * 0.42;
+    for (const dx of [-1, 1]) {
+      g.add(this.scene.add.circle(dx * eyeX, eyeY, eyeR, eye));                  // 眼白/虹膜
+      g.add(this.scene.add.circle(dx * eyeX + (isBoss ? 0.8 : 0.4), eyeY + 0.5, eyeR * 0.5, 0x000000)); // 瞳孔
+    }
+    // 精英/BOSS 怒目：斜眉
+    if (isBoss || def.shape === 'brute') {
+      for (const dx of [-1, 1]) {
+        g.add(this.scene.add.line(dx * (eyeX - 4), eyeY - eyeR - 2, dx * (eyeX + 4), eyeY - eyeR - 4, dark, 2.5));
+      }
+    }
+
+    // ===== 嘴 =====
+    const mouthY = def.shape === 'flyer' ? s * 0.2 : headY + headR * 0.55;
+    if (isBoss) {
+      // 大嘴 + 獠牙
+      g.add(this.scene.add.ellipse(0, mouthY, 16, 7, 0x330000));
+      for (const dx of [-5, -1.5, 1.5, 5]) {
+        g.add(this.scene.add.triangle(dx, mouthY - 1, 0, 4, -1.5, -2, 1.5, -2, 0xffffee));
+      }
+    } else if (def.shape === 'brute') {
+      g.add(this.scene.add.rectangle(0, mouthY, 9, 2.5, 0x331111));
+      for (const dx of [-3, 3]) g.add(this.scene.add.triangle(dx, mouthY - 1, 0, 3.5, -1.2, -1.5, 1.2, -1.5, 0xffffee));
+    } else if (def.shape !== 'flyer') {
+      // 咧嘴/歪嘴
+      g.add(this.scene.add.line(0, 0, -3.5, mouthY, 3.5, mouthY + (def.shape === 'runner' ? 1.5 : -1), 0x331111, 1.5));
+      // 牙
+      g.add(this.scene.add.rectangle(-1.2, mouthY + 1.2, 1.6, 2, 0xffffee));
+      g.add(this.scene.add.rectangle(1.4, mouthY + 1, 1.6, 2, 0xffffee));
+    }
+
+    // ===== 装备（覆盖在头上/身上） =====
+    this._addGear(g, def, s, headY, headR, dark);
+
+    return { bodyGroup: g, armL, armR, legL, legR, tintables };
+  }
+
+  /** 装备/特征件 */
+  _addGear(g, def, s, headY, headR, dark) {
+    const gear = def.gear;
+    if (!gear) return;
+    const add = (o) => { g.add(o); return o; };
+    switch (gear) {
+      case 'bucket':
+        add(this.scene.add.rectangle(0, headY - headR * 0.5, headR * 2.1, headR * 1.1, 0x7a7a7a).setStrokeStyle(2, 0x3a3a3a));
+        add(this.scene.add.rectangle(0, headY - headR * 1.0, headR * 1.6, 3, 0x565656));
+        break;
+      case 'fuse':
+        add(this.scene.add.line(0, 0, 0, -s * 1.1, 5, -s * 1.5, 0x8a4a22, 2));
+        add(this.scene.add.circle(5.5, -s * 1.6, 2, 0xffee00));
+        break;
+      case 'pole':
+        add(this.scene.add.line(s, s * 0.6, s + 6, -s * 1.3, 0xa07038, 2.5));
+        break;
+      case 'nurse':
+        add(this.scene.add.rectangle(0, headY - headR * 0.9, headR * 1.5, 4, 0xffffff).setStrokeStyle(1, 0xcc6688));
+        add(this.scene.add.rectangle(0, headY - headR * 0.9, 2, 6.5, 0xff4444));
+        add(this.scene.add.rectangle(0, headY - headR * 0.9, 6.5, 2, 0xff4444));
+        break;
+      case 'tusks':
+        for (const dx of [-1, 1]) add(this.scene.add.triangle(dx * headR * 0.55, headY + headR * 0.35, 0, 6, -2, -3, 2, -3, 0xffffee));
+        break;
+      case 'antenna':
+        for (const dx of [-1, 1]) {
+          add(this.scene.add.line(dx * 3, headY - headR, dx * 6, headY - headR - 7, dark, 1.5));
+          add(this.scene.add.circle(dx * 6, headY - headR - 7, 1.8, 0x66ddff));
+        }
+        break;
+      case 'drill':
+        add(this.scene.add.triangle(0, headY - headR * 0.6, 0, headY - headR - 9, -5, headY - headR * 0.3, 5, headY - headR * 0.3, 0xc8a848).setStrokeStyle(1, 0x665522));
+        break;
+      case 'flame':
+        add(this.scene.add.triangle(0, headY - headR - 2, 0, headY - headR - 12, -4.5, headY - headR, 4.5, headY - headR, 0xff8800));
+        add(this.scene.add.triangle(0, headY - headR - 5, 0, headY - headR - 11, -2, headY - headR - 3, 2, headY - headR - 3, 0xffee44));
+        break;
+      case 'ice':
+        for (const dx of [-5, 0, 5]) add(this.scene.add.triangle(dx, headY - headR * 0.5, dx + (dx === 0 ? 0 : dx * 0.4), headY - headR - 8, dx - 3, headY - headR * 0.3, dx + 3, headY - headR * 0.3, 0xbbe6ff));
+        break;
+      case 'armor':
+        for (const [dx, dy] of [[-6, -3], [6, -3], [-6, 4], [6, 4]]) add(this.scene.add.circle(dx, dy, 1.8, 0x1e262e));
+        add(this.scene.add.rectangle(0, 4, 11, 3, 0x1a242c));
+        break;
+      case 'fins':
+        for (const dx of [-1, 1]) add(this.scene.add.triangle(dx * s * 0.9, 0, 0, -6, 0, 4, dx * 6, -1, dark));
+        break;
+      case 'bandage':
+        add(this.scene.add.rectangle(0, headY - 1, headR * 2.0, 3, 0xf0ecd8).setAngle(15));
+        add(this.scene.add.rectangle(0, headY + 3, headR * 1.8, 2.5, 0xd8d2b0).setAngle(-10));
+        break;
+      case 'tomb':
+        add(this.scene.add.rectangle(0, headY - 2, headR * 1.8, headR * 1.6, 0x5a5a6a).setStrokeStyle(2, 0x2a2a34));
+        add(this.scene.add.rectangle(0, headY - 2, 4, headR * 1.1, 0x3a3a44));
+        add(this.scene.add.rectangle(0, headY - 4, headR * 1.1, 4, 0x3a3a44));
+        break;
+      case 'clown': {
+        const noseY = headY + headR * 0.55;
+        add(this.scene.add.circle(0, noseY, 3.2, 0xff3344)); // 红鼻
+        for (const dx of [-1, 1]) add(this.scene.add.circle(dx * headR * 1.1, headY - headR * 0.9, 4.5, 0xff44aa)); // 卷发
+        break;
+      }
+      case 'chicken':
+        add(this.scene.add.triangle(0, headY + headR * 0.6, 0, 4, -3, -2, 3, -2, 0xffaa22)); // 喙
+        add(this.scene.add.triangle(0, headY - headR, 0, -5, -2.5, 2, 2.5, 2, 0xff4444));     // 鸡冠
+        break;
+      case 'mask':
+        add(this.scene.add.rectangle(0, headY, headR * 1.7, headR * 1.4, 0xf0e0c0).setStrokeStyle(1.5, 0x8a6a4a));
+        add(this.scene.add.rectangle(0, headY, headR * 1.7, 1.5, 0x8a6a4a));
+        break;
+      case 'tennis':
+        add(this.scene.add.circle(0, headY, headR * 1.1, 0xd8ff44).setStrokeStyle(2, 0xffffff));
+        add(this.scene.add.arc(0, headY, headR * 1.1, 200, 340, false).setStrokeStyle(1.5, 0xffffff));
+        break;
+      case 'teeth':
+        for (let i = -2; i <= 2; i++) add(this.scene.add.triangle(i * 3.5, headY + headR * 0.45, 0, 4.5, -1.5, -2, 1.5, -2, 0xffffff));
+        break;
+      case 'cape':
+        add(this.scene.add.triangle(0, s * 0.6, 0, s * 1.1, -s * 1.0, -s * 0.4, s * 1.0, -s * 0.4, 0x3a0a14).setAlpha(0.85));
+        break;
+    }
   }
 
   destroyAll() {

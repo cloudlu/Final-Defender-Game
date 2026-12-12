@@ -715,14 +715,16 @@ export class MenuScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: !locked });
     root.add(card);
 
-    // 关卡号（短显示：S1-01 → 01）
-    const shortId = lv.id.split('-')[1];
+    // 关卡号：章内序号（1~10）。旧实现取 id 后半段（S1-31 → "31"），在 S 大区边界会错位
+    // （第 6 章碰巧是 S2-01~10 看着对，第 4/5 章显示 31~50）。章节按 _stage 划分后应按章内序号
+    const stage = this.chapterManager ? LevelManager.stageForLevelId(lv.id) : 1;
+    const shortId = String(ChapterManager.shortIdOfLevel(lv.id)).padStart(2, '0');
     root.add(this.add.text(cx - W / 2 + 12, y - 20, shortId, {
       fontSize: '19px', fill: locked ? '#444460' : '#ffcc44', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
-    // 名称（去前缀取主题词）
+    // 名称（去前缀取主题词）+ 全局关号
     const theme = (lv.name.split('·')[1] || lv.name).trim();
-    root.add(this.add.text(cx - W / 2 + 12, y + 2, locked ? '？？？' : theme, {
+    root.add(this.add.text(cx - W / 2 + 12, y + 2, locked ? '？？？' : `${theme} · 第${stage}关`, {
       fontSize: '12px', fill: locked ? '#444460' : '#ffffff', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
     root.add(this.add.text(cx - W / 2 + 12, y + 22, locked ? '通关上一关解锁' : `${lv.waves}波 x${lv.difficulty}`, {

@@ -1,5 +1,14 @@
 import { gridToPixel, GRID, GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 
+/** '#ff6644' → 0xff6644（Phaser fill 用数值；非法回退白色） */
+export function cssToHex(css) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(css || ''));
+  return m ? parseInt(m[1], 16) : 0xffffff;
+}
+
+/** Phaser BlendModes.ADD（源码核实 NORMAL=0 / ADD=1）。EffectsLayer 不 import Phaser 以便单测 */
+export const BLEND_ADD = 1;
+
 export const SKILL_COLORS = {
   attack: 0xffffff, thermobaric: 0xff6600, fuelbomb: 0xff4400, empierce: 0xffff00,
   dryice: 0x66ddff, icestorm: 0x88eeff, cyclone: 0xaaffcc, airblade: 0xccffdd,
@@ -17,13 +26,13 @@ export class EffectsLayer {
     this.floatingTexts = [];
   }
 
-  /** 命中火花 */
-  hitSparks(x, y, skillId) {
-    const color = SKILL_COLORS[skillId] || 0xffffff;
-    for (let i = 0; i < 3; i++) {
-      const a = Math.random() * Math.PI * 2, d = 5 + Math.random() * 7;
-      const s = this.scene.add.circle(x, y, 1.5, color).setDepth(150);
-      this.scene.tweens.add({ targets: s, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, alpha: 0, duration: 120, onComplete: () => s.destroy() });
+  /** 命中火花。skillId 取技能色；也可直接传 colorOverride。count 可调 */
+  hitSparks(x, y, skillId, colorOverride = null, count = 3) {
+    const color = colorOverride ?? (SKILL_COLORS[skillId] || 0xffffff);
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2, d = 5 + Math.random() * 9;
+      const s = this.scene.add.circle(x, y, 1.5 + Math.random(), color).setDepth(150);
+      this.scene.tweens.add({ targets: s, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, alpha: 0, duration: 120 + Math.random() * 80, onComplete: () => s.destroy() });
     }
   }
 
@@ -39,6 +48,193 @@ export class EffectsLayer {
     const r = this.scene.add.circle(x, y, 3, color, 0).setDepth(150);
     r.setStrokeStyle(2, color, 0.5);
     this.scene.tweens.add({ targets: r, scaleX: radius / 3, scaleY: radius / 3, alpha: 0, duration: 250, onComplete: () => r.destroy() });
+  }
+
+  // ==================== v9.23 打击感强化 ====================
+
+  /**
+   * 爆炸全特效（温压弹/空投/燃油弹落地）：中心闪光 + 双层冲击波 + 放射碎屑 + 烟团 + 震屏。
+   * @param {number} radiusPx 像素半径
+   * @param {number} color 主色
+   * @param {number} [power=1] 威力档：影响粒子数/震屏强度（0.6 小技能 ~ 1.5 大招）
+   */
+  explosion(x, y, radiusPx, color = 0xff8800, power = 1) {
+    const S = this.scene;
+    // 1. 中心闪光：实心圆快速放大后收缩消失
+    const core = S.add.circle(x, y, radiusPx * 0.35, 0xffffff, 0.95).setDepth(152).setBlendMode(BLEND_ADD);
+    S.tweens.add({ targets: core, scaleX: 1.6, scaleY: 1.6, alpha: 0, duration: 130, onComplete: () => core.destroy() });
+    const glow = S.add.circle(x, y, radiusPx * 0.5, color, 0.6).setDepth(151).setBlendMode(BLEND_ADD);
+    S.tweens.add({ targets: glow, scaleX: 1.9, scaleY: 1.9, alpha: 0, duration: 260, onComplete: () => glow.destroy() });
+    // 2. 双层冲击波：外圈快而淡，内圈慢而亮
+    for (const [delay, dur, w, a] of [[0, 320, 5, 0.9], [60, 420, 2.5, 0.5]]) {
+      const ring = S.add.circle(x, y, radiusPx * 0.2, color, 0).setDepth(153);
+      ring.setStrokeStyle(w, color, a);
+      S.tweens.add({ targets: ring, radius: radiusPx, alpha: 0, delay, duration: dur, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
+    }
+    // 3. 放射碎屑（火色 + 暗色碎石混合）
+    const n = Math.round(14 * power);
+    for (let i = 0; i < n; i++) {
+      const ang = (i / n) * Math.PI * 2 + Math.random() * 0.5;
+      const dist = radiusPx * (0.6 + Math.random() * 0.7);
+      const isDebris = Math.random() < 0.35;
+      const p = S.add.circle(x, y, isDebris ? 2.5 : 1.8 + Math.random(), isDebris ? 0x554433 : color, 1).setDepth(154);
+      if (!isDebris) p.setBlendMode(BLEND_ADD);
+      S.tweens.add({
+        targets: p, x: x + Math.cos(ang) * dist, y: y + Math.sin(ang) * dist + (isDebris ? 10 : 0),
+        alpha: 0, scaleX: 0.3, scaleY: 0.3, duration: 280 + Math.random() * 260, ease: 'Quad.easeOut', onComplete: () => p.destroy(),
+      });
+    }
+    // 4. 上升烟团（延迟出现，让爆炸"有余韵"）
+    for (let i = 0; i < 4; i++) {
+      const sx = x + (Math.random() - 0.5) * radiusPx * 0.8, sy = y + (Math.random() - 0.5) * radiusPx * 0.4;
+      const smoke = S.add.circle(sx, sy, 6 + Math.random() * 6, 0x333333, 0).setDepth(149);
+      S.tweens.add({ targets: smoke, y: sy - 22 - Math.random() * 14, alpha: { from: 0.35, to: 0 }, scaleX: 2.2, scaleY: 2.2, delay: 80 + i * 40, duration: 520, onComplete: () => smoke.destroy() });
+    }
+    // 5. 震屏（强度随威力）
+    S.cameras.main.shake(140 + 80 * power, 0.004 + 0.004 * power);
+  }
+
+  /** 冰系爆发（干冰弹/冰暴落地）：冰晶放射 + 白色闪光 + 蓝色冲击环 */
+  frostBurst(x, y, radiusPx, color = 0x9fe0ff) {
+    const S = this.scene;
+    const flash = S.add.circle(x, y, radiusPx * 0.4, 0xffffff, 0.9).setDepth(152).setBlendMode(BLEND_ADD);
+    S.tweens.add({ targets: flash, scaleX: 1.8, scaleY: 1.8, alpha: 0, duration: 180, onComplete: () => flash.destroy() });
+    const ring = S.add.circle(x, y, radiusPx * 0.2, color, 0).setDepth(153);
+    ring.setStrokeStyle(4, color, 0.9);
+    S.tweens.add({ targets: ring, radius: radiusPx, alpha: 0, duration: 360, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + Math.random() * 0.4, d = radiusPx * (0.5 + Math.random() * 0.6);
+      const star = S.add.star(x, y, 4, 2, 5, 0xffffff, 0.95).setDepth(154).setBlendMode(BLEND_ADD);
+      S.tweens.add({ targets: star, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, angle: 120, alpha: 0, duration: 320 + Math.random() * 200, onComplete: () => star.destroy() });
+    }
+    S.cameras.main.shake(80, 0.003);
+  }
+
+  /** 命中冲击（普通弹/技能命中）：小型闪光 + 3~4 颗飞溅 + 微震动（暴击时增强） */
+  hitImpact(x, y, color = 0xffffff, crit = false) {
+    const S = this.scene;
+    const flash = S.add.circle(x, y, crit ? 9 : 5, color, 0.85).setDepth(153).setBlendMode(BLEND_ADD);
+    S.tweens.add({ targets: flash, scaleX: crit ? 2.2 : 1.6, scaleY: crit ? 2.2 : 1.6, alpha: 0, duration: crit ? 140 : 90, onComplete: () => flash.destroy() });
+    if (crit) {
+      const ring = S.add.circle(x, y, 4, color, 0).setDepth(153);
+      ring.setStrokeStyle(3, 0xffff00, 0.9);
+      S.tweens.add({ targets: ring, radius: 30, alpha: 0, duration: 220, onComplete: () => ring.destroy() });
+      S.cameras.main.shake(90, 0.005);
+    }
+    this.hitSparks(x, y, null, color, crit ? 6 : 3);
+  }
+
+  /** 火焰区域：在区域内持续冒火苗（由 zone 的 duration 决定存活），返回停止函数 */
+  fireZone(x, y, radiusPx, durationSec, color = 0xff6a1a) {
+    const S = this.scene;
+    const flames = [];
+    const alive = { v: true };
+    const spawn = () => {
+      if (!alive.v) return;
+      const a = Math.random() * Math.PI * 2, d = Math.random() * radiusPx * 0.8;
+      const fx = x + Math.cos(a) * d, fy = y + Math.sin(a) * d * 0.6;
+      const f = S.add.circle(fx, fy, 3 + Math.random() * 4, Math.random() < 0.5 ? color : 0xffcc44, 0.7).setDepth(36).setBlendMode(BLEND_ADD);
+      flames.push(f);
+      S.tweens.add({ targets: f, y: fy - 14 - Math.random() * 12, alpha: 0, scaleX: 0.4, scaleY: 1.6, duration: 380 + Math.random() * 200, onComplete: () => { f.destroy(); const i = flames.indexOf(f); if (i >= 0) flames.splice(i, 1); } });
+    };
+    const timer = S.time.addEvent({ delay: 55, loop: true, callback: spawn });
+    for (let i = 0; i < 6; i++) spawn(); // 开局一波
+    const stopTimer = S.time.delayedCall(durationSec * 1000, () => { alive.v = false; timer.remove(); });
+    return () => {
+      alive.v = false; timer.remove(); stopTimer.remove();
+      for (const f of flames) f.destroy();
+      flames.length = 0;
+    };
+  }
+
+  /** 冰冻区域：地面结霜圈 + 缓慢上升的冰晶 */
+  frostZone(x, y, radiusPx, durationSec, color = 0x9fe0ff) {
+    const S = this.scene;
+    const g = S.add.graphics().setDepth(36);
+    g.fillStyle(color, 0.16); g.fillCircle(x, y, radiusPx);
+    g.lineStyle(2.5, color, 0.85); g.strokeCircle(x, y, radiusPx);
+    // 冰晶放射线
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.lineStyle(1.5, 0xffffff, 0.55);
+      g.lineBetween(x + Math.cos(a) * radiusPx * 0.3, y + Math.sin(a) * radiusPx * 0.3, x + Math.cos(a) * radiusPx * 0.92, y + Math.sin(a) * radiusPx * 0.92);
+    }
+    const crystals = [];
+    const timer = S.time.addEvent({ delay: 160, loop: true, callback: () => {
+      if (!g.active) return;
+      const a = Math.random() * Math.PI * 2, d = Math.random() * radiusPx * 0.85;
+      const c = S.add.star(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.6, 4, 2, 5.5, 0xffffff, 0.9).setDepth(37).setBlendMode(BLEND_ADD);
+      crystals.push(c);
+      S.tweens.add({ targets: c, y: c.y - 10, alpha: 0, angle: 90, duration: 600, onComplete: () => { c.destroy(); const i = crystals.indexOf(c); if (i >= 0) crystals.splice(i, 1); } });
+    } });
+    const stop = () => { timer.remove(); for (const c of crystals) c.destroy(); crystals.length = 0; S.tweens.add({ targets: g, alpha: 0, duration: 300, onComplete: () => g.destroy() }); };
+    S.time.delayedCall(durationSec * 1000, stop);
+    return stop;
+  }
+
+  /** 电弧束（电磁穿刺/跃迁电子）：抖动的锯齿闪电 + 端点火花 */
+  lightningBeam(x, y, ux, uy, color = 0xffff44, length = 900) {
+    const S = this.scene;
+    for (let pass = 0; pass < 2; pass++) {
+      const g = S.add.graphics().setDepth(155 + pass);
+      g.lineStyle(pass === 0 ? 7 : 2.5, pass === 0 ? color : 0xffffff, pass === 0 ? 0.35 : 1);
+      g.beginPath(); g.moveTo(x, y);
+      const segs = 14;
+      let px = x, py = y;
+      // 垂直于方向的法线，用于抖动
+      const nx = -uy, ny = ux;
+      for (let i = 1; i <= segs; i++) {
+        const t = i / segs;
+        const jag = (i === segs) ? 0 : (Math.random() - 0.5) * 26 * Math.sin(t * Math.PI);
+        px = x + ux * length * t + nx * jag; py = y + uy * length * t + ny * jag;
+        g.lineTo(px, py);
+      }
+      g.strokePath();
+      S.tweens.add({ targets: g, alpha: 0, duration: pass === 0 ? 260 : 160, onComplete: () => g.destroy() });
+    }
+    // 沿线火花
+    for (let i = 0; i < 8; i++) {
+      const t = 0.15 + Math.random() * 0.85;
+      const sx = x + ux * length * t + (Math.random() - 0.5) * 20, sy = y + uy * length * t + (Math.random() - 0.5) * 20;
+      const s = S.add.circle(sx, sy, 2, 0xffffff, 1).setDepth(158).setBlendMode(BLEND_ADD);
+      S.tweens.add({ targets: s, x: sx + (Math.random() - 0.5) * 30, y: sy + (Math.random() - 0.5) * 30, alpha: 0, duration: 200 + Math.random() * 150, onComplete: () => s.destroy() });
+    }
+    S.cameras.main.shake(70, 0.003);
+  }
+
+  /** 落点预警圈（空投/远程技能落下前）：红圈收缩 + 旋转刻度，durationMs 后触发 cb */
+  warningCircle(x, y, radiusPx, durationMs, color = 0xff4444, cb = null) {
+    const S = this.scene;
+    const g = S.add.graphics().setDepth(148);
+    const ring = S.add.circle(x, y, radiusPx, color, 0.08).setDepth(147);
+    ring.setStrokeStyle(3, color, 0.9);
+    // 收缩的内圈：从外向内收缩到 0 表示"即将落下"
+    const inner = S.add.circle(x, y, radiusPx, color, 0).setDepth(148);
+    inner.setStrokeStyle(2, color, 0.6);
+    S.tweens.add({ targets: inner, radius: 2, duration: durationMs, ease: 'Linear', onComplete: () => inner.destroy() });
+    // 旋转刻度
+    const ticks = S.add.container(x, y).setDepth(148);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ticks.add(S.add.rectangle(Math.cos(a) * radiusPx, Math.sin(a) * radiusPx, 8, 2, color, 0.8).setAngle(a * 180 / Math.PI));
+    }
+    S.tweens.add({ targets: ticks, angle: 360, duration: durationMs, ease: 'Linear', onComplete: () => { ticks.destroy(); } });
+    S.tweens.add({ targets: [ring, g], alpha: 0, duration: 200, delay: durationMs, onComplete: () => { ring.destroy(); g.destroy(); } });
+    if (cb) S.time.delayedCall(durationMs, cb);
+  }
+
+  /** BOSS 技能预警横幅（顶部滑入横条，如"⚠ 咆哮来袭"） */
+  warnBanner(text, color = '#ff6644', durationMs = 1400) {
+    const S = this.scene;
+    const c = S.add.container(GAME_WIDTH / 2, -40).setDepth(790);
+    const bg = S.add.rectangle(0, 0, GAME_WIDTH, 36, 0x000000, 0.72);
+    const line = S.add.rectangle(0, 18, GAME_WIDTH, 2, cssToHex(color), 0.9);
+    const t = S.add.text(0, 0, text, { fontSize: '15px', fill: color, fontFamily: 'Arial', fontStyle: 'bold', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5);
+    c.add([bg, line, t]);
+    S.tweens.add({ targets: c, y: 50, duration: 160, ease: 'Back.easeOut' });
+    S.tweens.add({ targets: c, y: -40, duration: 200, delay: durationMs, onComplete: () => c.destroy() });
+    // 文字闪烁
+    S.tweens.add({ targets: t, alpha: 0.35, duration: 180, yoyo: true, repeat: Math.floor(durationMs / 360) - 1 });
   }
 
   freezeBurst(playerPos) {

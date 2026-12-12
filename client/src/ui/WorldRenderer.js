@@ -1,16 +1,19 @@
 import { gridToPixel, GRID, GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 import { paintBattleBackground } from './BackgroundPainter.js';
+import { AmbientLayer } from './AmbientLayer.js';
 
 /**
  * WorldRenderer: 战场静态元素一次性绘制（背景/城墙/英雄造型），并持有英雄的动态部件引用。
+ * v9.23：背景之上叠一层环境动态（视差雾带 + 章节天气粒子 + 氛围光）。
  */
 export class WorldRenderer {
-  constructor(scene, state, { bgTheme = null, chapterId = null } = {}) {
+  constructor(scene, state, { bgTheme = null, chapterId = null, weather = 'none' } = {}) {
     this.scene = scene;
     this.state = state;
     this.bgTheme = bgTheme;
     this.chapterId = chapterId;
     this.drawBackground();
+    this.ambient = new AmbientLayer(scene, bgTheme, weather);
     this.drawWall();
     this.drawPlayer();
   }

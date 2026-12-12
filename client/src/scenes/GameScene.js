@@ -5,7 +5,7 @@ import { loadGameConfigs } from '../data/loadGameConfigs.js';
 import { gridToPixel, pixelToGrid, GRID, GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 import { UpgradeOverlay } from '../ui/UpgradeOverlay.js';
 import { LevelClearOverlay } from '../ui/LevelClearOverlay.js';
-import { EffectsLayer } from '../ui/EffectsLayer.js';
+import { EffectsLayer, SKILL_COLORS } from '../ui/EffectsLayer.js';
 import { EnemyRenderer } from '../ui/EnemyRenderer.js';
 import { XpOrbRenderer } from '../ui/XpOrbRenderer.js';
 import { HudView } from '../ui/HudView.js';
@@ -86,8 +86,12 @@ export class GameScene extends Phaser.Scene {
     this.xpOrbRenderer = new XpOrbRenderer(this);
     // v9.21 章节系统：20 章 × 10 关，每章独立背景主题
     this.chapterManager = new ChapterManager();
-    const chapId = ChapterManager.chapterOfLevel(levelId);
-    this.world = new WorldRenderer(this, this.state, { bgTheme: this.chapterManager.bgForLevel(levelId), chapterId: chapId });
+    const chap = this.chapterManager.chapterOf(levelId);
+    this.world = new WorldRenderer(this, this.state, {
+      bgTheme: this.chapterManager.bgForLevel(levelId),
+      chapterId: chap?.id ?? 1,
+      weather: chap?.weather || 'none', // v9.23 章节天气（熔岩火星/城区灰烬/雨/混沌光尘…）
+    });
     this.hud = new HudView(this, this.state);
     this.skillBar = new SkillBar(this, this.state);
     // v9.14 平衡调试面板（仅 ?debug=1 激活；生产环境不可见）
@@ -613,8 +617,9 @@ export class GameScene extends Phaser.Scene {
           if (!ev.target.alive) break;
           const pos = gridToPixel(ev.target.col, ev.target.row);
           this.effects.floatingText(pos.x, pos.y - 12, `${Math.round(ev.damage)}`, ev.isCrit ? '#ffff00' : '#ffffff', ev.isCrit ? 14 : 10);
-          this.effects.hitSparks(pos.x, pos.y, ev.skill || 'attack');
-          if (ev.isCrit) { audio.crit(); this.cameras.main.shake(60, 0.003); }
+          // v9.23：命中冲击（闪光 + 飞溅 + 暴击冲击波/震屏）替代单一火花
+          this.effects.hitImpact(pos.x, pos.y, SKILL_COLORS[ev.skill] || 0xffffff, ev.isCrit);
+          if (ev.isCrit) audio.crit();
           else audio.hit();
           break;
         }
@@ -638,6 +643,28 @@ export class GameScene extends Phaser.Scene {
           this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 40, '狂暴结束', '#88ff88', 16);
           break;
         }
+        case 'warnRoar': {
+          // v9.23 BOSS 咆哮预警：顶部横幅（取代 110px 处的飘字）
+          this.effects.warnBanner('🙉 巨兽咆哮即将来袭 — 技能将被沉默', '#ffee44', (ev.warnSeconds || 1) * 1000);
+          break;
+        }
+        case 'warnSpeed': {
+          this.effects.warnBanner('⚠ 巨兽冲刺即将发动', '#ff6644', (ev.warnSeconds || 1) * 1000);
+          break;
+        }
+        case 'bossShoot': {
+          // v9.23 远程攻击：落点预警圈（BOSS 弹道飞到城墙前给玩家反应时间）
+          const wallY = GRID.OFFSET_Y + this.state.wallRow * GRID.CELL_SIZE;
+          const sx = GRID.OFFSET_X + ev.col * GRID.CELL_SIZE + GRID.CELL_SIZE / 2;
+          this.effects.warningCircle(sx, wallY - 20, 30, 600, 0xff4488);
+          break;
+        }
+        case 'roar': {
+          this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 60, '🙉 沉默!', '#ffee44', 22);
+          this.cameras.main.shake(300, 0.006);
+          this.cameras.main.flash(200, 255, 230, 120);
+          break;
+        }
         case 'mercFire': {          // 出战佣兵开火反馈：图标高亮脉冲 + 从佣兵位置发出手光圈（用佣兵专属色）
           const spr = this._mercSprites?.[ev.slotIdx];
           if (spr) {
@@ -656,20 +683,31 @@ export class GameScene extends Phaser.Scene {
           break;
         }
         case 'aoeImpact': {
+          // v9.23：全特效爆炸（闪光+双层冲击波+碎屑+烟团+震屏）替代单一描边圈
           const pos = gridToPixel(ev.x, ev.y);
-          this.effects.aoeBurst(pos.x, pos.y, ev.radius * GRID.CELL_SIZE, ev.color);
+          const isIce = ev.color === 0x66aaff || ev.color === 0x88eeff;
+          if (isIce) {
+            this.effects.aoeBurst(pos.x, pos.y, ev.radius * GRID.CELL_SIZE, ev.color);
+            this.effects.frostBurst(pos.x, pos.y, ev.radius * GRID.CELL_SIZE);
+          } else {
+            this.effects.explosion(pos.x, pos.y, ev.radius * GRID.CELL_SIZE, ev.color || 0xff8800, 0.8 + ev.radius * 0.15);
+          }
           audio.explode();
           break;
         }
         case 'skillEffect': {
+          const p = gridToPixel(ev.x, ev.y);
           if (ev.skill === 'thermobaric' || ev.skill === 'airstrike') {
-            const p = gridToPixel(ev.x, ev.y);
-            this.effects.aoeBurst(p.x, p.y, ev.range * GRID.CELL_SIZE, 0xff6600);
-            audio.explode();
+            // 大招：先落点预警（350ms）再爆炸——"落下"的仪式感
+            this.effects.warningCircle(p.x, p.y, ev.range * GRID.CELL_SIZE, 350, 0xff6644, () => {
+              if (!this.scene.isActive()) return;
+              this.effects.explosion(p.x, p.y, ev.range * GRID.CELL_SIZE, 0xff6600, 1.5);
+              audio.explode();
+            });
           }
           if (ev.skill === 'drone') {
-            const p = gridToPixel(ev.x, ev.y);
             this.effects.droneStrike(p.x, p.y, (ev.range || 1) * GRID.CELL_SIZE);
+            this.effects.explosion(p.x, p.y, (ev.range || 1) * GRID.CELL_SIZE * 0.7, 0x88ddff, 0.6);
             audio.explode();
           }
           if (ev.skill === 'dryice' || ev.skill === 'icestorm') audio.freeze();
@@ -681,37 +719,49 @@ export class GameScene extends Phaser.Scene {
         }
         case 'beamEffect': {
           this.effects.laserBeam(this.state.player.x, this.state.player.y, ev.col);
+          this.cameras.main.shake(120, 0.004);
           break;
         }
         case 'zoneEffect': {
-          // 地面区域（燃油弹火区/冰暴/时空裂隙）：持续光圈
+          // v9.23 地面区域按类型分：火区冒火苗 / 冰区结霜+冰晶 / 其他用脉动光圈
           const p = gridToPixel(ev.x, ev.y);
-          const g = this.add.graphics().setDepth(35);
-          g.fillStyle(ev.color, 0.22);
-          g.fillCircle(p.x, p.y, ev.radius * GRID.CELL_SIZE);
-          g.lineStyle(2, ev.color, 0.8);
-          g.strokeCircle(p.x, p.y, ev.radius * GRID.CELL_SIZE);
-          this.tweens.add({ targets: g, alpha: 0, duration: (ev.radius || 2) * 700, onComplete: () => g.destroy() });
+          const r = ev.radius * GRID.CELL_SIZE;
+          if (ev.skill === 'fuelbomb') {
+            this.effects.fireZone(p.x, p.y, r, 4.1, 0xff6a1a);
+          } else if (ev.skill === 'icestorm') {
+            this.effects.frostZone(p.x, p.y, r, 1.6 + 0.3, 0x9fe0ff);
+          } else {
+            const g = this.add.graphics().setDepth(35);
+            g.fillStyle(ev.color, 0.22); g.fillCircle(p.x, p.y, r);
+            g.lineStyle(2, ev.color, 0.8); g.strokeCircle(p.x, p.y, r);
+            // 脉动：缩放呼吸
+            this.tweens.add({ targets: g, scaleX: 1.06, scaleY: 1.06, duration: 300, yoyo: true, repeat: Math.floor((ev.radius || 2) * 700 / 600) });
+            this.tweens.add({ targets: g, alpha: 0, duration: (ev.radius || 2) * 700, onComplete: () => g.destroy() });
+          }
           if (ev.skill === 'rift') audio.rift(); else audio.explode();
           break;
         }
         case 'lineEffect': {
-          // 直线穿透（电磁穿刺/气刃/跃迁电子）：沿方向的光束
+          // v9.23 直线穿透：电弧束（锯齿闪电+沿线火花+微震屏）替代直线光束
           const from = gridToPixel(ev.x, ev.y);
-          const g = this.add.graphics().setDepth(155);
-          g.lineStyle(4, ev.skill === 'empierce' ? 0xffff00 : 0xaaffcc, 0.5);
-          g.lineBetween(from.x, from.y, from.x + ev.ux * 900, from.y + ev.uy * 900);
-          g.lineStyle(2, 0xffffff, 0.9);
-          g.lineBetween(from.x, from.y, from.x + ev.ux * 900, from.y + ev.uy * 900);
-          this.tweens.add({ targets: g, alpha: 0, duration: 220, onComplete: () => g.destroy() });
+          const color = ev.skill === 'empierce' || ev.skill === 'leapwave' ? 0xffff44 : ev.skill === 'airblade' ? 0xaaffcc : 0xcc88ff;
+          this.effects.lightningBeam(from.x, from.y, ev.ux, ev.uy, color, 900);
           break;
         }
         case 'coneEffect': {
-          // 扇形风（旋风加农）：白色风圈扩散
+          // 扇形风（旋风加农）：三层同心风圈依次扩散 + 碎叶/尘埃
           const from = gridToPixel(ev.x, ev.y);
-          const ring = this.add.circle(from.x, from.y, 20, 0xaaffcc, 0.0).setDepth(155);
-          ring.setStrokeStyle(4, 0xaaffcc, 0.8);
-          this.tweens.add({ targets: ring, radius: 260, alpha: 0, duration: 400, onComplete: () => ring.destroy() });
+          for (const [delay, w, a] of [[0, 5, 0.85], [70, 3, 0.55], [140, 2, 0.35]]) {
+            const ring = this.add.circle(from.x, from.y, 20, 0xaaffcc, 0.0).setDepth(155);
+            ring.setStrokeStyle(w, 0xaaffcc, a);
+            this.tweens.add({ targets: ring, radius: 260, alpha: 0, delay, duration: 450, onComplete: () => ring.destroy() });
+          }
+          for (let i = 0; i < 10; i++) {
+            const ang = Math.random() * Math.PI * 2, d = 60 + Math.random() * 140;
+            const dust = this.add.circle(from.x, from.y, 2.5, 0xd8f0e0, 0.7).setDepth(154);
+            this.tweens.add({ targets: dust, x: from.x + Math.cos(ang) * d, y: from.y + Math.sin(ang) * d, alpha: 0, scaleX: 2, scaleY: 2, duration: 420 + Math.random() * 200, onComplete: () => dust.destroy() });
+          }
+          this.cameras.main.shake(150, 0.003);
           audio.cyclone();
           break;
         }
@@ -790,11 +840,6 @@ export class GameScene extends Phaser.Scene {
         case 'bossSummon':
           this.effects.floatingText(GAME_WIDTH / 2, 110, '☠️ 召唤爪牙!', '#ffaa44', 16);
           break;
-        case 'bossShoot': {
-          // v9.11 BOSS 远程弹音效+闪光
-          this.effects.floatingText(GAME_WIDTH / 2, 110, '⚡ BOSS 开火!', '#ff6688', 14);
-          break;
-        }
         case 'arena': {
           // v9.11 环境效果激活警示
           const arenaName = { darkFog: '🌫️ 黑暗迷雾：弹速大幅降低！', solarFlare: '☀️ 太阳耀斑：城墙持续灼烧！', empField: '⚡ 电磁场：技能冷却延长！' }[ev.arena] || '环境变化!';
@@ -813,16 +858,7 @@ export class GameScene extends Phaser.Scene {
           this.tweens.add({ targets: et, alpha: 0, delay: 1200, duration: 500, onComplete: () => et.destroy() });
           break;
         }
-        case 'warnSpeed':
-          this.effects.floatingText(GAME_WIDTH / 2, 110, '⚠️ 即将狂暴!', '#ff6644', 16);
-          break;
-        case 'warnRoar':
-          this.effects.floatingText(GAME_WIDTH / 2, 110, '⚠️ 捂住耳朵!', '#ffee44', 16);
-          break;
-        case 'roar':
-          this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 60, '🙉 沉默!', '#ffee44', 22);
-          this.cameras.main.shake(300, 0.006);
-          break;
+        // v9.23：bossShoot / warnSpeed / warnRoar / roar 已移至上方（预警圈 + 顶部横幅）
         case 'bossKill': {
           // BOSS 击杀钻石入全局档
           this.globalUpgradeSystem.save.diamond = (this.globalUpgradeSystem.save.diamond || 0) + ev.diamond;

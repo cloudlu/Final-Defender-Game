@@ -70,4 +70,21 @@ describe('ChapterManager（v9.21：20 章 × 10 关）', () => {
     const keys = chaptersData.chapters.map(c => c.bg.sky.join('|'));
     expect(new Set(keys).size).toBe(20);
   });
+
+  it('选关卡片短编号 = 章内序号（回归：旧实现取 id 后半段，第 4/5 章显示 31~50）', () => {
+    const s = ChapterManager.shortIdOfLevel;
+    // 第 4 章 S1-31~40 → 1~10（旧实现显示 31~40）
+    expect(s('S1-31')).toBe(1);
+    expect(s('S1-35')).toBe(5);
+    expect(s('S1-40')).toBe(10);
+    // 第 5 章 S1-41~50 → 1~10（旧实现显示 41~50）
+    expect(s('S1-41')).toBe(1);
+    expect(s('S1-50')).toBe(10);
+    // 第 6 章 S2-01~10 → 1~10（旧实现碰巧也对）
+    expect(s('S2-01')).toBe(1);
+    expect(s('S2-10')).toBe(10);
+    // 跨大区：第 11 章 S3-01~10；第 20 章 S4-41~50
+    expect(s('S3-01')).toBe(1);
+    expect(s('S4-50')).toBe(10);
+  });
 });
