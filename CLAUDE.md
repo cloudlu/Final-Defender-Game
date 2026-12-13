@@ -1,7 +1,7 @@
 # 新会话快速上手指南（CLAUDE.md / AGENTS.md 等效文件）
 
 > **目的**：新会话（new session）开始时先读本文，10 分钟内获得全部上下文，避免重踩已修复的坑。
-> 最后更新：v9.40（2026-12-13）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
+> 最后更新：v9.47（2026-12-13）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
 
 ---
 
@@ -14,11 +14,13 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm test             # = cd client && npm test（vitest，536 用例，约 4s）
+npm run test:all      # 提交前一键：lint → client 601 例 → server 21 例（CI 跑的就是这个序列）
+npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
+npm test              # = cd client && npm test（vitest，601 用例，约 5s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
-cd server && npm test                                # 服务端 node:test（14 例，起真实 HTTP；数据目录隔离到临时目录）
+cd server && npm test                                # 服务端 node:test（21 例，起真实 HTTP；数据目录隔离到临时目录）
 cd server && node scripts/resetPassword.js 亮亮 新密码  # 管理员重置密码
 node client/tools/balance-report.cjs                  # 平衡演算报告（改数值后必跑）
 
@@ -34,20 +36,23 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 
 | 文件 | 行数 | 职责 | 备注 |
 |---|---|---|---|
-| `client/src/engine/GameState.js` | **1387** | 战斗核心：update 主循环/弹道/技能结算/伤害/BOSS/存档读取 | **最大最复杂，改前必读上下文**。伤害统一入口 `_damageEnemy`（弹道）/`_hitEnemy`（结算尾段：闪避/秒杀/传送/质变） |
-| `client/src/ui/GemPanel.js` | **427** | 独立宝石面板（v9.40）：6 部位 12 孔总览+按词条聚合列表+合成+洗练 | 主菜单 💎宝石 直达 |
-| `client/src/ui/ForgePanel.js` | **648** | 装备面板（主页 6 部位卡+部位弹窗）| 宝石已拆出（v9.40），弹窗内只保留跳转 |
-| `client/src/scenes/GameScene.js` | 984 | 战斗场景：update 驱动/事件路由/UI 面板调度 | |
-| `client/src/scenes/MenuScene.js` | 860 | 主菜单：两级选关/底部栅格/登录门控/_persistGlobalMenuSave | **_bootAuth/_createAfterAuth 拆分结构勿动** |
+| `client/src/engine/GameState.js` | **1550** | 战斗核心：update 主循环/弹道/技能结算/伤害/BOSS/存档读取 | **最大最复杂，改前必读上下文**。伤害统一入口 `_damageEnemy`（弹道）/`_hitEnemy`（结算尾段：闪避/秒杀/传送/质变）；`_collectAllMods` 聚合全部 mods + `gemSpecials`（宝石+装备 special 合并） |
+| `client/src/ui/GemPanel.js` | **416** | 独立宝石面板（v9.40）：6 部位 12 孔总览+按词条聚合列表+合成+洗练 | 主菜单 💎宝石 直达 |
+| `client/src/ui/ForgePanel.js` | **651** | 装备面板（主页 6 部位卡+部位弹窗）| 宝石已拆出（v9.40），弹窗内只保留跳转 |
+| `client/src/scenes/GameScene.js` | 1076 | 战斗场景：update 驱动/事件路由/UI 面板调度 | |
+| `client/src/scenes/MenuScene.js` | 898 | 主菜单：两级选关/底部栅格/登录门控/_persistGlobalMenuSave | **_bootAuth/_createAfterAuth 拆分结构勿动** |
+| `client/src/engine/EquipmentForgeSystem.js` | 530 | 装备引擎：生成/洗练/精炼/合成/升品；`getEquippedModifiers`（管线词条）+ `getSpecials`（special 聚合，v9.47 接入战斗）| **special 词条一律不进管线**，由 GameState `_mergeEquipSpecials` 并入 gemSpecials |
 | `client/src/engine/GemSystem.js` | 303 | 宝石引擎：生成/镶嵌/合成/洗练 `rerollAffix`/gemPower·gemSurvival/gemSpecials 聚合 | 新增特殊词条**必须在 getAllModifiers 聚合 + GameState 消费两处都加**（v9.39 发现 3 个漏聚合） |
-| `client/src/engine/Player.js` | 369 | 技能表（单一数据源）/升级成长/三选一选项池 | **技能平衡只改这里+重跑 balance-report** |
-| `client/src/ui/EnemyRenderer.js` | 450 | 敌人渲染（28 种造型/BOSS 专属/精英金环/ENEMY_SCALE=1.35）| |
-| `client/src/ui/TavernPanel.js` | 280 | 酒馆（佣兵招募/升级/上阵+枪械研发）| |
-| `client/src/engine/Enemy.js` | 311 | 敌人：12 类被动行为 + 负面状态（slow/stun/dot/frostStacks/shocked，`hasDebuff()` 供"对负面怪"词条判定）| |
-| `server/src/services/AuthService.js` | 180 | 注册/登录/token（HMAC 7 天，密钥持久化）/改密/删号 | 种子账号REDACTED/REDACTED |
-| `server/src/middleware/auth.js` | — | Bearer token 校验中间件（v9.38）：save/recharge 全路由必经 | |
+| `client/src/engine/Player.js` | 349 | 技能表（单一数据源）/升级成长/三选一选项池 | **技能平衡只改这里+重跑 balance-report** |
+| `client/src/ui/EnemyRenderer.js` | 419 | 敌人渲染（28 种造型/BOSS 专属/精英金环/ENEMY_SCALE=1.35）| |
+| `client/src/ui/TavernPanel.js` | 261 | 酒馆（佣兵招募/升级/上阵+枪械研发）| |
+| `client/src/engine/Enemy.js` | 269 | 敌人：12 类被动行为 + 负面状态（slow/stun/dot/frostStacks/shocked，`hasDebuff()` 供"对负面怪"词条判定）| |
+| `server/src/services/AuthService.js` | 189 | 注册/登录/token（HMAC 7 天，密钥持久化）/改密/删号 | 种子账号REDACTED/REDACTED（`_loadUsers` 每次启动自动补种——上线前处理） |
+| `server/src/middleware/auth.js` | — | Bearer token 校验中间件（v9.38）：save/recharge 全路由 + 改密/删号（v9.47）必经 | |
+| `server/src/middleware/rateLimit.js` | — | 登录失败限流（v9.47）：IP+用户名 1 分钟 5 次 → 429；只对失败计数、时钟可注入 | 单实例内存实现 |
+| `server/src/middleware/validateSave.js` | — | 存档结构白名单（v9.47）：畸形形状/NaN 负数货币 → 400 不落盘 | **校验器不得比引擎更严**（见铁律 13） |
 | `server/src/services/CodeService.js` | 81 | 兑换码核销（codes/*.json，maxUses 生效）| |
-| `server/src/routes/*.js` | — | save / recharge / auth 三组路由 | save 槽 id = token 身份 userId，他人槽 403 |
+| `server/src/routes/*.js` | — | save / recharge / auth 三组路由 | 身份一律以 token 为准；body 自报 username 只做一致性校验（不一致 403） |
 
 其余：GemSystem（宝石数据+战力评分 gemPower）、BossManager（BOSS 技能调度+狂暴）、GachaSystem（抽卡，pull 内扣费）、EquipmentForgeSystem（装备生成/洗练/合成）、Enemy（被动行为 12 类）、ModifierPipeline（add/mul_pct/mul 三段公式）。
 
@@ -59,15 +64,17 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 4. **子系统引用绑定**：MenuScene 远端数据 Object.assign 后**必须调 `_rebindSystems(cfg)`** 重挂 forgeSystem/gemSystem/mercenarySystem/gachaSystem/dailySystem——否则子系统持有旧空骨架（v9.3d 事故根因）。
 5. **持久化闸门**：`_persistGlobalMenuSave` 开头检查 `_remoteLoaded`——远端档加载完成前禁止持久化（防空骨架覆盖真实数据，v9.2c 事故根因）。
 6. **中文项目禁用 shell 管道替换**（PowerShell Set-Content/-replace）：会毁 UTF-8 中文。**已三犯**。只用 Edit/Write 工具。
-7. **UI 文件每次编辑后 `node --check`**：语法错误（重复声明/悬空引用）白屏级故障，v8.17/18/19 三连事故。
+7. **UI/scene 文件每次编辑后 `npm run lint`**（v9.47 接入 ESLint，只开 no-undef 等白屏级规则）：`node --check` 只抓语法错误，抓不到悬空引用（v8.17/18/19 三连事故那类）——lint 一秒抓到。
 8. **面板 onClose 不要 scene.restart()**：纯远端架构下数据在内存已同步，重启导致签到循环弹（v9.3c）。
-9. **所有存档/充值/VIP 请求必须带 token**（v9.38）：客户端统一走 `repository/authHeaders.js`；服务端 `save/recharge` 路由已挂 `requireAuth`，slotId 必须 = token 的 userId。新增服务端接口**先加中间件再写逻辑**——v9.38 盘点时存档接口零鉴权已存在一个月。
-10. **新增宝石特殊词条两处都要加**：`GemSystem.getAllModifiers` 聚合（specials 初值 + 分支）**和** `GameState` 消费（`_rollDamageWithCrit`/`_onHitProcs`/`_hitEnemy`）——只加一处 = 有评分无效果（v9.39 一次发现 22 个死词条、3 个漏聚合）。
+9. **所有存档/充值/VIP/账号接口必须带 token**（v9.38；v9.47 补齐改密/删号）：客户端统一走 `repository/authHeaders.js`；服务端 `save/recharge` 全路由 + `auth` 的改密/删号已挂 `requireAuth`，slotId 必须 = token 的 userId，身份一律取 `req.auth`。新增服务端接口**先加中间件再写逻辑**——v9.38 盘点时存档接口零鉴权已存在一个月。
+10. **新增特殊词条（宝石或装备）两处都要加**：引擎聚合（`GemSystem.getAllModifiers` 或 `EquipmentForgeSystem.getSpecials`）**和** `GameState` 消费（`_rollDamageWithCrit`/`_onHitProcs`/`_hitEnemy`）——只加一处 = 有评分无效果。**装备 special 词条永远不进 `getEquippedModifiers`**：`ModifierPipeline.resolve` 只认 add/mul_pct/mul，其它 type 被静默丢弃（v9.39 发现 22 个死词条；v9.47 又发现装备侧 7 个 special 中 5 个被推进管线丢弃——"合成不生效"的根因）。
 11. **伤害结算只走 `_damageEnemy`（弹道）/ `_hitEnemy`（结算尾段）**，不要手写 `takeDamage + events.push`——v9.39 发现弹道路径 4 处各自结算，导致弹道类技能不吃任何宝石增伤。
+12. **测试里的临时用户名 ≤ 20 字符**（服务端注册上限）：`'prefix_' + Date.now()` 是 13 位——前缀超过 7 字符就会注册失败，且 `registerAndLogin` 会静默退回 login 分支（v9.47 踩到）。
+13. **服务端校验器不得比引擎更严**：用**真实存档**跑一遍新校验再上线——v9.47 的存档白名单第一版会拒绝所有老玩家的档（`forgeLevels.accessory` 是旧 3 槽时代的惰性遗留键，引擎不读它但一直带着）。校验只断言"骨架形状"，未知键放行（向前兼容）。
 
 ## 五、高频坑（全部踩过，别再踩）
 
-- **`node --check` 抓不住运行时错误**：TDZ（块作用域 row is not defined）、悬空引用（cfg/enemy/BASE_POWER_UNIT is not defined）——这些都要靠"直达该分支的测试"或控制台实测。
+- **`node --check` 抓不住运行时错误**：TDZ（块作用域 row is not defined）、悬空引用（cfg/enemy/BASE_POWER_UNIT is not defined）——**现在 `npm run lint` 能抓悬空引用**（v9.47），TDZ 仍要靠"直达该分支的测试"或控制台实测。
 - **边缘分支必须有直达测试**：eliteDamage 分支、套装分支、pity 骨架——都是"只在特定玩家状态下执行"的路径，上线即炸。
 - **浮点尾数**：显示端一律 `Math.round(x*100)/100`（fmtVal 模式）；存档迁移归一（v8.12）。
 - **Phaser 布局**：网格先算总宽（540 画布，2 列×240 是上限）；wordWrap 换行文本高度不可预知，禁入流式布局；DOM 输入框用 getBoundingClientRect 等比映射。
@@ -100,21 +107,25 @@ console.table(out);
 - **敌人**：28 种 12 类被动行为（explode/fly/dash/heal_aura/burrow/revive3/enrage/vampire/bandage_heal/dodge/免疫系/抗性系）。**精英怪**：累计波次≥8 起每只 8% 概率，血×4 赏金×3 金环。
 - **BOSS**：10 个（boss.json），技能 summon/speedBurst/roar/rangedAttack + **狂暴**（v9.18：存活 6 分钟触发，**血量触发已禁用**（hpTriggerPct=null），无敌+×2 速 10s，每场一次）+ **环境效果 9/10**（v9.40：darkFog 弹速×0.55~0.7 / solarFlare 墙灼烧 / empField CD×1.2~1.3，死亡解除；gluttony 无环境=首个 BOSS 新手梯度）+ 免疫/弱点表全配。
 - **宝石**：7 品质（白→至尊）数值定档无随机；通用 20 词条+部位专属 13 词条（minQuality 门槛）；3 同词条同品质→升档合成；**洗练**（v9.40：仅红/至尊，`rerollAffix` 等权池含专属、排除当前词条，锻造石 20）；战力=攻击力聚合 `gemPower`（攻击 1:1/伤害%×1/暴击 1%≈3.5/秒杀 200/头选 250；**防御不计战力**，单开 `gemSurvival`）。
-- **装备**：6 部位×7 品质×品阶；词条洗练（锻造石 20/次）；合成 3 同部位同品质→升档；部位强化 Lv10 槽位继承。
+- **装备**：6 部位×7 品质×品阶；词条洗练（锻造石 10/次）；合成 3 同部位同品质→升档；部位强化 Lv10 槽位继承。词条池 14 条：7 条管线词条（攻击/暴击/暴伤/所有伤害/防线血量）+ 7 条 special（六系元素/枪械/对负面怪/对高血怪，v9.47 起经 `getSpecials` 并入 `gemSpecials` 生效）。
 - **佣兵**：6 个（flame/shotgun/mg/sniper/arrow/chrono），被动攻击拥有即生效——**v9.36 起 1:1 注入 baseAttack 走 attackMult 独立乘区**（不再灌进 damage 顶穿软上限），出战 2 位有独立弹道+专属色。
 - **关卡**：4 章（S1-S4）×50 关 = 200 关（chapters.json 的 20 章是背景主题，非进度章），两级选关（章节卡→章内翻页+滑动），unlockAfter 链式解锁，精英难度开关（品阶 +eliteTierBonus=1）。
 
 ## 八、已知未实现 / 后续项
 
 > v9.38~v9.40 已清掉：~~宝石洗练~~、~~BOSS 环境扩展~~、~~TOKEN_SECRET 进程级~~、~~22 类死词条~~。
+> v9.47 已清掉：~~装备 special 词条死词条（合成不生效）~~、~~登录零限流~~、~~改密/删号零鉴权~~、~~存档零校验~~、~~无 CI/无 lint/单 chunk 打包~~。
 
 1. **BOSS 主动攻城**（巨兽挑战：拆城墙技能/10% 血上限伤害）——独立玩法，未立项
 2. **VIP 9 项功能性特权**（快速战斗/扫荡/BOSS 宝箱/尊爵…）只有名字（`VipSystem.js` 展示），实际生效仅洗练折扣/锻造石掉落——每项是独立功能
 3. **DebugPanel**（?debug=1）滑杆不持久化——设计如此
-4. **users.json 已被 git 跟踪**（含 2 个种子账号的密码哈希+盐）——**上线前必须 `git rm --cached` 并改种子账号密码**
-5. **GameState 1387 行 / GameScene 984 行**超合并门禁 300 行（开发流程.md）——待拆，高风险需先补分支测试
+4. **users.json 密码哈希仍在 git 历史与 origin 远端**（`17b32cd`/`9646cb0`）：v9.47 已 `git rm --cached`（本地文件保留），但历史未清、种子账号REDACTED/REDACTED 未改密、`AuthService._loadUsers` 每次启动仍自动补种——**上线前必须**：改种子密码（或移除补种逻辑）+ `git filter-repo` 清历史并 force push（或认定泄露、全员重置）
+5. **GameState 1550 行 / GameScene 1076 行**超合并门禁 300 行（开发流程.md）——待拆，高风险需先补分支测试
 6. **levels.json 大量 brief 仍是占位文本**"第 N 关"（GameScene 用正则兜底显示章节副标题）
 7. 佣兵 attackMult 1:1 对满氪约 +42% DPS（v9.36），**上线前需 `?debug=1` 实测 BOSS 手感**
+8. **存档无备份/非原子写**：`SaveService.save` 直接 `writeFile` 覆盖，写一半崩溃即损坏；建议临时文件 + rename，保留最近 N 份 `.bak`（`saves/` 里已有手工 bak 文件说明需求真实存在）
+9. **CI 尚未在 GitHub 上实际跑过**（v9.47 新增 workflow，本地 `npm run test:all` 等价序列已通过）——首次 push 后看一眼 Actions 页
+10. **限流是单实例内存实现**：多实例部署时各实例独立计数，需换 Redis 或粘性会话
 
 ## 九、提交纪律（血泪教训）
 
