@@ -21,7 +21,7 @@ const capable = new WeakMap();
 export function supportsPostFX(scene) {
   if (!scene) return false;
   if (capable.has(scene)) return capable.get(scene);
-  let ok = false;
+  let ok; // try/catch 两条路径都会赋值（v9.47 eslint no-useless-assignment）
   try {
     const renderer = scene.game?.renderer;
     ok = !!renderer && renderer.type !== PHASER_CANVAS;

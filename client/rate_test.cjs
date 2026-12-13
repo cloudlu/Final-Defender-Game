@@ -13,7 +13,7 @@ async function main() {
 
   function setup(withGear) {
     const forgeSave = { inventory: [], nextUid: 1, forgeLevels: {}, forgeStones: 100, gunResearch: { level: 0 } };
-    const forge = new EquipmentForgeSystem(equipmentData, forgeSave);
+    const forge = new EquipmentForgeSystem(equipment, forgeSave); // v9.47 eslint no-undef 抓到：原写成未定义的 equipmentData
     const state = new GameState(enemiesData, balance, [], null, {
       rngSeed: 7,
       forgeSystem: forge,

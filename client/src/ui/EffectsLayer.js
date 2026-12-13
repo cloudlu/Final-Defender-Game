@@ -184,7 +184,7 @@ export class EffectsLayer {
       g.lineStyle(pass === 0 ? 7 : 2.5, pass === 0 ? color : 0xffffff, pass === 0 ? 0.35 : 1);
       g.beginPath(); g.moveTo(x, y);
       const segs = 14;
-      let px = x, py = y;
+      let px, py; // 每段循环内赋值（v9.47 eslint no-useless-assignment：初值从未被读）
       // 垂直于方向的法线，用于抖动
       const nx = -uy, ny = ux;
       for (let i = 1; i <= segs; i++) {
