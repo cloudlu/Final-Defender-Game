@@ -26,6 +26,7 @@ import { rollWaveDrop } from '../engine/WaveDrop.js';
 import { StoryLog } from '../engine/StoryLog.js';
 import { StoryOverlay } from '../ui/StoryOverlay.js';
 import { ChapterManager } from '../engine/ChapterManager.js';
+import { EndlessComposer } from '../engine/EndlessComposer.js';
 import { SyncedSaveRepository } from '../repository/SyncedSaveRepository.js';
 
 // v9.3 纯远端：本地存储已移除（原 LEVEL_SAVE_KEY/GLOBAL_SAVE_KEY 常量删除）
@@ -47,8 +48,13 @@ export class GameScene extends Phaser.Scene {
     // 从 MenuScene 接收选关（缺省 L1-1）
     const levelId = this.registry.get('selectedLevel') || 'S1-01';
     const elite = this.registry.get('eliteMode') || false;
+    // v9.29 无尽模式：levelRuntime 是 composer 合成的壳（与剧情模式同形状），WaveManager 走 composer
+    this.isEndless = !!this.registry.get('endlessMode');
     this.levelManager = new LevelManager(cfg.levelsConfig, this._loadLevelSave());
-    this.levelRuntime = this.levelManager.startLevel(levelId, { elite });
+    this.endlessComposer = this.isEndless ? new EndlessComposer() : null;
+    this.levelRuntime = this.isEndless
+      ? this.endlessComposer.buildRuntime()
+      : this.levelManager.startLevel(levelId, { elite });
     // v9.3 纯远端：全局档由 MenuScene 经 registry 传入（无本地存储）
     this.globalUpgradeSystem = new GlobalUpgradeSystem(cfg.globalUpgrades, this.registry.get('globalSave') || { levels: {} });
     // 子系统存档必须挂回全局档（同一引用），否则 forgeSystem 的仓库写不进全局存档
@@ -75,6 +81,7 @@ export class GameScene extends Phaser.Scene {
       vipSystem: this.vipSystem,
       mercenarySystem: this.mercenarySystem,
       gemSystem: this.gemSystem,
+      composer: this.endlessComposer,
     });
     // 远端存档双写（权威源=远端；战斗内结算/BOSS 奖励等即时推送）
     this._remoteSave = (global) => {
@@ -90,7 +97,8 @@ export class GameScene extends Phaser.Scene {
     this.mercRenderer = new MercRenderer(this);
     // v9.21 章节系统：20 章 × 10 关，每章独立背景主题
     this.chapterManager = new ChapterManager();
-    const chap = this.chapterManager.chapterOf(levelId);
+    // 无尽：背景固定用第 6 章（隧道入口，敌占区氛围）；剧情：按关卡所在章节
+    const chap = this.isEndless ? this.chapterManager.byId(6) : this.chapterManager.chapterOf(levelId);
     this.world = new WorldRenderer(this, this.state, {
       bgTheme: this.chapterManager.bgForLevel(levelId),
       chapterId: chap?.id ?? 1,
@@ -197,9 +205,9 @@ export class GameScene extends Phaser.Scene {
     const c = this.add.container(0, 0).setDepth(450);
     c.add(this.add.rectangle(GAME_WIDTH / 2, 130, GAME_WIDTH - 40, 110, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
     const chap = this.chapterManager?.chapterOf(level.levelId);
-    const chapTag = chap ? `第 ${chap.id} 章 · ${chap.name} · ` : '';
+    const chapTag = this.isEndless ? '' : (chap ? `第 ${chap.id} 章 · ${chap.name} · ` : '');
     c.add(this.add.text(GAME_WIDTH / 2, 100, `【${chapTag}${level.name}】${level.elite ? ' · 精英难度' : ''}`, {
-      fontSize: '17px', fill: '#66ccff', fontFamily: 'Arial', fontStyle: 'bold',
+      fontSize: '17px', fill: this.isEndless ? '#ff8844' : '#66ccff', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0.5));
     const briefText = (level.brief && !/^第 \d+ 关。?$/.test(level.brief.trim()))
       ? level.brief
@@ -208,7 +216,12 @@ export class GameScene extends Phaser.Scene {
       fontSize: '12px', fill: '#ddddee', fontFamily: 'Arial',
       wordWrap: { width: GAME_WIDTH - 100 }, align: 'center',
     }).setOrigin(0.5));
-    c.add(this.add.text(GAME_WIDTH / 2, 170, `共 ${level.totalWaves} 波进攻`, {
+    // 无尽：显示历史最高纪录（有纪录才显示"再创新高"的暗示）
+    const best = this.isEndless ? EndlessComposer.getRecord(this.globalUpgradeSystem.save) : 0;
+    const footer = this.isEndless
+      ? (best > 0 ? `历史最高：第 ${best} 波 · 每 10 波一个 BOSS` : '没有终点 · 每 10 波一个 BOSS')
+      : `共 ${level.totalWaves} 波进攻`;
+    c.add(this.add.text(GAME_WIDTH / 2, 170, footer, {
       fontSize: '11px', fill: '#888899', fontFamily: 'Arial',
     }).setOrigin(0.5));
     this.tweens.add({ targets: c, alpha: 0, delay: 2800, duration: 500, onComplete: () => c.destroy() });
@@ -955,13 +968,25 @@ export class GameScene extends Phaser.Scene {
     const consolation = Math.floor(this.state.gold * 0.3);
     if (consolation > 0) {
       this.globalUpgradeSystem.save.gold = (this.globalUpgradeSystem.save.gold || 0) + consolation;
-      this._persistGlobalSave();
     }
+    // v9.29 无尽：提交波数纪录（撑到第 N 波 = 纪录 N）
+    let record = null;
+    if (this.isEndless) {
+      record = EndlessComposer.submitRecord(this.globalUpgradeSystem.save, this.state.waveManager.currentWave);
+    }
+    this._persistGlobalSave();
     const cx = GAME_WIDTH / 2, cy = GAME_HEIGHT / 2;
     this.add.rectangle(cx, cy, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.78).setDepth(300);
-    this.add.text(cx, cy - 90, '💀 城墙被攻破了!', { fontSize: '32px', fill: '#ff4444', fontFamily: 'Arial', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3 }).setOrigin(0.5).setDepth(301);
-    this.add.text(cx, cy - 45, `分数 ${this.state.score} · 波次 ${this.state.waveManager.currentWave}`, { fontSize: '16px', fill: '#ffffff', fontFamily: 'Arial' }).setOrigin(0.5).setDepth(301);
-    this.add.text(cx, cy - 15, `金币 +${consolation}（30% 存入强化）`, { fontSize: '13px', fill: '#ffd700', fontFamily: 'Arial' }).setOrigin(0.5).setDepth(301);
+    this.add.text(cx, cy - 90, record ? '🏁 无尽终结' : '💀 城墙被攻破了!', { fontSize: '32px', fill: record ? '#ff8844' : '#ff4444', fontFamily: 'Arial', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3 }).setOrigin(0.5).setDepth(301);
+    this.add.text(cx, cy - 45, record ? `撑到第 ${this.state.waveManager.currentWave} 波 · 分数 ${this.state.score}` : `分数 ${this.state.score} · 波次 ${this.state.waveManager.currentWave}`, { fontSize: '16px', fill: '#ffffff', fontFamily: 'Arial' }).setOrigin(0.5).setDepth(301);
+    if (record) {
+      // 新纪录高亮；否则显示距纪录差多少
+      const msg = record.isNew ? '🏆 新纪录！' : `历史最高 ${record.best} 波${record.best - this.state.waveManager.currentWave > 0 ? `（差 ${record.best - this.state.waveManager.currentWave} 波）` : ''}`;
+      this.add.text(cx, cy - 15, msg, { fontSize: record.isNew ? '18px' : '13px', fill: record.isNew ? '#ffdd44' : '#aabbcc', fontFamily: 'Arial', fontStyle: 'bold' }).setOrigin(0.5).setDepth(301);
+      if (record.isNew) this.cameras.main.flash(400, 255, 220, 100);
+    } else {
+      this.add.text(cx, cy - 15, `金币 +${consolation}（30% 存入强化）`, { fontSize: '13px', fill: '#ffd700', fontFamily: 'Arial' }).setOrigin(0.5).setDepth(301);
+    }
 
     // 本局装备：失败时默认全部自动入仓（不打断情绪，进锻造可再分解）
     const loot = [...this.state.pendingLoot];

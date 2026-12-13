@@ -14,13 +14,14 @@ import { distanceCells, GRID } from './GridConstants.js';
 let nextProjectileId = 1;
 
 export class GameState {
-  constructor(enemyConfigs, balanceConfig, equipmentData = [], levelRuntime = null, { globalUpgrades = null, forgeSystem = null, equippedMap = null, bossConfig = null, vipSystem = null, mercenarySystem = null, gemSystem = null, rngSeed = Date.now() } = {}) {
+  constructor(enemyConfigs, balanceConfig, equipmentData = [], levelRuntime = null, { globalUpgrades = null, forgeSystem = null, equippedMap = null, bossConfig = null, vipSystem = null, mercenarySystem = null, gemSystem = null, rngSeed = Date.now(), composer = null } = {}) {
     this.rng = new SeededRNG(rngSeed);
     this.wallRow = GRID.ROWS; // 城墙线：敌人越过 row 12 即漏怪
 
     this.enemyConfigs = enemyConfigs;
     this.balance = balanceConfig;
     this.levelRuntime = levelRuntime;
+    this.composer = composer;     // v9.29 EndlessComposer（无尽模式，可空）
     this.globalUpgrades = globalUpgrades; // GlobalUpgradeSystem 实例（可空）
     this.forgeSystem = forgeSystem;       // EquipmentForgeSystem 实例（可空）
     this.equippedMap = equippedMap;       // { slot: uid }（可空）
@@ -33,7 +34,8 @@ export class GameState {
     this._roarPendings = [];              // [{delay, silenceSeconds}]
     const wallBonus = globalUpgrades ? globalUpgrades.getWallHpBonus() : 0;
     this.wallHpMax = (levelRuntime?.wallHp ?? balanceConfig.startingLives) + wallBonus;
-    this.waveManager = new WaveManager(balanceConfig, enemyConfigs, levelRuntime);
+    // 无尽模式：WaveManager 只接 composer（level=null），levelRuntime 仅作壳供简报/墙血使用
+    this.waveManager = new WaveManager(balanceConfig, enemyConfigs, composer ? null : levelRuntime, composer);
     this.equipmentManager = new EquipmentManager(equipmentData);
 
     this.player = new Player();
@@ -569,9 +571,10 @@ export class GameState {
       if (this.debugEnemySpeedMult !== undefined && this.debugEnemySpeedMult !== 1) {
         enemy.speed *= this.debugEnemySpeedMult;
       }
-      // v9.8 精英怪：S2 起（currentWave 跨关累计≥8）每只 8% 概率精英化——血 ×4、赏金 ×3、撞墙 +1，
+      // v9.8 精英怪：累计关卡档（跨关）≥8 起每只 8% 概率精英化——血 ×4、赏金 ×3、撞墙 +1，
       // 挂 enemy.elite 激活精英增伤宝石/佣兵词条（此前 eliteDamage 只对 BOSS 生效）
-      const totalWave = (this.waveManager.currentWave - 1) * (this.levelRuntime?.totalWaves || 7) + this.waveManager.currentWave;
+      const totalWave = this.waveManager.isEndless ? this.waveManager.stage
+        : (this.waveManager.currentWave - 1) * (this.levelRuntime?.totalWaves || 7) + this.waveManager.currentWave;
       if (totalWave >= 8 && this.rng.next() < 0.08) {
         enemy.elite = true;
         enemy.maxHp *= 4; enemy.hp *= 4;
@@ -1175,15 +1178,15 @@ export class GameState {
    * 无 stage（endless/旧 runtime）回退旧公式，保证兼容。
    */
   _dropTier() {
-    const stage = this.levelRuntime?.stage;
+    const stage = this.waveManager?.isEndless ? this.waveManager.stage : this.levelRuntime?.stage;
     let tier = stage ? LevelManager.tierForStage(stage) : Math.max(1, Math.ceil(this.waveManager.currentWave / 10));
     if (this.levelRuntime?.elite) tier += 3;
     return tier;
   }
 
-  /** 生成关卡 BOSS（按 levels.bossId 匹配 boss.json；默认第一个） */
+  /** 生成关卡 BOSS（关卡模式按 levels.bossId；无尽模式按 composer 轮换；默认第一个） */
   _spawnBoss() {
-    const cfgId = this.levelRuntime?.bossId;
+    const cfgId = this.waveManager?.bossIdForWave || this.levelRuntime?.bossId;
     const cfg = this.bossConfig?.find(b => b.id === cfgId) || this.bossConfig?.[0];
     if (!cfg) return;
     const diffMult = this._difficultyMult();
@@ -1208,12 +1211,13 @@ export class GameState {
 
   /**
    * 统一难度乘数（v9.25）：关卡难度 × 波次递增。
-   * 此前 BOSS / 召唤物各自手写公式且**漏乘 level.difficulty**——S4-50 的 BOSS 实际血 21280，
-   * 比一只精英胖尸（41587）还脆一半，玩家反馈"BOSS 不经打、死得比精英快"。
    * 所有敌方单位必须经由本方法取乘数。
+   * v9.29：难度来源优先 waveManager 的当前档（无尽模式每波变化），其次 levelRuntime。
    */
   _difficultyMult() {
-    const lv = this.levelRuntime?.difficulty ?? 1;
+    const lv = this.waveManager?.isEndless
+      ? (this.composer.levelForStage(this.waveManager.stage)?.difficulty ?? 1)
+      : (this.levelRuntime?.difficulty ?? 1);
     const wave = this.waveManager?.currentWave ?? 1;
     return lv * (1 + (wave - 1) * this.balance.difficultyScalePerWave);
   }

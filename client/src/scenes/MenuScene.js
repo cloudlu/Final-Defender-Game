@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { LevelManager } from '../engine/LevelManager.js';
 import { ChapterManager } from '../engine/ChapterManager.js';
+import { EndlessComposer, ENDLESS_CONFIG } from '../engine/EndlessComposer.js';
 import { GlobalUpgradeSystem } from '../engine/GlobalUpgradeSystem.js';
 import { GachaSystem } from '../engine/GachaSystem.js';
 import { EquipmentForgeSystem } from '../engine/EquipmentForgeSystem.js';
@@ -611,6 +612,9 @@ export class MenuScene extends Phaser.Scene {
         }).setOrigin(0.5));
         mkArrow(cx + 140, '▶', 1, this._chapterPage < totalChPages - 1);
       }
+
+      // ===== v9.29 无尽模式入口（章节视图底部，通灰 S1-20 解锁） =====
+      this._renderEndlessEntry(root, cx);
       return;
     }
 
@@ -694,6 +698,44 @@ export class MenuScene extends Phaser.Scene {
     }
   }
 
+  /** 无尽模式入口卡：章节视图底部。未解锁灰显 + 锁 + 解锁条件；已解锁显示历史最高 */
+  _renderEndlessEntry(root, cx) {
+    const unlocked = EndlessComposer.isUnlocked(this.levelManager.save.cleared || {});
+    const best = EndlessComposer.getRecord(this.globalUpgrades.save);
+    const y = 440, W = 460, H = 64;
+    const g = this.add.graphics();
+    g.fillStyle(0x000000, 0.4); g.fillRoundedRect(cx - W / 2 + 3, y - H / 2 + 4, W, H, 12);
+    g.fillStyle(unlocked ? 0x3a1d22 : 0x1a1a26, 0.97); g.fillRoundedRect(cx - W / 2, y - H / 2, W, H, 12);
+    g.lineStyle(2.5, unlocked ? 0xff6633 : 0x2a2a3c, 1); g.strokeRoundedRect(cx - W / 2, y - H / 2, W, H, 12);
+    root.add(g);
+    root.add(this.add.text(cx - W / 2 + 22, y, unlocked ? '♾️' : '🔒', { fontSize: '28px' }).setOrigin(0.5));
+    root.add(this.add.text(cx - W / 2 + 52, y - 12, '无尽模式', {
+      fontSize: '17px', fill: unlocked ? '#ff8844' : '#444460', fontFamily: 'Arial', fontStyle: 'bold',
+    }).setOrigin(0, 0.5));
+    root.add(this.add.text(cx - W / 2 + 52, y + 14, unlocked
+      ? (best > 0 ? `没有终点 · 历史最高第 ${best} 波` : '没有终点 · 每 10 波一个 BOSS')
+      : `通关第 2 章（${ENDLESS_CONFIG.unlockAfter}）解锁`, {
+      fontSize: '11px', fill: unlocked ? '#dddddd' : '#444460', fontFamily: 'Arial',
+    }).setOrigin(0, 0.5));
+    if (unlocked) {
+      root.add(this.add.text(cx + W / 2 - 20, y, '▶ 挑战', {
+        fontSize: '14px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold',
+      }).setOrigin(1, 0.5));
+    }
+    const zone = this.add.rectangle(cx, y, W, H, 0xffffff, 0).setInteractive({ useHandCursor: unlocked });
+    root.add(zone);
+    zone.on('pointerdown', () => {
+      if (!unlocked) { this._flashLocked(cx, y + 30); return; }
+      this.registry.set('endlessMode', true);
+      this.registry.set('eliteMode', false);
+      this.registry.set('playerSlot', this.playerSlot || 1);
+      this.registry.set('playerId', this.playerId || 'player1');
+      this.registry.set('levelProgress', this.levelManager?.save || null);
+      this.registry.set('globalSave', this.globalUpgrades.save);
+      this.scene.start('GameScene');
+    });
+  }
+
   /** 关卡卡片（窄版 224 宽，2 列布局；挂进指定容器，翻页统一清理） */
   _buildLevelCardInto(root, cx, y, lv) {
     const locked = !lv.unlocked;
@@ -747,6 +789,7 @@ export class MenuScene extends Phaser.Scene {
       card.on('pointerout', () => drawCard(0x1d2c45, 0x3d6a9a));
       card.on('pointerdown', () => {
         this.registry.set('selectedLevel', lv.id);
+        this.registry.set('endlessMode', false); // v9.29：清除无尽标记（曾进过无尽再选剧情关）
         this.registry.set('eliteMode', this.eliteMode);
         this.registry.set('playerSlot', this.playerSlot || 1);
         this.registry.set('playerId', this.playerId || 'player1');
