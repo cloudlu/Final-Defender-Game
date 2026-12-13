@@ -30,6 +30,8 @@ const LEGACY_MAP = { white: 'white', blue: 'blue', purple: 'purple', orange: 'or
 
 const SLOTS = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
 const MAX_FORGE_LEVEL = 10;
+/** 不进管线的词条 stat（由 getSpecials 聚合到战斗事件消费）。历史存档词条可能缺 type 字段，按 stat 兜底 */
+const SPECIAL_STATS = new Set(['gunDamage', 'instantKill', 'teleport', 'debuffTargetDamage', 'highHpTargetDamage']);
 /** 品质 → 附加属性条数上限（原版：品质越高条数越多） */
 const ROLL_SLOTS = { white: 0, green: 1, blue: 1, purple: 2, orange: 2, red: 3, rainbow: 4 };
 /** 旧具名装备分解折算金币 */
@@ -453,9 +455,12 @@ export class EquipmentForgeSystem {
           value: forgeLv * this.forgeAtkPerLevel,
         });
       }
-      // 附加词条（非特殊类进管线）
+      // 附加词条：仅管线词条（add / mul_pct / mul）进 mods。
+      // v9.47：type:'special' 一律不进——此前只跳过 gunDamage/instantKill/teleport 3 个，六系元素/对负面怪/
+      // 对高血怪 5 个 special 被推进管线，ModifierPipeline.resolve 不认 special → 静默丢弃零效果
+      // （词条池 14 条里 7 条 special，合出的高品装备越容易撞上 → "合成不生效"）。现由 getSpecials 聚合。
       for (const a of entry.affixes || []) {
-        if (['gunDamage', 'instantKill', 'teleport'].includes(a.stat)) continue; // 特殊词条由 specials 消费
+        if (a.type === 'special' || SPECIAL_STATS.has(a.stat)) continue;
         mods.push({
           id: `affix_${entry.uid}_${a.poolId}`,
           source: 'equipment',
@@ -473,15 +478,26 @@ export class EquipmentForgeSystem {
     return mods;
   }
 
-  /** 特殊词条集合（GameState 消费：秒杀/传送/枪械/各系） */
+  /**
+   * 特殊词条聚合（v9.47 接入战斗：此前返回值从未被 GameState 消费）。
+   * 形状与 GemSystem.getAllModifiers 的 specials 同构（elements 枪械/对负面/对高血），
+   * GameState._collectAllMods 把它合并进 gemSpecials——装备与宝石同类词条在同一乘区相加。
+   * 百分比词条保持百分数（20 = +20%），与宝石 specials 口径一致。
+   */
   getSpecials(equippedMap = {}) {
-    const specials = { instantKill: 0, teleport: 0, gunDamage: 0 };
+    const specials = { instantKill: 0, teleport: 0, gunDamage: 0, debuffTargetDamage: 0, highHpTargetDamage: 0, elements: {} };
     for (const uid of Object.values(equippedMap)) {
       const entry = this.save.inventory.find(i => i.uid === uid);
       for (const a of entry?.affixes || []) {
         if (a.stat === 'instantKill') specials.instantKill = Math.max(specials.instantKill, a.value);
-        if (a.stat === 'teleport') specials.teleport = Math.max(specials.teleport, a.value);
-        if (a.stat === 'gunDamage') specials.gunDamage += a.value;
+        else if (a.stat === 'teleport') specials.teleport = Math.max(specials.teleport, a.value);
+        else if (a.stat === 'gunDamage') specials.gunDamage += a.value;
+        else if (a.stat === 'debuffTargetDamage') specials.debuffTargetDamage += a.value;
+        else if (a.stat === 'highHpTargetDamage') specials.highHpTargetDamage += a.value;
+        else if (typeof a.stat === 'string' && a.stat.startsWith('element_')) {
+          const el = a.stat.replace('element_', '');
+          specials.elements[el] = (specials.elements[el] || 0) + a.value;
+        }
       }
     }
     return specials;

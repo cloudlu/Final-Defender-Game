@@ -13,6 +13,19 @@ import { distanceCells, GRID } from './GridConstants.js';
 
 let nextProjectileId = 1;
 
+/**
+ * v9.47：把装备 special 聚合并入宝石 specials（同一乘区相加；概率型取 max）。
+ * base 为空（无宝石系统）时以装备为准。不修改入参——宝石对象由 GemSystem 每次新建，装备对象同理。
+ */
+function _mergeEquipSpecials(base, eq) {
+  if (!eq) return base || null;
+  const out = base ? { ...base, elements: { ...(base.elements || {}) }, skillDmg: { ...(base.skillDmg || {}) } } : { elements: {}, skillDmg: {} };
+  for (const k of ['instantKill', 'teleport']) out[k] = Math.max(out[k] || 0, eq[k] || 0);
+  for (const k of ['gunDamage', 'debuffTargetDamage', 'highHpTargetDamage']) out[k] = (out[k] || 0) + (eq[k] || 0);
+  for (const [el, v] of Object.entries(eq.elements || {})) out.elements[el] = (out.elements[el] || 0) + v;
+  return out;
+}
+
 export class GameState {
   constructor(enemyConfigs, balanceConfig, equipmentData = [], levelRuntime = null, { globalUpgrades = null, forgeSystem = null, equippedMap = null, bossConfig = null, vipSystem = null, mercenarySystem = null, gemSystem = null, rngSeed = Date.now(), composer = null } = {}) {
     this.rng = new SeededRNG(rngSeed);
@@ -428,12 +441,18 @@ export class GameState {
       ...(this.globalUpgrades ? this.globalUpgrades.getAllModifiers() : []),
     ];
     // 宝石：通用词条进管线；特殊词条缓存供战斗事件消费
-    if (this.gemSystem) {
-      const { mods: gemMods, specials } = this.gemSystem.getAllModifiers();
-      mods.push(...gemMods);
-      this.gemSpecials = specials;
+    const gemSp = this.gemSystem ? this.gemSystem.getAllModifiers() : null;
+    if (gemSp) {
+      mods.push(...gemSp.mods);
+      this.gemSpecials = gemSp.specials;
     } else {
       this.gemSpecials = null;
+    }
+    // v9.47：装备 special 词条（六系元素/枪械/对负面/对高血）并入同一 specials——
+    // 此前 getSpecials() 从未被消费，合出的高品装备这类词条零效果（"合成不生效"根因之一）
+    if (this.forgeSystem) {
+      const eqSp = this.forgeSystem.getSpecials(this.equippedMap || {});
+      this.gemSpecials = _mergeEquipSpecials(this.gemSpecials, eqSp);
     }
     if (this.mercenarySystem) {
       const mercAtk = this.mercenarySystem.getTotalPassiveAttack();
@@ -1336,6 +1355,18 @@ export class GameState {
         source: e.source,
         text: `${STAT_CN[e.stat] || e.stat} ${e.pct !== 0 ? `${e.pct > 0 ? '+' : ''}${Math.round(e.pct * 10) / 10}%` : ''}${e.pct !== 0 && e.flat !== 0 ? ' ' : ''}${e.flat !== 0 ? `+${Math.round(e.flat * 10) / 10}` : ''}`,
       }));
+    // v9.47：装备 special 词条（六系/对负面/对高血/枪械）不进管线 mods，这里单独列出——
+    // 否则面板"加成来源"里看不到合出来的这类词条，玩家无从确认"生效了"
+    if (this.forgeSystem) {
+      const sp = this.forgeSystem.getSpecials(this.equippedMap || {});
+      const pctText = (stat, v) => `${STAT_CN[stat] || stat} +${Math.round(v * 10) / 10}%`;
+      for (const [el, v] of Object.entries(sp.elements || {})) {
+        if (v) sources.push({ source: SOURCE_NAMES.equipment, text: pctText(`element_${el}`, v) });
+      }
+      if (sp.debuffTargetDamage) sources.push({ source: SOURCE_NAMES.equipment, text: pctText('debuffTargetDamage', sp.debuffTargetDamage) });
+      if (sp.highHpTargetDamage) sources.push({ source: SOURCE_NAMES.equipment, text: pctText('highHpTargetDamage', sp.highHpTargetDamage) });
+      if (sp.gunDamage) sources.push({ source: SOURCE_NAMES.equipment, text: pctText('gunDamage', sp.gunDamage) });
+    }
     return {
       power: this.getTotalPower(),
       stats: {
