@@ -30,6 +30,10 @@ export class Enemy {
     this.slowTimer = 0;
     this.stunTimer = 0;
     this.dotEffects = [];
+    this.frostStacks = 0;   // v9.39 冻伤层数（至尊 iceRank：冰系技能附 6 层，每层受伤 +x%）
+    this.frostTimer = 0;    // 冻伤持续时间
+    this.shocked = false;   // v9.39 感电（至尊 airstrikeShock 判定）
+    this.shockTimer = 0;
 
     this.behavior = config.behavior || null;
     this.alive = true;
@@ -103,6 +107,15 @@ export class Enemy {
     if (this.slowTimer > 0) {
       this.slowTimer -= dt;
       if (this.slowTimer <= 0) this.slowFactor = 1;
+    }
+    // v9.39 冻伤/感电随时间衰减
+    if (this.frostTimer > 0) {
+      this.frostTimer -= dt;
+      if (this.frostTimer <= 0) this.frostStacks = 0;
+    }
+    if (this.shockTimer > 0) {
+      this.shockTimer -= dt;
+      if (this.shockTimer <= 0) this.shocked = false;
     }
 
     for (let i = this.dotEffects.length - 1; i >= 0; i--) {
@@ -229,6 +242,8 @@ this.row += this.speed * speedMul * this.slowFactor * dt;
       if (this.resist[element]) mult -= this.resist[element];      // 抗性减免
       if (this.weak?.[element]) mult += this.weak[element];        // 弱点增伤
     }
+    // v9.39 冻伤（至尊 iceRank）：每层受到伤害 +5%（6 层 = +30%），持续 5 秒
+    if (this.frostStacks > 0) mult += this.frostStacks * 0.05;
     const actual = Math.max(1, damage * mult - this.armor);
     this.hp -= actual;
     this.hitFlash = 1;
@@ -290,4 +305,21 @@ this.row += this.speed * speedMul * this.slowFactor * dt;
 
   getSplitConfig() { return this.behavior?.type === 'split' ? this.behavior : null; }
   getExplodeConfig() { return this.behavior?.type === 'explode' ? this.behavior : null; }
+
+  /** v9.39 是否处于负面状态（宝石"对负面状态怪物伤害"判定）：减速/眩晕冻结/持续伤害/冻伤/感电任一活跃 */
+  hasDebuff() {
+    return this.slowTimer > 0 || this.stunTimer > 0 || this.dotEffects.length > 0 || this.frostStacks > 0 || this.shocked;
+  }
+
+  /** v9.39 施加冻伤层数（上限 6 层），刷新持续时间 */
+  addFrost(stacks, duration = 5) {
+    this.frostStacks = Math.min(6, this.frostStacks + stacks);
+    this.frostTimer = Math.max(this.frostTimer, duration);
+  }
+
+  /** v9.39 施加感电（持续时间） */
+  shock(duration = 5) {
+    this.shocked = true;
+    this.shockTimer = Math.max(this.shockTimer, duration);
+  }
 }

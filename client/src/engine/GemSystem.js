@@ -186,10 +186,10 @@ export class GemSystem {
   getAllModifiers() {
     const mods = [];
     const specials = {
-      instantKill: 0, teleport: 0, gunDamage: 0, gunPierce: 0, gunVolley: 0, extraPick: 0,
+      instantKill: 0, teleport: 0, gunDamage: 0, gunPierce: 0, gunVolley: 0, allPierce: 0, extraPick: 0,
       cdReduce: 0, eliteDamage: 0, explodeDamage: 0, debuffTargetDamage: 0, highHpTargetDamage: 0,
       lowHpWallDamage: 0, wallBlock: 0, debuffExtend: 0,
-      airstrikeShock: 0, icestormCd: 0, thermBounce: 0, thermBurnZone: 0, cycloneBurn: 0,
+      airstrikeShock: 0, icestormCd: 0, thermBounce: 0, thermBurnZone: 0, cycloneBurn: 0, empBurn: 0, iceRank: 0,
       elements: {}, // { fire: 8, ... } 六系伤害
       skillDmg: {},
     };
@@ -203,6 +203,7 @@ export class GemSystem {
       else if (st === 'gunDamage') specials.gunDamage += value;
       else if (st === 'gunPierce') specials.gunPierce += value;
       else if (st === 'gunVolley') specials.gunVolley += value;
+      else if (st === 'allPierce') specials.allPierce += value;       // v9.39：此前漏聚合（pants_pierce3 全品质 0）
       else if (st === 'extraPick') specials.extraPick += value;
       else if (st === 'cdReduce') specials.cdReduce += value;
       else if (st === 'eliteDamage') specials.eliteDamage += value;
@@ -212,6 +213,8 @@ export class GemSystem {
       else if (st === 'lowHpWallDamage') specials.lowHpWallDamage += value;
       else if (st === 'wallBlock') specials.wallBlock += value;
       else if (st === 'debuffExtend') specials.debuffExtend = (specials.debuffExtend || 0) + value;
+      else if (st === 'empBurn') specials.empBurn = Math.max(specials.empBurn || 0, value);        // v9.39：此前漏聚合
+      else if (st === 'iceRank') specials.iceRank = Math.max(specials.iceRank || 0, value);        // v9.39：此前漏聚合
       else if (st === 'airstrikeShock') specials.airstrikeShock = Math.max(specials.airstrikeShock || 0, value);
       else if (st === 'icestormCd') specials.icestormCd = Math.max(specials.icestormCd || 0, value);
       else if (st === 'thermBounce') specials.thermBounce = Math.max(specials.thermBounce || 0, value);

@@ -32,7 +32,9 @@ export class GameState {
     this.vipSystem = vipSystem;           // VipSystem 实例（可空，§13.4 金币加成走管线封顶）
     this.playerSilenceTimer = 0;          // roar 击晕玩家技能
     this._roarPendings = [];              // [{delay, silenceSeconds}]
+    this.wallHpBonusFlat = 0;             // v9.39 装备/宝石 wallHp 词条（add 型，格数）——构造器末尾 _recalcWallHpMax 填
     const wallBonus = globalUpgrades ? globalUpgrades.getWallHpBonus() : 0;
+    this._globalWallBonus = wallBonus;
     this.wallHpMax = (levelRuntime?.wallHp ?? balanceConfig.startingLives) + wallBonus;
     // 无尽模式：WaveManager 只接 composer（level=null），levelRuntime 仅作壳供简报/墙血使用
     this.waveManager = new WaveManager(balanceConfig, enemyConfigs, composer ? null : levelRuntime, composer);
@@ -43,6 +45,9 @@ export class GameState {
     this.xpOrbs = new XpOrbSystem(this.player);
     this.groundZones = new GroundZoneSystem();
     this.gemSystem = gemSystem;           // GemSystem 实例（可空，v4.9）
+    // v9.39：wallHp 词条（装备 wallhp / 宝石 wallhp）此前零效果——wallHpMax 在 gemSystem 赋值前就算完了。
+    // 现在所有子系统就位后重算；lives 同步抬到新上限（只加不减，不吞已有血量）
+    this._recalcWallHpMax(true);
     this.gold = balanceConfig.startingGold;
     this.lives = this.wallHpMax;
     this.score = 0;
@@ -95,16 +100,23 @@ export class GameState {
     const hasTarget = targetCol !== null && targetRow !== null;
     const result = this.player.useSkill(skillId, hasTarget ? targetCol : this.player.x, hasTarget ? targetRow : this.player.y);
     if (!result) return null;
+    const affected = [];
+    const skill = this.player.skills.find(s => s.id === skillId);
+    const stats = this.getResolvedStats(); // 先结算面板（刷新 gemSpecials，供下方 cdReduce/empField 读取）
+    // v9.39 技能冷却词条（宝石 helm_cd/shoes_cd，cdReduce）：技能 CD -v%（此前有评分无效果）。
+    // 与 empField 的 ×(1+cdMult) 叠乘；总 CD 下限 50%（与技能强化卡 cdMul 同一下限，防叠到 0）
+    const cdReduce = skillId === 'attack' ? 0 : (this.gemSpecials?.cdReduce || 0);
+    if (cdReduce > 0 && result.cooldownActual) {
+      const reduced = Math.round(Math.max(skill.cooldown * 0.5, result.cooldownActual * (1 - Math.min(0.5, cdReduce / 100))) * 100) / 100;
+      skill.currentCooldown = reduced;
+      result.cooldownActual = reduced;
+    }
     // v9.11 empField 环境效果：技能冷却 ×(1+cdMult)
     if (this.arena?.type === 'empField' && result.cooldownActual) {
       const boosted = Math.round(result.cooldownActual * (1 + (this.arena.cdMult || 0.3)) * 100) / 100;
-      const sk = this.player.skills.find(s => s.id === skillId);
-      if (sk) sk.currentCooldown = boosted;
+      skill.currentCooldown = boosted;
       result.cooldownActual = boosted;
     }
-    const affected = [];
-    const skill = this.player.skills.find(s => s.id === skillId);
-    const stats = this.getResolvedStats();
     const tx = hasTarget ? targetCol : this.player.x;
     const ty = hasTarget ? targetRow : this.player.y;
 
@@ -112,7 +124,7 @@ export class GameState {
       // 弹道技（温压弹/干冰弹）：落点飞行+爆炸；干冰弹冻结效果由 effect 携带
       if (hasTarget) {
         this._createProjectile(skillId, this.player.x, this.player.y, tx, ty, {
-          damage: this._rollDamage(stats, skill.damage), aoe: skill.aoe || 0, effect: skill.effect || null,
+          damage: this._rollDamage(stats, skill.damage), aoe: skill.aoe || 0, effect: skill.effect || null, element: skill.element || null,
           targetEnemy: null, color: this._getSkillColor(skillId),
           size: skillId === 'thermobaric' ? 5 : 3, speed: skillId === 'thermobaric' ? 14 : 20,
         });
@@ -122,7 +134,7 @@ export class GameState {
         if (targets.length > 0) {
           const target = targets[0];
           this._createProjectile(skillId, this.player.x, this.player.y, target.col, target.row, {
-            damage: this._rollDamage(stats, skill.damage), aoe: skill.aoe || 0, effect: skill.effect || null,
+            damage: this._rollDamage(stats, skill.damage), aoe: skill.aoe || 0, effect: skill.effect || null, element: skill.element || null,
             targetEnemy: target, color: this._getSkillColor(skillId),
             size: skillId === 'thermobaric' ? 5 : 3, speed: skillId === 'thermobaric' ? 14 : 20,
           });
@@ -166,10 +178,10 @@ export class GameState {
         const perp = Math.abs(vx * uy - vy * ux); // 到线的垂距
         if (perp <= 0.7) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
-          const killed = e.takeDamage(damage);
-          this.events.push({ type: 'hit', target: e, damage, isCrit, killed, skill: skillId });
+          const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
           if (result.effect) this._applyEffect(e, result.effect);
-          if (killed) this._onKill(e);
+          if (r.killed) this._onKill(e);
         }
       }
       this.events.push({ type: 'lineEffect', skill: skillId, x: this.player.x, y: this.player.y, ux, uy });
@@ -186,9 +198,9 @@ export class GameState {
           const kbPower = result.effect?.power || 2.5;
           e.knockback(kbPower);
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
-          const killed = e.takeDamage(damage);
-          this.events.push({ type: 'hit', target: e, damage, isCrit, killed, skill: skillId });
-          if (killed) this._onKill(e);
+          const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
+          if (r.killed) this._onKill(e);
         }
       }
       this.events.push({ type: 'coneEffect', skill: skillId, x: this.player.x, y: this.player.y, tx, ty });
@@ -210,10 +222,10 @@ export class GameState {
         if (!e.alive) continue;
         if (Math.abs(e.col - col) <= result.aoe) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, e.row, { enemy: e });
-          const killed = e.takeDamage(damage);
-          this.events.push({ type: 'hit', target: e, damage, isCrit, killed, skill: skillId });
+          const r = this._hitEnemy(e, damage, { isCrit, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
           if (result.effect && this.rng.next() < 0.05) this._applyEffect(e, result.effect); // 原版 18 级 5% 概率眩晕
-          if (killed) this._onKill(e);
+          if (r.killed) this._onKill(e);
         }
       }
       this.events.push({ type: 'sweepEffect', skill: skillId, col, dir: 1 });
@@ -223,9 +235,9 @@ export class GameState {
         if (!e.alive) continue;
         if (distanceCells(tx, ty, e.col, e.row) <= result.aoe) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
-          const killed = e.takeDamage(damage);
-          this.events.push({ type: 'hit', target: e, damage, isCrit, killed, skill: skillId });
-          if (killed) this._onKill(e);
+          const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
+          if (r.killed) this._onKill(e);
         }
       }
       this.events.push({ type: 'aoeImpact', x: tx, y: ty, radius: result.aoe, color: 0xffcc44 });
@@ -237,10 +249,10 @@ export class GameState {
         if (!e.alive) continue;
         if (Math.abs(e.col - col) <= 0.6) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
-          const killed = e.takeDamage(damage);
-          this.events.push({ type: 'hit', target: e, damage, isCrit, killed, skill: skillId });
+          const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
           if (result.effect) this._applyEffect(e, result.effect);
-          if (killed) this._onKill(e);
+          if (r.killed) this._onKill(e);
           hitAny = true;
         }
       }
@@ -255,9 +267,9 @@ export class GameState {
         if (!e.alive) continue;
         if (distanceCells(bx, by, e.col, e.row) <= result.aoe) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
-          const killed = e.takeDamage(damage);
-          this.events.push({ type: 'hit', target: e, damage, isCrit, killed, skill: skillId });
-          if (killed) this._onKill(e);
+          const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
+          if (r.killed) this._onKill(e);
         }
       }
       this.events.push({ type: 'aoeImpact', x: bx, y: by, radius: result.aoe, color: this._getSkillColor(skillId) });
@@ -267,11 +279,11 @@ export class GameState {
         const dist = distanceCells(tx, ty, enemy.col, enemy.row);
         if (dist <= result.aoe) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy });
-          const killed = enemy.takeDamage(damage);
-          this.events.push({ type: 'hit', target: enemy, damage, isCrit, killed, skill: skillId });
-          affected.push({ enemy, killed });
+          const r = this._hitEnemy(enemy, damage, { element: skill.element, isCrit, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: enemy, damage, isCrit, killed: r.killed, skill: skillId });
+          affected.push({ enemy, killed: r.killed });
           if (result.effect) this._applyEffect(enemy, result.effect);
-          if (killed) this._onKill(enemy);
+          if (r.killed) this._onKill(enemy);
         }
       }
       this.events.push({ type: 'skillEffect', skill: skillId, x: tx, y: ty, range: result.aoe });
@@ -285,10 +297,10 @@ export class GameState {
       if (anchor) {
         // 锚点敌人吃满第一跳伤害
         const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: anchor });
-        const killed = anchor.takeDamage(damage);
-        this.events.push({ type: 'hit', target: anchor, damage, isCrit, killed, chain: true, chainFrom: { col: cx, row: cy }, skill: skillId });
-        affected.push({ enemy: anchor, killed });
-        if (killed) this._onKill(anchor);
+        const r = this._hitEnemy(anchor, damage, { element: skill.element, isCrit, skill: skillId });
+        if (!r.missed) this.events.push({ type: 'hit', target: anchor, damage, isCrit, killed: r.killed, chain: true, chainFrom: { col: cx, row: cy }, skill: skillId });
+        affected.push({ enemy: anchor, killed: r.killed });
+        if (r.killed) this._onKill(anchor);
         cx = anchor.col; cy = anchor.row;
         hit.add(anchor.id);
       }
@@ -299,10 +311,10 @@ export class GameState {
         if (!enemy) break;
         hit.add(enemy.id);
         const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy });
-        const killed = enemy.takeDamage(damage);
-        this.events.push({ type: 'hit', target: enemy, damage, isCrit, killed, chain: true, chainFrom: { col: cx, row: cy }, skill: skillId });
-        affected.push({ enemy, killed });
-        if (killed) this._onKill(enemy);
+        const r = this._hitEnemy(enemy, damage, { element: skill.element, isCrit, skill: skillId });
+        if (!r.missed) this.events.push({ type: 'hit', target: enemy, damage, isCrit, killed: r.killed, chain: true, chainFrom: { col: cx, row: cy }, skill: skillId });
+        affected.push({ enemy, killed: r.killed });
+        if (r.killed) this._onKill(enemy);
         cx = enemy.col; cy = enemy.row;
       }
       this.events.push({ type: 'skillEffect', skill: skillId, x: cx, y: cy, chainTo: affected.map(a => ({ col: a.enemy.col, row: a.enemy.row })) });
@@ -312,7 +324,9 @@ export class GameState {
 
   /** Resolve base damage through the modifier pipeline with a crit roll.
    *  enemyRow 可选：距离系数；element/skillId 可选：宝石六系/技能专属增伤；
-   *  enemy 可选：精英/首领增伤判定（v8.12 修复：旧版引用未定义 enemy 直接 ReferenceError） */
+   *  enemy 可选：精英/首领增伤判定（v8.12 修复：旧版引用未定义 enemy 直接 ReferenceError）
+   *  v9.39：此前只消费 6 项宝石词条；本轮把 22 个"有评分无效果"的死词条全部接线——
+   *  对负面怪 / 对高血怪 / 残墙爆发 / 冻伤（在 Enemy.takeDamage 内乘）。 */
   _rollDamageWithCrit(stats, baseDamage, enemyRow = null, { element = null, skillId = null, enemy = null } = {}) {
     let dmg = stats.damage * (stats.attackMult ?? 1) * baseDamage; // attackMult=攻击力独立乘区（v9.20）
     if (enemyRow !== null) dmg *= this._distanceMultiplier(enemyRow);
@@ -327,6 +341,13 @@ export class GameState {
       if (sp.eliteDamage && enemy && (enemy.isBoss || enemy.elite)) {
         dmg *= 1 + sp.eliteDamage / 100;
       }
+      // ---- v9.39 新接线 ----
+      // 对负面状态怪物伤害：减速/眩晕/冻结/持续伤害/冻伤/感电 任一活跃
+      if (sp.debuffTargetDamage && enemy?.hasDebuff?.()) dmg *= 1 + sp.debuffTargetDamage / 100;
+      // 对高血怪物伤害：当前血量 > 70%
+      if (sp.highHpTargetDamage && enemy && enemy.hp / enemy.maxHp > 0.7) dmg *= 1 + sp.highHpTargetDamage / 100;
+      // 残墙爆发：防线血量 < 30%
+      if (sp.lowHpWallDamage && this.wallHpMax > 0 && this.lives / this.wallHpMax < 0.3) dmg *= 1 + sp.lowHpWallDamage / 100;
     }
     const isCrit = this.rng.next() < stats.critRate;
     if (isCrit) dmg *= stats.critDamage;
@@ -343,30 +364,9 @@ export class GameState {
    * attackSpeed 约定：skills/equipment 配置里用负 mul_pct 表示"更快"（缩短间隔），此处换算为攻速倍率。
    */
   getResolvedStats() {
-    const mods = [
-      ...this.equipmentManager.getAllModifiers(),
-      ...(this.forgeSystem ? this.forgeSystem.getEquippedModifiers(this.equippedMap || {}) : []),
-      ...(this.player.pendingStatMods || []),
-      ...(this.globalUpgrades ? this.globalUpgrades.getAllModifiers() : []),
-    ];
-    // 宝石：通用词条进管线；特殊词条缓存供战斗事件消费
-    if (this.gemSystem) {
-      const { mods: gemMods, specials } = this.gemSystem.getAllModifiers();
-      mods.push(...gemMods);
-      this.gemSpecials = specials;
-    } else {
-      this.gemSpecials = null;
-    }
-    // 装备附加属性已并入 getEquippedModifiers（v7.2 属性容器重构）
-    // 佣兵被动攻击加成（拥有即生效，原版核心）：以 add 注入**攻击力底盘（baseAttack）**，
-    // 走 attackMult 独立乘区——不受 damage 软上限封顶。此前映射成 damage add(mercAtk/10)，
-    // 一个满星佣兵就能把 damage 顶穿 keep（亮亮佣兵战力 2090 → damage 直接撞 4.5），氪佬升级无感（v9.36 解耦）。
-    if (this.mercenarySystem) {
-      const mercAtk = this.mercenarySystem.getTotalPassiveAttack();
-      if (mercAtk > 0) {
-        mods.push({ id: 'merc_passive_atk', source: 'mercenary', stat: 'baseAttack', type: 'add', value: mercAtk });
-      }
-    }
+    const mods = this._collectAllMods();
+    // v9.39：wallHp 词条（装备/宝石）同步到墙血上限（局内拾取装备/升级卡也可能带 wallHp）
+    this._syncWallHp(mods);
     const baseDamage = 1, baseCritRate = 0.05, baseCritDamage = 1.25;
     const attackIntervalScale = this.modifiers.resolve(1, 'attackSpeed', mods); // <1 = faster
     const attackSpeed = attackIntervalScale > 0 ? 1 / attackIntervalScale : 1;
@@ -402,7 +402,7 @@ export class GameState {
    */
   getCritRate(mods = null) {
     const BASE = 0.05;
-    const m = mods || this._collectMods();
+    const m = mods || this._collectAllMods();
     let bonus = 0;
     for (const x of m) {
       if (x.stat !== 'critRate') continue;
@@ -414,16 +414,58 @@ export class GameState {
     return { rate: Math.round(rate * 10000) / 10000, bonus };
   }
 
-  /** 收集全部 modifier（getResolvedStats 同源，供需要原始值的场景用） */
-  _collectMods() {
+  /**
+   * 收集全部 modifier（v9.39 统一入口：getResolvedStats / getCritRate / getBonusBreakdown 同源）。
+   * 副作用：刷新 this.gemSpecials（宝石特殊词条缓存，战斗事件消费）。
+   * 含佣兵被动攻击（baseAttack add，1:1，走 attackMult 独立乘区——v9.36 解耦：
+   * 旧实现映射成 damage add(mercAtk/10)，一个满星佣兵就能把 damage 顶穿 keep）。
+   */
+  _collectAllMods() {
     const mods = [
       ...this.equipmentManager.getAllModifiers(),
       ...(this.forgeSystem ? this.forgeSystem.getEquippedModifiers(this.equippedMap || {}) : []),
       ...(this.player.pendingStatMods || []),
       ...(this.globalUpgrades ? this.globalUpgrades.getAllModifiers() : []),
     ];
-    if (this.gemSystem) mods.push(...this.gemSystem.getAllModifiers().mods);
+    // 宝石：通用词条进管线；特殊词条缓存供战斗事件消费
+    if (this.gemSystem) {
+      const { mods: gemMods, specials } = this.gemSystem.getAllModifiers();
+      mods.push(...gemMods);
+      this.gemSpecials = specials;
+    } else {
+      this.gemSpecials = null;
+    }
+    if (this.mercenarySystem) {
+      const mercAtk = this.mercenarySystem.getTotalPassiveAttack();
+      if (mercAtk > 0) {
+        mods.push({ id: 'merc_passive_atk', source: 'mercenary', stat: 'baseAttack', type: 'add', value: mercAtk });
+      }
+    }
     return mods;
+  }
+
+  /**
+   * v9.39 墙血上限同步：wallHp 词条（装备 wallhp / 宝石 wallhp，add 型格数）此前零效果——
+   * 构造器里 wallHpMax 在 gemSystem 赋值前就算完了。现在每次结算面板时同步，
+   * 上限抬升时 lives 同步抬（只加不减，不吞已有血量）。
+   * 词条文案"城墙血量 +v（并减伤 v/100%）"：减伤部分见 _getWallDamage。
+   */
+  _syncWallHp(mods) {
+    const flat = this.modifiers.resolve(0, 'wallHp', mods); // wallHp 无 cap 配置 → 原样求和
+    if (flat === this.wallHpBonusFlat) return;
+    const delta = flat - this.wallHpBonusFlat;
+    this.wallHpBonusFlat = flat;
+    const base = (this.levelRuntime?.wallHp ?? this.balance.startingLives) + this._globalWallBonus;
+    const newMax = base + flat;
+    if (newMax > this.wallHpMax && this.lives > 0 && !this.gameOver) this.lives += newMax - this.wallHpMax;
+    this.wallHpMax = newMax;
+  }
+
+  /** v9.39 构造器末尾：所有子系统就位后重算墙血上限（syncLives=true 时 lives 直接对齐上限） */
+  _recalcWallHpMax(syncLives = false) {
+    this.wallHpBonusFlat = 0;
+    this._syncWallHp(this._collectAllMods());
+    if (syncLives) this.lives = this.wallHpMax;
   }
 
   _createProjectile(skillId, fromCol, fromRow, toCol, toRow, opts) {
@@ -439,12 +481,14 @@ export class GameState {
       const len = Math.sqrt(dx * dx + dy * dy) || 1;
       dirX = dx / len; dirY = dy / len;
     }
+    // v9.39 至尊 allPierce（穿透+3）：所有玩家穿透技能弹（非佣兵弹）穿透 +3
+    const allPierce = skillId !== 'merc' ? (this.gemSpecials?.allPierce || 0) : 0;
     const proj = {
       id: nextProjectileId++, skillId, col: fromCol, row: fromRow,
       targetCol: toCol, targetRow: toRow, targetEnemy: opts.targetEnemy,
-      damage: opts.damage, aoe: opts.aoe || 0, effect: opts.effect || null,
+      damage: opts.damage, aoe: opts.aoe || 0, effect: opts.effect || null, element: opts.element || null,
       color: opts.color || 0xffffff, size: opts.size || 3, speed,
-      pierceLeft: opts.pierce || 0, hitIds: new Set(), trail: [], alive: true,
+      pierceLeft: (opts.pierce || 0) + allPierce, hitIds: new Set(), trail: [], alive: true,
       splitGen: opts.splitGen || 0,
       // 弹射球专用
       directional: isDirectional, dirX, dirY,
@@ -465,6 +509,94 @@ export class GameState {
     }[id] || 0xffffff;
   }
 
+  /**
+   * v9.39 弹道统一伤害结算（算伤害 + 结算 + 事件）。
+   * 此前弹道路径有 4 处各自"掷暴击→takeDamage→events"，全部绕过 _rollDamageWithCrit——
+   * 宝石的六系/技能/精英/爆炸增伤对弹道类技能**一律不生效**，且秒杀/传送只走主弹路径。
+   * 现统一：词条乘区 → 暴击 → _hitEnemy（闪避/秒杀/传送/质变）→ 事件 → onKill。
+   * @param {number} pDamage 弹体伤害（创建时已含 stats.damage×attackMult）
+   */
+  _damageEnemy(enemy, pDamage, { skillId = null, element = null, enemyRow = null, isProc = false } = {}) {
+    if (!enemy?.alive) return { damage: 0, isCrit: false, killed: false };
+    const stats = this.getResolvedStats();
+    // 弹体伤害已含 stats 乘区；还原成技能基础值交给 _rollDamageWithCrit 重新吃词条乘区
+    const base = pDamage / Math.max(1e-9, stats.damage * (stats.attackMult ?? 1));
+    const { damage, isCrit } = this._rollDamageWithCrit(stats, base, enemyRow, { element, skillId, enemy });
+    const r = this._hitEnemy(enemy, damage, { element, isCrit, skill: skillId, isProc });
+    if (r.missed) return { damage: 0, isCrit: false, killed: false, missed: true };
+    if (r.instantKill) {
+      this.events.push({ type: 'hit', target: enemy, damage: enemy.maxHp, isCrit: false, killed: true, skill: skillId, instakill: true });
+      this._onKill(enemy);
+      return { damage: enemy.maxHp, isCrit: false, killed: true, instakill: true };
+    }
+    this.events.push({ type: 'hit', target: enemy, damage, isCrit, killed: r.killed, skill: skillId });
+    if (r.killed) this._onKill(enemy);
+    return { damage, isCrit, killed: r.killed, teleported: r.teleported };
+  }
+
+  /** v9.39 命中后质变触发：感电/冻伤/温压燃区/温压弹射/旋风燃爆/电磁穿刺燃烧/空轰炸感电/冰暴减CD（至尊专属词条） */
+  _onHitProcs(enemy, { skillId, element, killed, isProc = false }) {
+    if (killed || !enemy.alive) return;
+    // gemSpecials 是 getResolvedStats 的副作用缓存；任何路径在首次结算前命中都要能拿到（否则质变静默丢失）
+    if (!this.gemSpecials) this.getResolvedStats();
+    const sp = this.gemSpecials;
+    if (!sp) return;
+    // 电磁穿刺燃烧：empierce 命中 → 燃烧 5 秒
+    if (sp.empBurn && skillId === 'empierce') this._applyEffect(enemy, { type: 'burn', damage: 6, duration: 5 });
+    // 冰系冻伤：ice 系技能命中 → 附 6 层冻伤（5 秒，每层受伤 +5%）
+    if (sp.iceRank && element === 'ice') enemy.addFrost(6, 5);
+    // 温压燃区：thermobaric 命中 → 落点 5 秒燃烧区域（由 GroundZoneSystem 结算）
+    if (sp.thermBurnZone && skillId === 'thermobaric') {
+      this.groundZones.spawn({ col: enemy.col, row: enemy.row, radius: 1.6, duration: 5, tickDamage: 8, tickInterval: 0.5 });
+      this.events.push({ type: 'skillEffect', skill: 'thermBurnZone', x: enemy.col, y: enemy.row, range: 1.6 });
+    }
+    // 旋风燃爆：cyclone 命中燃烧目标 → 3 秒内每秒 4% 最大生命
+    if (sp.cycloneBurn && skillId === 'cyclone' && enemy.dotEffects.some(d => d._burn)) {
+      enemy.dotEffects.push({ damage: enemy.maxHp * 0.04, duration: 3, _pct: true });
+      this.events.push({ type: 'skillEffect', skill: 'cycloneBurn', x: enemy.col, y: enemy.row });
+    }
+    // 空轰炸感电：电系技能命中 → 施加感电 5 秒（供 airstrikeShock 判定）
+    if (sp.airstrikeShock && element === 'electric') enemy.shock(5);
+    // 空投轰炸命中感电目标 → 追加 v% 生命上限伤害（BOSS 减半，防秒杀）
+    if (sp.airstrikeShock && skillId === 'airstrike' && enemy.shocked) {
+      const pctDmg = enemy.maxHp * sp.airstrikeShock / 100 * (enemy.isBoss ? 0.5 : 1);
+      const k2 = enemy.takeDamage(pctDmg);
+      this.events.push({ type: 'hit', target: enemy, damage: pctDmg, isCrit: false, killed: k2, skill: 'airstrikeShock' });
+      if (k2) this._onKill(enemy);
+    }
+    // 冰暴减冷却：icestorm 命中 → 本次 CD 减 80%（每波首次；empierce/dryice 的 cdReduce 走通用路径）
+    if (sp.icestormCd && skillId === 'icestorm' && this._icestormCdWave !== this.waveManager?.currentWave) {
+      this._icestormCdWave = this.waveManager?.currentWave;
+      const sk = this.player.skills.find(s => s.id === 'icestorm');
+      if (sk && sk.currentCooldown > 0) sk.currentCooldown = Math.round(sk.currentCooldown * (1 - sp.icestormCd / 100) * 100) / 100;
+    }
+    // 温压弹射：thermobaric 命中 → 向最近敌人弹射一颗强化温压弹（伤害 ×1.3；弹射弹自身不再弹射）
+    if (sp.thermBounce && skillId === 'thermobaric' && !isProc) {
+      const next = this.enemies
+        .filter(e => e.alive && e !== enemy)
+        .sort((a, b) => distanceCells(enemy.col, enemy.row, a.col, a.row) - distanceCells(enemy.col, enemy.row, b.col, b.row))[0];
+      if (next) {
+        const stats = this.getResolvedStats();
+        const sk = this.player.skills.find(s => s.id === 'thermobaric');
+        const child = this._createProjectile('thermobaric', enemy.col, enemy.row, next.col, next.row, {
+          damage: stats.damage * (stats.attackMult ?? 1) * (sk?.damage || 38) * 1.3, aoe: 1.6,
+          targetEnemy: next, color: 0xffaa33, size: 4, speed: 16,
+        });
+        child._isProc = true;
+        this.events.push({ type: 'skillEffect', skill: 'thermBounce', x: enemy.col, y: enemy.row });
+      }
+    }
+  }
+
+  /** v9.39 至尊头选（extraPick）：进入关卡立即多选 1 次技能。每局 1 次；由 GameScene 在三选一选完后调用 */
+  consumeExtraPick() {
+    if (this._extraPickUsed) return false;
+    this.getResolvedStats(); // 刷新 gemSpecials
+    if (!(this.gemSpecials?.extraPick > 0)) return false;
+    this._extraPickUsed = true;
+    return true;
+  }
+
   _applyEffect(enemy, effect) {
     // 狂暴巨人免疫控制（晕眩/减速/冻结）
     const isControl = ['stun', 'freeze', 'slow', 'knockback'].includes(effect.type);
@@ -476,10 +608,16 @@ export class GameState {
       if (eff.duration <= 0) return; // 完全免疫
       return this._applyEffect(enemy, eff);
     }
+    // v9.39 负面延长（debuffExtend）：控制/燃烧/持续类负面状态持续时间 +v%（宝石 debuff_ext）
+    const extend = this.gemSpecials?.debuffExtend || 0;
+    const isNegative = isControl || effect.type === 'burn' || effect.type === 'dot';
+    if (effect.duration && extend > 0 && isNegative) {
+      effect = { ...effect, duration: effect.duration * (1 + extend / 100) };
+    }
     if (effect.type === 'slow') { enemy.slowFactor = effect.factor; enemy.slowTimer = effect.duration; }
     else if (effect.type === 'dot' || effect.type === 'burn') {
       if (enemy.burnImmune && effect.type === 'burn') return; // 火焰僵尸/巨齿鲨：免疫燃烧
-      enemy.dotEffects.push({ damage: effect.damage, duration: effect.duration });
+      enemy.dotEffects.push({ damage: effect.damage, duration: effect.duration, _burn: effect.type === 'burn' });
     }
     else if (effect.type === 'stun') {
       if (enemy.stunImmune) return; // 傀儡：免疫眩晕
@@ -711,7 +849,13 @@ export class GameState {
           const pierceLv = this.player.getPassiveLevel('pierce');
           const multiLv = this.player.getPassiveLevel('multishot');
           const giantLv = this.player.getPassiveLevel('giant');
-          const gunMult = (1 + (this.gemSpecials?.gunDamage || 0) / 100) * (this.forgeSystem?.getResearchMultiplier() || 1);
+          const sp = this.gemSpecials || {};
+          const gunMult = (1 + (sp.gunDamage || 0) / 100) * (this.forgeSystem?.getResearchMultiplier() || 1);
+          // v9.39 至尊枪械词条接线（此前有评分无效果）：
+          //  gunPierce 枪械穿透 +1，伤害 +20%｜gunVolley 枪械齐射 +1，伤害 +10%（两词条伤害加成叠加于 gunMult）
+          const gunPierceGem = sp.gunPierce || 0;
+          const gunVolleyGem = sp.gunVolley || 0;
+          const gemGunDmg = 1 + 0.2 * gunPierceGem + 0.1 * gunVolleyGem;
           // v9.28：弹头尺寸/颜色只跟巨大化等级挂钩，与 stats.damage 脱钩。
           // 原公式 (2 + (damage-1)*1.5) 在 v9.20 攻击力并入 damage 乘区后数值膨胀——默认弹就 5~7（满级大小），
           // 且所有人弹色都变青色（原是"高伤奖励"）。基准 2，每级 +40%，上限 7。
@@ -720,8 +864,9 @@ export class GameState {
 
           // v9.7 连射：主弹追踪必中（targetEnemy 跟飞），副弹方向弹扇形散开打偏移目标——
           // v9.6 全方向弹后怪移动即打空，瞄准手感丢失
-          const shots = 1 + multiLv;
+          const shots = 1 + multiLv + gunVolleyGem;
           const SPREAD_ARC = 0.22; // 相邻弹夹角 ≈12.6°
+          const pierce = pierceLv + gunPierceGem;
           for (let s = 0; s < shots; s++) {
             const shotIdx = s - (shots - 1) / 2;
             const isMain = s === Math.floor((shots - 1) / 2);
@@ -729,17 +874,17 @@ export class GameState {
             if (isMain) {
               // 主弹：追踪 targetEnemy（锁定发射目标，飞行中跟随）
               this._createProjectile('attack', this.player.x, this.player.y, t.col, t.row, {
-                damage: stats.damage * (stats.attackMult ?? 1) * auto.damage * (1 + 0.1 * giantLv) * gunMult,
+                damage: stats.damage * (stats.attackMult ?? 1) * auto.damage * (1 + 0.1 * giantLv) * gunMult * gemGunDmg,
                 targetEnemy: t, color, size,
-                speed: Math.round(22 * this._arenaProjSpeedMult() * 100) / 100, pierce: pierceLv,
+                speed: Math.round(22 * this._arenaProjSpeedMult() * 100) / 100, pierce,
               });
             } else {
               // 副弹：方向弹朝扇形偏角（打偏移目标位置，允许打空）
               const angle = Math.atan2(t.row - this.player.y, t.col - this.player.x) + shotIdx * SPREAD_ARC;
               this._createProjectile('attack', this.player.x, this.player.y, angle, 0, {
-                damage: stats.damage * (stats.attackMult ?? 1) * auto.damage * (1 + 0.1 * giantLv) * 0.6 * gunMult,
+                damage: stats.damage * (stats.attackMult ?? 1) * auto.damage * (1 + 0.1 * giantLv) * 0.6 * gunMult * gemGunDmg,
                 targetEnemy: null, color, size: size * 0.85,
-                speed: Math.round(22 * this._arenaProjSpeedMult() * 100) / 100, pierce: pierceLv,
+                speed: Math.round(22 * this._arenaProjSpeedMult() * 100) / 100, pierce,
                 directionAngle: angle,
               });
             }
@@ -861,12 +1006,8 @@ export class GameState {
               const splitLv = this.player.getPassiveLevel('splitshot');
               if (splitLv > 0) { this._spawnHitSplits(p, splitLv); splitDone = true; }
             }
-            const isCrit = this.rng.next() < stats.critRate;
-            const dmg = isCrit ? p.damage * stats.critDamage : p.damage;
-            const killed = e.takeDamage(dmg);
-            this.events.push({ type: 'hit', target: e, damage: dmg, isCrit, killed, skill: p.skillId });
+            this._damageEnemy(e, p.damage, { skillId: p.skillId, element: p.element || null, isProc: !!p._isProc });
             if (p.effect) this._applyEffect(e, p.effect);
-            if (killed) this._onKill(e);
             if (p.pierceLeft <= 0) { p.alive = false; this._onProjectileEnd(p); break; }
             p.pierceLeft--;
           }
@@ -886,6 +1027,22 @@ export class GameState {
           e.exploded = true;
           wallDamage += 3; // 自爆额外墙伤
           this.events.push({ type: 'aoeImpact', x: e.col, y: e.row, radius: explode.radius, color: 0xff6600 });
+        }
+        // v9.39 wallHp 词条减伤：城墙血量 +v（并减伤 v/100%）——按 add 总量每 100 点减伤 1%
+        const wallReduce = Math.min(0.5, (this.wallHpBonusFlat || 0) / 100 / 100);
+        if (wallReduce > 0) wallDamage = Math.max(1, Math.round(wallDamage * (1 - wallReduce) * 100) / 100);
+        // v9.39 防线格挡（bracer_block）：每局格挡 N 次撞墙伤害（不扣血），并对撞墙敌人反击
+        if (!this.gemSpecials) this.getResolvedStats(); // 首次结算前也要能读到 gemSpecials
+        const sp = this.gemSpecials;
+        if (sp?.wallBlock > 0) {
+          if (this._wallBlockMax !== sp.wallBlock) { this._wallBlockMax = sp.wallBlock; this._wallBlockLeft = sp.wallBlock; }
+          if (this._wallBlockLeft > 0) {
+            this._wallBlockLeft--;
+            wallDamage = 0;
+            this.events.push({ type: 'wallBlock', x: e.col, y: e.row, left: this._wallBlockLeft });
+            if (!e.isBoss) { e.hp = 0; e.alive = false; this._onKill(e); }
+            else { const killed = e.takeDamage(e.maxHp * 0.1); if (killed) this._onKill(e); }
+          }
         }
         this.lives = Math.max(0, this.lives - wallDamage);
         this.leakedThisWave++;
@@ -969,34 +1126,23 @@ export class GameState {
       for (const e of this.enemies) {
         if (!e.alive) continue;
         if (distanceCells(p.col, p.row, e.col, e.row) <= p.aoe) {
-          const isCrit = this.rng.next() < this.getResolvedStats().critRate;
-          const dmg = isCrit ? p.damage * this.getResolvedStats().critDamage : p.damage;
-          const killed = e.takeDamage(dmg);
-          this.events.push({ type: 'hit', target: e, damage: dmg, isCrit, killed, skill: p.skillId });
+          this._damageEnemy(e, p.damage, { skillId: p.skillId, element: p.element || null, isProc: !!p._isProc });
           if (p.effect) this._applyEffect(e, p.effect);
-          if (killed) this._onKill(e);
         }
       }
       this.events.push({ type: 'aoeImpact', x: p.col, y: p.row, radius: p.aoe, color: p.color });
     } else if (p.targetEnemy?.alive && !p.hitIds.has(p.targetEnemy.id)) {
       // 非 aoe 追踪弹终点单体结算（宠物弹/穿透用尽的弹：路径碰撞没打到的补一刀）
-      const isCrit = this.rng.next() < this.getResolvedStats().critRate;
-      const dmg = isCrit ? p.damage * this.getResolvedStats().critDamage : p.damage;
-      const killed = p.targetEnemy.takeDamage(dmg);
-      this.events.push({ type: 'hit', target: p.targetEnemy, damage: dmg, isCrit, killed, skill: p.skillId });
+      p.hitIds.add(p.targetEnemy.id);
+      this._damageEnemy(p.targetEnemy, p.damage, { skillId: p.skillId, element: p.element || null, isProc: !!p._isProc });
       if (p.effect) this._applyEffect(p.targetEnemy, p.effect);
-      if (killed) this._onKill(p.targetEnemy);
     } else if (!p.aoe) {
       // 非 aoe 无目标弹（定点空射）：落点邻近敌人补结算（防大步长跳过路径碰撞）
       const near = this.enemies.find(e => e.alive && !p.hitIds.has(e.id) && distanceCells(p.col, p.row, e.col, e.row) < 0.7);
       if (near) {
         p.hitIds.add(near.id);
-        const isCrit = this.rng.next() < this.getResolvedStats().critRate;
-        const dmg = isCrit ? p.damage * this.getResolvedStats().critDamage : p.damage;
-        const killed = near.takeDamage(dmg);
-        this.events.push({ type: 'hit', target: near, damage: dmg, isCrit, killed, skill: p.skillId });
+        this._damageEnemy(near, p.damage, { skillId: p.skillId, element: p.element || null, isProc: !!p._isProc });
         if (p.effect) this._applyEffect(near, p.effect);
-        if (killed) this._onKill(near);
       }
     }
     this.events.push({ type: 'projectileHit', x: p.col, y: p.row, color: p.color, skillId: p.skillId });
@@ -1037,8 +1183,8 @@ export class GameState {
     return 1.0;
   }
 
-  /** 统一受击入口：带元素修正（抗性/弱点）、闪避判定、宝石秒杀/传送 */
-  _hitEnemy(enemy, damage, { element = null, isCrit = false, skill = null } = {}) {
+  /** 统一受击入口：带元素修正（抗性/弱点）、闪避判定、宝石秒杀/传送、至尊质变触发（v9.39） */
+  _hitEnemy(enemy, damage, { element = null, isCrit = false, skill = null, isProc = false } = {}) {
     if (!enemy.alive) return { killed: false, missed: false };
     // 弹道闪避（天线僵尸）：只有弹道类技能可被闪避
     const projectileLike = !skill || ['attack', 'thermobaric', 'dryice'].includes(skill);
@@ -1046,16 +1192,27 @@ export class GameState {
       this.events.push({ type: 'miss', target: enemy });
       return { killed: false, missed: true };
     }
-    // 秒杀宝石：3% 概率秒杀小怪（对 BOSS 无效——原版设定）
+    // gemSpecials 是 getResolvedStats 的副作用缓存；首次结算前命中也要能读到（否则秒杀/传送静默丢失）
+    if (!this.gemSpecials) this.getResolvedStats();
     const sp = this.gemSpecials;
-    if (sp?.instantKill > 0 && !enemy.isBoss && this.rng.next() < sp.instantKill / 100) {
+    // 秒杀宝石：3% 概率秒杀小怪（对 BOSS/精英无效——原版设定）
+    if (sp?.instantKill > 0 && !enemy.isBoss && !enemy.elite && this.rng.next() < sp.instantKill / 100) {
       enemy.hp = 0;
       enemy.alive = false;
       this.events.push({ type: 'instantKill', target: enemy });
-      return { killed: true, missed: false, instantKill: true };
+      return { killed: true, missed: false, instantKill: true, teleported: false };
+    }
+    // v9.39 传送（至尊 shoes_teleport）：命中时概率把怪送回起点（BOSS/精英无效）
+    let teleported = false;
+    if (sp?.teleport > 0 && !enemy.isBoss && !enemy.elite && this.rng.next() < sp.teleport / 100) {
+      enemy.row = 0.2;
+      enemy._counted = false;
+      teleported = true;
+      this.events.push({ type: 'teleport', target: enemy, x: enemy.col, y: enemy.row });
     }
     const killed = enemy.takeDamage(damage, element, this.rng);
-    return { killed, missed: false };
+    if (!killed) this._onHitProcs(enemy, { skillId: skill, element, killed, isProc });
+    return { killed, missed: false, instantKill: false, teleported };
   }
 
   /** 佣兵出战技能：single 单体 / spread 扇形 / aoe 范围 / pierce 直线。
@@ -1154,27 +1311,12 @@ export class GameState {
       debuffTargetDamage: '对负面怪伤害', highHpTargetDamage: '对高血怪伤害',
       lowHpWallDamage: '残墙增伤', explodeDamage: '爆炸伤害', eliteDamage: '对精英增伤',
     };
-    const mods = [
-      ...this.equipmentManager.getAllModifiers(),
-      ...(this.forgeSystem ? this.forgeSystem.getEquippedModifiers(this.equippedMap || {}) : []),
-      ...(this.player.pendingStatMods || []),
-      ...(this.globalUpgrades ? this.globalUpgrades.getAllModifiers() : []),
-    ];
-    if (this.mercenarySystem) {
-      const mercAtk = this.mercenarySystem.getTotalPassiveAttack();
-      if (mercAtk > 0) {
-        mods.push({ id: 'merc_passive_atk', source: 'mercenary', stat: 'baseAttack', type: 'add', value: mercAtk });
-      }
-    }
-    if (this.gemSystem) {
-      const { mods: gemMods } = this.gemSystem.getAllModifiers();
-      mods.push(...gemMods);
-    }
     const SOURCE_NAMES = {
       equipment: '装备', quality: '品质加成', reroll: '洗练', gem: '宝石', gem_set: '宝石套装',
       mercenary: '佣兵被动', vip: 'VIP', upgrade: '升级卡', global: '全局强化',
     };
     const stats = this.getResolvedStats();
+    const mods = this._collectAllMods(); // v9.39 统一入口（与 getResolvedStats 同源，含佣兵/宝石）
     // 分来源汇总：同来源同 stat 合并（百分比相加、扁平相加）
     const bySource = {};
     for (const m of mods) {

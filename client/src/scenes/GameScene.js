@@ -163,6 +163,11 @@ export class GameScene extends Phaser.Scene {
         this.tweens.add({ targets: ring, radius: 46, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
         audio.levelUp();
       }
+      // v9.39 至尊头选（helm_extra_pick）：进入关卡立即多选 1 次技能——选完一次后再弹一次
+      if (this.state.consumeExtraPick && this.state.consumeExtraPick()) {
+        this.state.pendingLevelUp = true;
+        this.effects?.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 60, '🎁 头选：额外一次三选一', '#ffdd66', 14);
+      }
     }, refreshCap);
 
     this._showBriefing(this.levelRuntime);
@@ -790,11 +795,25 @@ export class GameScene extends Phaser.Scene {
           break;
         }
         case 'instantKill': {
-          // 秒杀宝石触发
+          // 秒杀宝石反馈
           const pos = gridToPixel(ev.target.col, ev.target.row);
-          this.effects.floatingText(pos.x, pos.y - 22, '⚡ 秒杀!', '#ff44dd', 14);
+          this.effects.floatingText(pos.x, pos.y - 22, '☠ 秒杀!', '#ff44dd', 14);
           this.effects.deathPoof(pos.x, pos.y);
           audio.explode();
+          break;
+        }
+        case 'teleport': {
+          // v9.39 至尊传送：命中把怪送回起点
+          const pos = gridToPixel(ev.target.col, ev.target.row);
+          this.effects.floatingText(pos.x, pos.y, '🌀 传送', '#cc88ff', 13);
+          this.effects.frostBurst(pos.x, pos.y, 26, 0xcc88ff);
+          break;
+        }
+        case 'wallBlock': {
+          // v9.39 至尊防线格挡：撞墙伤害被吸收并反击
+          const pos = gridToPixel(ev.col, ev.row);
+          this.effects.floatingText(pos.x, pos.y - 18, `🛡 格挡（余 ${ev.left}）`, '#88ccff', 13);
+          this.effects.frostBurst(pos.x, pos.y, 30, 0x88ccff);
           break;
         }
         case 'kill': {
