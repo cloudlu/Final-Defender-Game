@@ -549,7 +549,8 @@ export class MenuScene extends Phaser.Scene {
         quality: QN[entry.quality] || '?',
         qColor: QN_COLOR[entry.quality] || '#fff',
         tier: entry.tier,
-        affixes: (entry.affixes || []).slice(0, 2).map(a => `${AFFIX_CN[a.name] || AFFIX_CN[a.stat] || a.name || a.stat}+${a.pct ? Math.round(a.value * 100) / 100 + '%' : a.value}`),
+        // v9.43：不再 slice(0, 2)——彩装 4 条词条此前被砍一半；面板已可滚动，全部传入
+        affixes: (entry.affixes || []).map(a => `${AFFIX_CN[a.name] || AFFIX_CN[a.stat] || a.name || a.stat}+${a.pct ? Math.round(a.value * 100) / 100 + '%' : a.value}`),
       };
     });
     this._vanguardPanel = new VanguardPanel(this, breakdown, equippedList, {

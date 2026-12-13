@@ -84,94 +84,128 @@ export class VanguardPanel {
       }
     });
 
-    // ===== 加成来源摘要（v8.28 行距 20、行高 20 压缩）=====
+    // ===== 可滚动区：加成来源 + 穿戴一览（v9.43）=====
+    // 背景：面板固定高不可滚，此前靠截断硬塞——来源只显示前 6 类、每行硬截 44 字（亮亮"装备"行 78 字）、
+    // 穿戴件只取 2 条词条（彩装 4 条）。用户反馈"装备显示不全，后面有…"。
+    // 现在内容完整渲染进裁剪容器，手指/鼠标拖动滚动（Phaser draggable + drag），滚轮也支持。
     const srcY = gridY + 2 * (cellH + 10) + 22;
-    this.container.add(this.scene.add.text(cx - 240, srcY, '加成来源', {
-      fontSize: '13px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold',
-    }).setOrigin(0, 0.5));
+    const VIEW_TOP = srcY;                 // 裁剪窗顶
+    const VIEW_BOTTOM = height - 44;       // 裁剪窗底（留底部提示）
+    const VIEW_H = VIEW_BOTTOM - VIEW_TOP;
+    this.scroll = this.scene.add.container(0, 0).setDepth(701);
+    this.container.add(this.scroll);
+    // 内容坐标用"文档坐标"（y 从 0 起），渲染时 scroll.y = VIEW_TOP - scrollTop
+    let docY = 0;
+    const T = (x, y, text, style, origin = [0, 0.5]) => { const t = this.scene.add.text(x, y, text, style).setOrigin(...origin); this.scroll.add(t); return t; };
+    const G = () => { const g = this.scene.add.graphics(); this.scroll.add(g); return g; };
+
+    // --- 加成来源（每类一行，词条全部显示，不截断）---
+    T(cx - 240, docY, '加成来源', { fontSize: '13px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold' });
+    T(cx + 240, docY, this.data.sources.length ? `${this.data.sources.length} 条` : '', { fontSize: '10px', fill: '#667788', fontFamily: 'Arial' }, [1, 0.5]);
+    docY += 20;
     if (this.data.sources.length === 0) {
-      this.container.add(this.scene.add.text(cx, srcY + 24, '暂无加成——穿戴装备/镶嵌宝石后这里会显示各来源贡献', {
-        fontSize: '11px', fill: '#667788', fontFamily: 'Arial',
-      }).setOrigin(0.5));
+      T(cx, docY + 4, '暂无加成——穿戴装备/镶嵌宝石后这里会显示各来源贡献', { fontSize: '11px', fill: '#667788', fontFamily: 'Arial' }, [0.5, 0.5]);
+      docY += 30;
     } else {
-      // 每来源一行：词条限显 3 条 + 折叠计数（右侧文本右对齐、超出会被截断——限显是唯一正解）
       const bySrc = {};
       for (const e of this.data.sources) (bySrc[e.source] = bySrc[e.source] || []).push(e.text);
-      const srcEntries = Object.entries(bySrc);
-      // v8.30：放弃"上下两行"结构（下行换行文本与下一卡的上行标签视觉粘连）——
-      // 改**单行两栏**：左栏来源名固定 96px，右栏词条 origin(0,0.5) 垂直居中，两者同一行永不相交。
-      // 词条超长截 44 字（440px 右栏宽 ÷ 10px 字号），一行放不下由"共N条"补充说明
-      const SRC_ROW_H = 30;
-      const visibleSrc = srcEntries.slice(0, 6);
-      visibleSrc.forEach(([src, texts], i) => {
-        const ry = srcY + 20 + i * SRC_ROW_H;
-        const g = this.scene.add.graphics();
-        g.fillStyle(0x131a28, 0.9);
-        g.fillRoundedRect(cx - 240, ry, 480, 28, 6);
-        g.lineStyle(1, 0x2a3a52, 1);
-        g.strokeRoundedRect(cx - 240, ry, 480, 28, 6);
-        this.container.add(g);
-        // 左栏：来源名（固定区 cx-228 ~ cx-140）
-        this.container.add(this.scene.add.text(cx - 228, ry + 14, src, {
-          fontSize: '11px', fill: '#88ddff', fontFamily: 'Arial', fontStyle: 'bold',
-        }).setOrigin(0, 0.5));
-        // 右栏：词条（起点 cx-132，右缘 cx+224，宽 356px；origin 0 垂直居中，永不向左越界）
-        let txt = texts.join(' · ');
-        if (txt.length > 44) txt = txt.slice(0, 42) + '…';
-        this.container.add(this.scene.add.text(cx - 132, ry + 14, txt, {
-          fontSize: '10px', fill: '#88ff88', fontFamily: 'Arial',
-        }).setOrigin(0, 0.5));
-      });
-      if (srcEntries.length > 6) {
-        this.container.add(this.scene.add.text(cx, srcY + 20 + 6 * SRC_ROW_H + 6,
-          `…其余 ${srcEntries.length - 6} 类来源（明细见穿戴/宝石页）`, {
-          fontSize: '10px', fill: '#667788', fontFamily: 'Arial',
-        }).setOrigin(0.5));
+      for (const [src, texts] of Object.entries(bySrc)) {
+        // 词条自动换行（右栏宽 356px），行高按实际行数算——不再截断
+        const body = this.scene.add.text(cx - 132, docY, texts.join(' · '), {
+          fontSize: '10px', fill: '#88ff88', fontFamily: 'Arial', wordWrap: { width: 356, useAdvancedWrap: true },
+        }).setOrigin(0, 0);
+        const lines = Math.max(1, body.height / 13);
+        const rowH = Math.max(28, 10 + body.height);
+        const g = G();
+        g.fillStyle(0x131a28, 0.9); g.fillRoundedRect(cx - 240, docY, 480, rowH, 6);
+        g.lineStyle(1, 0x2a3444, 1); g.strokeRoundedRect(cx - 240, docY, 480, rowH, 6);
+        this.scroll.add(body);
+        body.setY(docY + rowH / 2 - body.height / 2);
+        T(cx - 228, docY + rowH / 2, src, { fontSize: '11px', fill: '#88ddff', fontFamily: 'Arial', fontStyle: 'bold' });
+        docY += rowH + 4;
       }
-      // 穿戴一览：区块间 65px 空白（与属性网格→来源标题一致）放在"上一区块底→标题"之间；
-      // 标题→自身网格首行紧凑 24px（与"来源标题→来源首行卡"一致）
-      const eqY = srcY + 20 + Math.min(6, srcEntries.length) * SRC_ROW_H
-        + (srcEntries.length > 6 ? 40 : 26) + 10;
-      this.container.add(this.scene.add.text(cx - 240, eqY, '穿戴一览', {
-        fontSize: '13px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold',
-      }).setOrigin(0, 0.5));
-      const list = Array.isArray(this.equippedList) ? this.equippedList : [];
-      const ecW = 232, ecH = 50;
-      // v8.31 修复：col x 是"卡中心"（此前误当左边缘用，左列文本 x=-72 画出屏幕）
-      const colCenter = (col) => cx - (ecW + 12) / 2 + col * (ecW + 12);
-      list.forEach((eq, i) => {
-        const col = i % 2, row = Math.floor(i / 2);
-        const x = colCenter(col);
-        const y = eqY + 40 + row * (ecH + 6);
-        const g = this.scene.add.graphics();
-        g.fillRoundedRect(x - ecW / 2, y - ecH / 2, ecW, ecH, 8);
-        g.lineStyle(1, eq.empty ? 0x2a3444 : 0x3a5a7a, 1);
-        g.strokeRoundedRect(x - ecW / 2, y - ecH / 2, ecW, ecH, 8);
-        this.container.add(g);
+    }
+
+    // --- 穿戴一览（全部词条，不 slice；每件卡高随词条数变化）---
+    docY += 22;
+    T(cx - 240, docY, '穿戴一览', { fontSize: '13px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold' });
+    docY += 24;
+    const list = Array.isArray(this.equippedList) ? this.equippedList : [];
+    const ecW = 232, ecH = 50;
+    const colCenter = (col) => cx - (ecW + 12) / 2 + col * (ecW + 12);
+    // 两列布局：同一行两件卡取较高者作为行高
+    for (let r = 0; r < Math.ceil(list.length / 2); r++) {
+      const pair = [list[r * 2], list[r * 2 + 1]].filter(Boolean);
+      const rowH = Math.max(...pair.map(eq => eq.empty ? ecH : 26 + (eq.affixes?.length || 0) * 14 + 10));
+      pair.forEach((eq, k) => {
+        const x = colCenter(k);
+        const g = G();
+        g.fillRoundedRect(x - ecW / 2, docY, ecW, rowH, 8);
+        g.lineStyle(1, eq.empty ? 0x2a3444 : 0x3a5a7a, 1); g.strokeRoundedRect(x - ecW / 2, docY, ecW, rowH, 8);
         if (eq.empty) {
-          this.container.add(this.scene.add.text(x, y, `${eq.slot}：（空）`, {
-            fontSize: '11px', fill: '#556677', fontFamily: 'Arial',
-          }).setOrigin(0.5));
+          T(x, docY + rowH / 2, `${eq.slot}：（空）`, { fontSize: '11px', fill: '#556677', fontFamily: 'Arial' }, [0.5, 0.5]);
         } else {
-          this.container.add(this.scene.add.text(x - ecW / 2 + 12, y - 14, `${eq.slot}  ${eq.quality}${eq.tier}阶`, {
-            fontSize: '11.5px', fill: eq.qColor, fontFamily: 'Arial', fontStyle: 'bold',
-          }).setOrigin(0, 0.5));
+          T(x - ecW / 2 + 12, docY + 13, `${eq.slot}  ${eq.quality}${eq.tier}阶`, { fontSize: '11.5px', fill: eq.qColor, fontFamily: 'Arial', fontStyle: 'bold' });
           (eq.affixes || []).forEach((t, ai) => {
-            this.container.add(this.scene.add.text(x - ecW / 2 + 12, y + 2 + ai * 14, t, {
-              fontSize: '9.5px', fill: '#88ff88', fontFamily: 'Arial',
-            }).setOrigin(0, 0.5));
+            T(x - ecW / 2 + 12, docY + 29 + ai * 14, t, { fontSize: '9.5px', fill: '#88ff88', fontFamily: 'Arial' });
           });
         }
       });
+      docY += rowH + 6;
     }
+    const DOC_H = docY + 8;
+    const maxScroll = Math.max(0, DOC_H - VIEW_H);
 
-    this.container.add(this.scene.add.text(cx, height - 18, '点击空白处关闭', {
+    // 裁剪窗（透明可拖区，盖在内容上）
+    const view = this.scene.add.rectangle(cx, VIEW_TOP + VIEW_H / 2, 500, VIEW_H, 0xffffff, 0.001)
+      .setInteractive({ useHandCursor: true, draggable: true }).setDepth(705);
+    this.container.add(view);
+    this.scrollTop = 0;
+    const apply = () => { this.scroll.setY(VIEW_TOP - this.scrollTop); };
+    apply();
+    // 内容本身不接收事件（让拖动落到 view 上）
+    this.scroll.each(c => { if (c.input) c.disableInteractive(); });
+    // 拖动：以 pointer 的 worldY 位移滚动
+    let dragStartY = 0, dragStartScroll = 0, dragging = false;
+    view.on('pointerdown', (p) => { dragging = true; dragStartY = p.y; dragStartScroll = this.scrollTop; });
+    view.on('drag', (p) => {
+      const dy = p.y - dragStartY;
+      this.scrollTop = Math.max(0, Math.min(maxScroll, dragStartScroll - dy));
+      apply();
+    });
+    view.on('pointerup', () => { dragging = false; });
+    // 滚轮（桌面）
+    this._wheel = (pointer, over, dx, dy, dz) => {
+      if (!over.length) return;
+      this.scrollTop = Math.max(0, Math.min(maxScroll, this.scrollTop + dy * 0.5));
+      apply();
+    };
+    this.scene.input.on('wheel', this._wheel);
+    this._isDragging = () => dragging;
+    // 滚动条（内容超出时显示）
+    if (maxScroll > 0) {
+      const trackH = VIEW_H - 8;
+      const thumbH = Math.max(30, trackH * VIEW_H / DOC_H);
+      this.scrollTrack = this.scene.add.rectangle(cx + 258, VIEW_TOP + 4, 4, trackH, 0x223044, 0.8).setDepth(706);
+      this.scrollThumb = this.scene.add.rectangle(cx + 258, VIEW_TOP + 4, 4, thumbH, 0x66aaff, 0.8).setDepth(707);
+      this.container.add(this.scrollTrack); this.container.add(this.scrollThumb);
+      this._syncThumb = () => {
+        const ty = VIEW_TOP + 4 + (trackH - thumbH) * (this.scrollTop / maxScroll);
+        this.scrollThumb.setY(ty);
+      };
+      this._syncThumb();
+    }
+    this._applyScroll = () => { apply(); this._syncThumb?.(); };
+
+    this.container.add(this.scene.add.text(cx, height - 18, maxScroll > 0 ? '👆 上下拖动查看更多 · 点击空白处关闭' : '点击空白处关闭', {
       fontSize: '11px', fill: '#667', fontFamily: 'Arial',
     }).setOrigin(0.5));
-    this.container.list[0].on('pointerdown', () => { this.destroy(); this.onClose?.(); });
+    // 点背景关闭：拖动中不关（拖动起点在滚动区内）
+    this.container.list[0].on('pointerdown', () => { if (this._isDragging()) return; this.destroy(); this.onClose?.(); });
   }
 
   destroy() {
+    if (this._wheel) this.scene.input.off('wheel', this._wheel);
     if (this.container) { this.container.destroy(); this.container = null; }
   }
 }
