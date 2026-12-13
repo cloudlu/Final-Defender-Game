@@ -616,9 +616,10 @@ export class MenuScene extends Phaser.Scene {
 
     // ===== 视图 B：章内小关（每章 10 关，每页 6 关 · 2 列 × 3 行，滑动/箭头翻页） =====
     const ch = cm.byId(this._chapterIdx);
+    // name 以 getLevelList 为准（v9.26 每关独立名）；此前 name: lv.name 用 levels.json 旧值覆盖回了"防线"
     const levels = cm.levelsOf(ch.id).map(lv => ({
-      ...this.levelManager.getLevelList().find(x => x.id === lv.id), // 带 unlocked/stars
-      name: lv.name, brief: lv.brief,
+      ...this.levelManager.getLevelList().find(x => x.id === lv.id), // 带 unlocked/stars/name/hasBoss
+      brief: lv.brief,
     }));
     const accent = ch.bg.sky[2];
     const PER_PAGE = MenuScene.LEVELS_PER_PAGE;
@@ -717,19 +718,21 @@ export class MenuScene extends Phaser.Scene {
 
     // 关卡号：章内序号（1~10）。旧实现取 id 后半段（S1-31 → "31"），在 S 大区边界会错位
     // （第 6 章碰巧是 S2-01~10 看着对，第 4/5 章显示 31~50）。章节按 _stage 划分后应按章内序号
-    const stage = this.chapterManager ? LevelManager.stageForLevelId(lv.id) : 1;
+    const stage = LevelManager.stageForLevelId(lv.id);
     const shortId = String(ChapterManager.shortIdOfLevel(lv.id)).padStart(2, '0');
     root.add(this.add.text(cx - W / 2 + 12, y - 20, shortId, {
       fontSize: '19px', fill: locked ? '#444460' : '#ffcc44', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
-    // 名称（去前缀取主题词）+ 全局关号
-    const theme = (lv.name.split('·')[1] || lv.name).trim();
-    root.add(this.add.text(cx - W / 2 + 12, y + 2, locked ? '？？？' : `${theme} · 第${stage}关`, {
-      fontSize: '12px', fill: locked ? '#444460' : '#ffffff', fontFamily: 'Arial', fontStyle: 'bold',
+    // 名称（v9.26 每关独立名）+ BOSS 标记
+    const isBoss = !!lv.hasBoss;
+    root.add(this.add.text(cx - W / 2 + 12, y + 2, locked ? '？？？' : `${isBoss && !locked ? '☠️ ' : ''}${lv.name}`, {
+      fontSize: '12px', fill: locked ? '#444460' : (isBoss ? '#ff8866' : '#ffffff'), fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
-    root.add(this.add.text(cx - W / 2 + 12, y + 22, locked ? '通关上一关解锁' : `${lv.waves}波 x${lv.difficulty}`, {
+    root.add(this.add.text(cx - W / 2 + 12, y + 22, locked ? '通关上一关解锁' : `第${stage}关 · ${lv.waves}波 x${lv.difficulty}`, {
       fontSize: '9.5px', fill: locked ? '#383850' : '#8888aa', fontFamily: 'Arial',
     }).setOrigin(0, 0.5));
+    // BOSS 卡片描边高亮
+    if (isBoss) cardG.lineStyle(2, 0xff5533, 0.9).strokeRoundedRect(cx - W / 2, y - H / 2, W, H, 10);
     // 星级 + 精英标记（右上）
     const starTxt = '⭐'.repeat(lv.stars) + '☆'.repeat(Math.max(0, 3 - lv.stars));
     root.add(this.add.text(cx + W / 2 - 10, y - 20, locked ? '' : starTxt, { fontSize: '12px' }).setOrigin(1, 0.5));

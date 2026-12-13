@@ -1,4 +1,5 @@
 import levelsData from '../data/levels.json';
+import { LEVEL_NAMES } from '../data/levelNames.js';
 
 /**
  * LevelManager: 关卡表驱动。职责：
@@ -14,16 +15,22 @@ export class LevelManager {
     this.save = playerSave || { cleared: {}, stars: {}, eliteUnlocked: false };
   }
 
+  /** 关卡显示名：优先 levelNames.js（200 关独立名称），无则回退 levels.json 的 name */
+  static displayName(levelId, fallback = '') {
+    return LEVEL_NAMES[levelId] || fallback || levelId;
+  }
+
   /** @returns 关卡列表（含解锁状态与星级） */
   getLevelList() {
     return this.levels.map(lv => ({
       id: lv.id,
-      name: lv.name,
+      name: LevelManager.displayName(lv.id, lv.name),
       brief: lv.brief,
       waves: lv.enemyWaves.length,
       unlocked: this.isUnlocked(lv.id),
       stars: this.save.stars[lv.id] || 0,
       difficulty: lv.difficulty,
+      hasBoss: !!lv.bossId, // v9.26：选关卡片 BOSS 标记
     }));
   }
 
@@ -82,7 +89,8 @@ export class LevelManager {
     if (!this.isUnlocked(levelId)) throw new Error(`Level locked: ${levelId}`);
     return {
       levelId: lv.id,
-      name: lv.name,
+      name: LevelManager.displayName(lv.id, lv.name),
+      hasBoss: !!lv.bossId, // v9.26：UI 显示 BOSS 标记
       brief: lv.brief,
       enemyWaves: lv.enemyWaves,
       difficulty: lv.difficulty * (elite ? this.elite.difficultyMultiplier : 1),

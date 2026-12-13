@@ -197,9 +197,8 @@ export class GameScene extends Phaser.Scene {
     const c = this.add.container(0, 0).setDepth(450);
     c.add(this.add.rectangle(GAME_WIDTH / 2, 130, GAME_WIDTH - 40, 110, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
     const chap = this.chapterManager?.chapterOf(level.levelId);
-    const stage = this.levelRuntime?.stage ?? LevelManager.stageForLevelId(level.levelId);
     const chapTag = chap ? `第 ${chap.id} 章 · ${chap.name} · ` : '';
-    c.add(this.add.text(GAME_WIDTH / 2, 100, `【${chapTag}第 ${stage} 关】${level.elite ? ' · 精英难度' : ''}`, {
+    c.add(this.add.text(GAME_WIDTH / 2, 100, `【${chapTag}${level.name}】${level.elite ? ' · 精英难度' : ''}`, {
       fontSize: '17px', fill: '#66ccff', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0.5));
     const briefText = (level.brief && !/^第 \d+ 关。?$/.test(level.brief.trim()))

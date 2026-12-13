@@ -2,7 +2,7 @@
   "levels": [
     {
       "id": "S1-01",
-      "name": "第1章 · 防线 · 001",
+      "name": "破土而出",
       "brief": "重返地表的第一夜（荒郊夜袭）",
       "waves": 4,
       "difficulty": 0.5,
@@ -33,7 +33,7 @@
     },
     {
       "id": "S1-02",
-      "name": "第1章 · 防线 · 002",
+      "name": "荒草小径",
       "brief": "重返地表的第一夜（荒郊夜袭）",
       "waves": 4,
       "difficulty": 0.55,
@@ -64,7 +64,7 @@
     },
     {
       "id": "S1-03",
-      "name": "第1章 · 防线 · 003",
+      "name": "鬣狗嚎叫",
       "brief": "重返地表的第一夜（荒郊夜袭）",
       "waves": 4,
       "difficulty": 0.6,
@@ -96,7 +96,7 @@
     },
     {
       "id": "S1-04",
-      "name": "第1章 · 防线 · 004",
+      "name": "废弃公路",
       "brief": "重返地表的第一夜（荒郊夜袭）",
       "waves": 4,
       "difficulty": 0.65,
@@ -129,7 +129,7 @@
     },
     {
       "id": "S1-05",
-      "name": "第1章 · 防线 · 005",
+      "name": "铁皮路障",
       "brief": "重返地表的第一夜（荒郊夜袭）",
       "waves": 4,
       "difficulty": 0.7,
@@ -162,7 +162,7 @@
     },
     {
       "id": "S1-06",
-      "name": "第1章 · 防线 · 006",
+      "name": "怯尸成群",
       "brief": "重返地表的第一夜（荒郊夜袭）",
       "waves": 5,
       "difficulty": 0.75,
@@ -199,7 +199,7 @@
     },
     {
       "id": "S1-07",
-      "name": "第1章 · 防线 · 007",
+      "name": "歪脖线杆",
       "brief": "重返地表的第一夜（荒郊夜袭）",
       "waves": 4,
       "difficulty": 0.8,
@@ -233,7 +233,7 @@
     },
     {
       "id": "S1-08",
-      "name": "第1章 · 防线 · 008",
+      "name": "爆破陷阱",
       "brief": "重返地表的第一夜（荒郊夜袭）",
       "waves": 4,
       "difficulty": 0.85,
@@ -266,7 +266,7 @@
     },
     {
       "id": "S1-09",
-      "name": "第1章 · 防线 · 009",
+      "name": "炸药遍地",
       "brief": "重返地表的第一夜（荒郊夜袭）",
       "waves": 4,
       "difficulty": 0.9,
@@ -299,7 +299,7 @@
     },
     {
       "id": "S1-10",
-      "name": "第1章 · 防线 · 010",
+      "name": "荒郊夜袭",
       "brief": "第 10 关。品阶 1 的装备在此掉落。",
       "waves": 4,
       "difficulty": 0.95,
@@ -333,7 +333,7 @@
     },
     {
       "id": "S1-11",
-      "name": "第2章 · 防线 · 011",
+      "name": "桥头哨站",
       "brief": "海风带来的不只是咸味（桥头堡）",
       "waves": 4,
       "difficulty": 0.97,
@@ -365,7 +365,7 @@
     },
     {
       "id": "S1-12",
-      "name": "第2章 · 防线 · 012",
+      "name": "锈蚀缆索",
       "brief": "海风带来的不只是咸味（桥头堡）",
       "waves": 5,
       "difficulty": 0.98,
@@ -402,7 +402,7 @@
     },
     {
       "id": "S1-13",
-      "name": "第2章 · 防线 · 013",
+      "name": "桥塔阴影",
       "brief": "海风带来的不只是咸味（桥头堡）",
       "waves": 4,
       "difficulty": 1,
@@ -436,7 +436,7 @@
     },
     {
       "id": "S1-14",
-      "name": "第2章 · 防线 · 014",
+      "name": "断裂桥板",
       "brief": "海风带来的不只是咸味（桥头堡）",
       "waves": 5,
       "difficulty": 1.01,
@@ -473,7 +473,7 @@
     },
     {
       "id": "S1-15",
-      "name": "第2章 · 首领来袭 · 015",
+      "name": "桥心吞噬",
       "brief": "海风带来的不只是咸味（桥头堡）",
       "waves": 5,
       "difficulty": 1.02,
@@ -511,7 +511,7 @@
     },
     {
       "id": "S1-16",
-      "name": "第2章 · 防线 · 016",
+      "name": "对岸滩头",
       "brief": "海风带来的不只是咸味（桥头堡）",
       "waves": 5,
       "difficulty": 1.04,
@@ -548,7 +548,7 @@
     },
     {
       "id": "S1-17",
-      "name": "第2章 · 防线 · 017",
+      "name": "潮汐残骸",
       "brief": "海风带来的不只是咸味（桥头堡）",
       "waves": 5,
       "difficulty": 1.06,
@@ -586,7 +586,7 @@
     },
     {
       "id": "S1-18",
-      "name": "第2章 · 防线 · 018",
+      "name": "海水倒灌",
       "brief": "海风带来的不只是咸味（桥头堡）",
       "waves": 6,
       "difficulty": 1.07,
@@ -629,7 +629,7 @@
     },
     {
       "id": "S1-19",
-      "name": "第2章 · 防线 · 019",
+      "name": "码头吊机",
       "brief": "海风带来的不只是咸味（桥头堡）",
       "waves": 5,
       "difficulty": 1.08,
@@ -668,7 +668,7 @@
     },
     {
       "id": "S1-20",
-      "name": "第2章 · 防线 · 020",
+      "name": "桥头堡",
       "brief": "第 20 关。品阶 2 的装备在此掉落。",
       "waves": 5,
       "difficulty": 1.1,
@@ -707,7 +707,7 @@
     },
     {
       "id": "S1-21",
-      "name": "第3章 · 防线 · 021",
+      "name": "隔离铁网",
       "brief": "尸体不会说谎（研究所外围）",
       "waves": 5,
       "difficulty": 1.11,
@@ -747,7 +747,7 @@
     },
     {
       "id": "S1-22",
-      "name": "第3章 · 防线 · 022",
+      "name": "墓碑丛生",
       "brief": "尸体不会说谎（研究所外围）",
       "waves": 5,
       "difficulty": 1.13,
@@ -783,7 +783,7 @@
     },
     {
       "id": "S1-23",
-      "name": "第3章 · 防线 · 023",
+      "name": "废弃停车场",
       "brief": "尸体不会说谎（研究所外围）",
       "waves": 5,
       "difficulty": 1.15,
@@ -819,7 +819,7 @@
     },
     {
       "id": "S1-24",
-      "name": "第3章 · 防线 · 024",
+      "name": "球场看台",
       "brief": "尸体不会说谎（研究所外围）",
       "waves": 6,
       "difficulty": 1.16,
@@ -859,7 +859,7 @@
     },
     {
       "id": "S1-25",
-      "name": "第3章 · 防线 · 025",
+      "name": "火光初现",
       "brief": "尸体不会说谎（研究所外围）",
       "waves": 5,
       "difficulty": 1.18,
@@ -896,7 +896,7 @@
     },
     {
       "id": "S1-26",
-      "name": "第3章 · 防线 · 026",
+      "name": "马戏帐篷",
       "brief": "尸体不会说谎（研究所外围）",
       "waves": 5,
       "difficulty": 1.19,
@@ -933,7 +933,7 @@
     },
     {
       "id": "S1-27",
-      "name": "第3章 · 防线 · 027",
+      "name": "值班护士",
       "brief": "尸体不会说谎（研究所外围）",
       "waves": 5,
       "difficulty": 1.21,
@@ -970,7 +970,7 @@
     },
     {
       "id": "S1-28",
-      "name": "第3章 · 防线 · 028",
+      "name": "冷藏样本",
       "brief": "尸体不会说谎（研究所外围）",
       "waves": 6,
       "difficulty": 1.22,
@@ -1014,7 +1014,7 @@
     },
     {
       "id": "S1-29",
-      "name": "第3章 · 防线 · 029",
+      "name": "绷带标本",
       "brief": "尸体不会说谎（研究所外围）",
       "waves": 6,
       "difficulty": 1.24,
@@ -1057,7 +1057,7 @@
     },
     {
       "id": "S1-30",
-      "name": "第3章 · 首领来袭 · 030",
+      "name": "研究所外围",
       "brief": "第 30 关。品阶 3 的装备在此掉落。",
       "waves": 7,
       "difficulty": 1.25,
@@ -1103,7 +1103,7 @@
     },
     {
       "id": "S1-31",
-      "name": "第4章 · 防线 · 031",
+      "name": "咸鱼晒场",
       "brief": "火焰结冰，闪电熄灭（元素封锁）",
       "waves": 6,
       "difficulty": 1.27,
@@ -1146,7 +1146,7 @@
     },
     {
       "id": "S1-32",
-      "name": "第4章 · 防线 · 032",
+      "name": "巨人足印",
       "brief": "火焰结冰，闪电熄灭（元素封锁）",
       "waves": 6,
       "difficulty": 1.28,
@@ -1187,7 +1187,7 @@
     },
     {
       "id": "S1-33",
-      "name": "第4章 · 防线 · 033",
+      "name": "雷蜥巢穴",
       "brief": "火焰结冰，闪电熄灭（元素封锁）",
       "waves": 6,
       "difficulty": 1.29,
@@ -1230,7 +1230,7 @@
     },
     {
       "id": "S1-34",
-      "name": "第4章 · 防线 · 034",
+      "name": "焦黑走廊",
       "brief": "火焰结冰，闪电熄灭（元素封锁）",
       "waves": 6,
       "difficulty": 1.31,
@@ -1269,7 +1269,7 @@
     },
     {
       "id": "S1-35",
-      "name": "第4章 · 首领来袭 · 035",
+      "name": "废墟开垦",
       "brief": "火焰结冰，闪电熄灭（元素封锁）",
       "waves": 6,
       "difficulty": 1.33,
@@ -1312,7 +1312,7 @@
     },
     {
       "id": "S1-36",
-      "name": "第4章 · 防线 · 036",
+      "name": "傀儡车间",
       "brief": "火焰结冰，闪电熄灭（元素封锁）",
       "waves": 7,
       "difficulty": 1.34,
@@ -1359,7 +1359,7 @@
     },
     {
       "id": "S1-37",
-      "name": "第4章 · 防线 · 037",
+      "name": "绷带回廊",
       "brief": "火焰结冰，闪电熄灭（元素封锁）",
       "waves": 6,
       "difficulty": 1.35,
@@ -1399,7 +1399,7 @@
     },
     {
       "id": "S1-38",
-      "name": "第4章 · 防线 · 038",
+      "name": "火焰失效",
       "brief": "火焰结冰，闪电熄灭（元素封锁）",
       "waves": 6,
       "difficulty": 1.37,
@@ -1443,7 +1443,7 @@
     },
     {
       "id": "S1-39",
-      "name": "第4章 · 防线 · 039",
+      "name": "野猪冲撞",
       "brief": "火焰结冰，闪电熄灭（元素封锁）",
       "waves": 6,
       "difficulty": 1.39,
@@ -1485,7 +1485,7 @@
     },
     {
       "id": "S1-40",
-      "name": "第4章 · 首领来袭 · 040",
+      "name": "元素封锁",
       "brief": "第 40 关。品阶 4 的装备在此掉落。",
       "waves": 6,
       "difficulty": 1.4,
@@ -1528,7 +1528,7 @@
     },
     {
       "id": "S1-41",
-      "name": "第5章 · 防线 · 041",
+      "name": "乌云集结",
       "brief": "先锋之后，还有先锋（风暴前夜）",
       "waves": 6,
       "difficulty": 1.42,
@@ -1570,7 +1570,7 @@
     },
     {
       "id": "S1-42",
-      "name": "第5章 · 防线 · 042",
+      "name": "雨幕尸潮",
       "brief": "先锋之后，还有先锋（风暴前夜）",
       "waves": 8,
       "difficulty": 1.43,
@@ -1620,7 +1620,7 @@
     },
     {
       "id": "S1-43",
-      "name": "第5章 · 防线 · 043",
+      "name": "雷声渐近",
       "brief": "先锋之后，还有先锋（风暴前夜）",
       "waves": 7,
       "difficulty": 1.45,
@@ -1667,7 +1667,7 @@
     },
     {
       "id": "S1-44",
-      "name": "第5章 · 防线 · 044",
+      "name": "避雷针下",
       "brief": "先锋之后，还有先锋（风暴前夜）",
       "waves": 7,
       "difficulty": 1.46,
@@ -1713,7 +1713,7 @@
     },
     {
       "id": "S1-45",
-      "name": "第5章 · 首领来袭 · 045",
+      "name": "云下烈焰",
       "brief": "先锋之后，还有先锋（风暴前夜）",
       "waves": 7,
       "difficulty": 1.48,
@@ -1762,7 +1762,7 @@
     },
     {
       "id": "S1-46",
-      "name": "第5章 · 防线 · 046",
+      "name": "钻掘地道",
       "brief": "先锋之后，还有先锋（风暴前夜）",
       "waves": 7,
       "difficulty": 1.49,
@@ -1808,7 +1808,7 @@
     },
     {
       "id": "S1-47",
-      "name": "第5章 · 防线 · 047",
+      "name": "地道出口",
       "brief": "先锋之后，还有先锋（风暴前夜）",
       "waves": 7,
       "difficulty": 1.5,
@@ -1854,7 +1854,7 @@
     },
     {
       "id": "S1-48",
-      "name": "第5章 · 防线 · 048",
+      "name": "气象塔下",
       "brief": "先锋之后，还有先锋（风暴前夜）",
       "waves": 8,
       "difficulty": 1.52,
@@ -1906,7 +1906,7 @@
     },
     {
       "id": "S1-49",
-      "name": "第5章 · 防线 · 049",
+      "name": "风眼中心",
       "brief": "先锋之后，还有先锋（风暴前夜）",
       "waves": 7,
       "difficulty": 1.54,
@@ -1950,7 +1950,7 @@
     },
     {
       "id": "S1-50",
-      "name": "第5章 · 首领来袭 · 050",
+      "name": "风暴前夜",
       "brief": "第 50 关。品阶 5 的装备在此掉落。",
       "waves": 7,
       "difficulty": 1.55,
@@ -1997,7 +1997,7 @@
     },
     {
       "id": "S2-01",
-      "name": "第6章 · 防线 · 051",
+      "name": "隧道口",
       "brief": "地下，另一种黑暗（隧道入口）",
       "waves": 7,
       "difficulty": 1.56,
@@ -2043,7 +2043,7 @@
     },
     {
       "id": "S2-02",
-      "name": "第6章 · 首领来袭 · 052",
+      "name": "渗水段",
       "brief": "地下，另一种黑暗（隧道入口）",
       "waves": 7,
       "difficulty": 1.58,
@@ -2051,7 +2051,6 @@
       "diamondReward": 80,
       "wallHp": 26,
       "unlockAfter": "S2-01",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_clown",
@@ -2081,7 +2080,6 @@
           "enemy_timid"
         ],
         [
-          "BOSS",
           "enemy_fish",
           "enemy_runner",
           "enemy_nurse"
@@ -2091,7 +2089,7 @@
     },
     {
       "id": "S2-03",
-      "name": "第6章 · 首领来袭 · 053",
+      "name": "信号中断",
       "brief": "地下，另一种黑暗（隧道入口）",
       "waves": 7,
       "difficulty": 1.59,
@@ -2099,7 +2097,6 @@
       "diamondReward": 80,
       "wallHp": 26,
       "unlockAfter": "S2-02",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_boar",
@@ -2128,7 +2125,6 @@
           "enemy_lizard"
         ],
         [
-          "BOSS",
           "enemy_driller",
           "enemy_bucket"
         ]
@@ -2137,7 +2133,7 @@
     },
     {
       "id": "S2-04",
-      "name": "第6章 · 首领来袭 · 054",
+      "name": "闸口看守",
       "brief": "地下，另一种黑暗（隧道入口）",
       "waves": 8,
       "difficulty": 1.61,
@@ -2191,7 +2187,7 @@
     },
     {
       "id": "S2-05",
-      "name": "第6章 · 首领来袭 · 055",
+      "name": "塌方区",
       "brief": "地下，另一种黑暗（隧道入口）",
       "waves": 7,
       "difficulty": 1.63,
@@ -2199,7 +2195,6 @@
       "diamondReward": 85,
       "wallHp": 26,
       "unlockAfter": "S2-04",
-      "bossId": "boss_pioneer",
       "enemyWaves": [
         [
           "enemy_polevault",
@@ -2228,7 +2223,6 @@
           "enemy_runner"
         ],
         [
-          "BOSS",
           "enemy_bomb",
           "enemy_nurse",
           "enemy_boar"
@@ -2238,7 +2232,7 @@
     },
     {
       "id": "S2-06",
-      "name": "第6章 · 首领来袭 · 056",
+      "name": "维修通道",
       "brief": "地下，另一种黑暗（隧道入口）",
       "waves": 8,
       "difficulty": 1.64,
@@ -2246,7 +2240,6 @@
       "diamondReward": 85,
       "wallHp": 27,
       "unlockAfter": "S2-05",
-      "bossId": "boss_gluttony",
       "enemyWaves": [
         [
           "enemy_runner",
@@ -2280,7 +2273,6 @@
           "enemy_driller"
         ],
         [
-          "BOSS",
           "enemy_basic",
           "enemy_bucket"
         ]
@@ -2289,7 +2281,7 @@
     },
     {
       "id": "S2-07",
-      "name": "第6章 · 首领来袭 · 057",
+      "name": "管廊破解",
       "brief": "地下，另一种黑暗（隧道入口）",
       "waves": 8,
       "difficulty": 1.66,
@@ -2340,7 +2332,7 @@
     },
     {
       "id": "S2-08",
-      "name": "第6章 · 首领来袭 · 058",
+      "name": "黑暗深处",
       "brief": "地下，另一种黑暗（隧道入口）",
       "waves": 8,
       "difficulty": 1.67,
@@ -2348,7 +2340,6 @@
       "diamondReward": 85,
       "wallHp": 27,
       "unlockAfter": "S2-07",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_basic",
@@ -2385,7 +2376,6 @@
           "enemy_tennis"
         ],
         [
-          "BOSS",
           "enemy_bomb",
           "enemy_antenna"
         ]
@@ -2394,7 +2384,7 @@
     },
     {
       "id": "S2-09",
-      "name": "第6章 · 首领来袭 · 059",
+      "name": "紧急照明",
       "brief": "地下，另一种黑暗（隧道入口）",
       "waves": 8,
       "difficulty": 1.69,
@@ -2402,7 +2392,6 @@
       "diamondReward": 85,
       "wallHp": 27,
       "unlockAfter": "S2-08",
-      "bossId": "boss_storm",
       "enemyWaves": [
         [
           "enemy_flame2",
@@ -2434,7 +2423,6 @@
           "enemy_runner"
         ],
         [
-          "BOSS",
           "enemy_boar",
           "enemy_bomb"
         ]
@@ -2443,7 +2431,7 @@
     },
     {
       "id": "S2-10",
-      "name": "第6章 · 首领来袭 · 060",
+      "name": "隧道入口",
       "brief": "第 60 关。品阶 6 的装备在此掉落。",
       "waves": 9,
       "difficulty": 1.7,
@@ -2500,7 +2488,7 @@
     },
     {
       "id": "S2-11",
-      "name": "第7章 · 首领来袭 · 061",
+      "name": "温度攀升",
       "brief": "墙壁在呼吸（熔岩隧道）",
       "waves": 8,
       "difficulty": 1.71,
@@ -2508,7 +2496,6 @@
       "diamondReward": 90,
       "wallHp": 27,
       "unlockAfter": "S2-10",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_antenna",
@@ -2542,7 +2529,6 @@
           "enemy_flame"
         ],
         [
-          "BOSS",
           "enemy_timid",
           "enemy_driller",
           "enemy_puppet"
@@ -2552,7 +2538,7 @@
     },
     {
       "id": "S2-12",
-      "name": "第7章 · 首领来袭 · 062",
+      "name": "蒸汽管道",
       "brief": "墙壁在呼吸（熔岩隧道）",
       "waves": 8,
       "difficulty": 1.73,
@@ -2560,7 +2546,6 @@
       "diamondReward": 90,
       "wallHp": 27,
       "unlockAfter": "S2-11",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_antenna",
@@ -2593,7 +2578,6 @@
           "enemy_flyer"
         ],
         [
-          "BOSS",
           "enemy_bomber",
           "enemy_tennis"
         ]
@@ -2602,7 +2586,7 @@
     },
     {
       "id": "S2-13",
-      "name": "第7章 · 首领来袭 · 063",
+      "name": "岩壁开垦",
       "brief": "墙壁在呼吸（熔岩隧道）",
       "waves": 8,
       "difficulty": 1.75,
@@ -2654,7 +2638,7 @@
     },
     {
       "id": "S2-14",
-      "name": "第7章 · 首领来袭 · 064",
+      "name": "熔岩深海",
       "brief": "墙壁在呼吸（熔岩隧道）",
       "waves": 8,
       "difficulty": 1.76,
@@ -2707,7 +2691,7 @@
     },
     {
       "id": "S2-15",
-      "name": "第7章 · 首领来袭 · 065",
+      "name": "岔路巨魔",
       "brief": "墙壁在呼吸（熔岩隧道）",
       "waves": 8,
       "difficulty": 1.77,
@@ -2758,7 +2742,7 @@
     },
     {
       "id": "S2-16",
-      "name": "第7章 · 首领来袭 · 066",
+      "name": "热浪滚滚",
       "brief": "墙壁在呼吸（熔岩隧道）",
       "waves": 9,
       "difficulty": 1.79,
@@ -2766,7 +2750,6 @@
       "diamondReward": 95,
       "wallHp": 28,
       "unlockAfter": "S2-15",
-      "bossId": "boss_breaker",
       "enemyWaves": [
         [
           "enemy_puppet",
@@ -2805,7 +2788,6 @@
           "enemy_bomb"
         ],
         [
-          "BOSS",
           "enemy_nurse",
           "enemy_polevault",
           "enemy_heavy"
@@ -2815,7 +2797,7 @@
     },
     {
       "id": "S2-17",
-      "name": "第7章 · 首领来袭 · 067",
+      "name": "湖心吞噬",
       "brief": "墙壁在呼吸（熔岩隧道）",
       "waves": 8,
       "difficulty": 1.8,
@@ -2869,7 +2851,7 @@
     },
     {
       "id": "S2-18",
-      "name": "第7章 · 首领来袭 · 068",
+      "name": "黑烟弥漫",
       "brief": "墙壁在呼吸（熔岩隧道）",
       "waves": 8,
       "difficulty": 1.82,
@@ -2877,7 +2859,6 @@
       "diamondReward": 95,
       "wallHp": 28,
       "unlockAfter": "S2-17",
-      "bossId": "boss_storm",
       "enemyWaves": [
         [
           "enemy_fish",
@@ -2913,7 +2894,6 @@
           "enemy_antenna"
         ],
         [
-          "BOSS",
           "enemy_timid",
           "enemy_timid"
         ]
@@ -2922,7 +2902,7 @@
     },
     {
       "id": "S2-19",
-      "name": "第7章 · 首领来袭 · 069",
+      "name": "熔岩湖畔",
       "brief": "墙壁在呼吸（熔岩隧道）",
       "waves": 8,
       "difficulty": 1.83,
@@ -2930,7 +2910,6 @@
       "diamondReward": 95,
       "wallHp": 28,
       "unlockAfter": "S2-18",
-      "bossId": "boss_flame_lord",
       "enemyWaves": [
         [
           "enemy_timid",
@@ -2965,7 +2944,6 @@
           "enemy_flyer"
         ],
         [
-          "BOSS",
           "enemy_clown",
           "enemy_flame2",
           "enemy_heavy"
@@ -2975,7 +2953,7 @@
     },
     {
       "id": "S2-20",
-      "name": "第7章 · 首领来袭 · 070",
+      "name": "熔岩隧道",
       "brief": "墙壁在呼吸（熔岩隧道）",
       "waves": 9,
       "difficulty": 1.85,
@@ -3032,7 +3010,7 @@
     },
     {
       "id": "S2-21",
-      "name": "第8章 · 首领来袭 · 071",
+      "name": "第一道壕沟",
       "brief": "七十到八十，反复拉锯（相持线）",
       "waves": 9,
       "difficulty": 1.86,
@@ -3040,7 +3018,6 @@
       "diamondReward": 100,
       "wallHp": 28,
       "unlockAfter": "S2-20",
-      "bossId": "boss_storm",
       "enemyWaves": [
         [
           "enemy_frostbeast",
@@ -3076,7 +3053,6 @@
           "enemy_vampire"
         ],
         [
-          "BOSS",
           "enemy_clown",
           "enemy_bomber",
           "enemy_boar"
@@ -3086,7 +3062,7 @@
     },
     {
       "id": "S2-22",
-      "name": "第8章 · 首领来袭 · 072",
+      "name": "铁丝网",
       "brief": "七十到八十，反复拉锯（相持线）",
       "waves": 10,
       "difficulty": 1.88,
@@ -3094,7 +3070,6 @@
       "diamondReward": 100,
       "wallHp": 29,
       "unlockAfter": "S2-21",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_bucket",
@@ -3139,7 +3114,6 @@
           "enemy_giant"
         ],
         [
-          "BOSS",
           "enemy_bandage",
           "enemy_polevault"
         ]
@@ -3148,7 +3122,7 @@
     },
     {
       "id": "S2-23",
-      "name": "第8章 · 首领来袭 · 073",
+      "name": "壕沟开垦",
       "brief": "七十到八十，反复拉锯（相持线）",
       "waves": 9,
       "difficulty": 1.9,
@@ -3204,7 +3178,7 @@
     },
     {
       "id": "S2-24",
-      "name": "第8章 · 首领来袭 · 074",
+      "name": "焦土破解",
       "brief": "七十到八十，反复拉锯（相持线）",
       "waves": 9,
       "difficulty": 1.91,
@@ -3260,7 +3234,7 @@
     },
     {
       "id": "S2-25",
-      "name": "第8章 · 首领来袭 · 075",
+      "name": "灰烬吞噬",
       "brief": "第 75 关。品阶 8 的装备在此掉落。",
       "waves": 9,
       "difficulty": 1.93,
@@ -3316,7 +3290,7 @@
     },
     {
       "id": "S2-26",
-      "name": "第8章 · 首领来袭 · 076",
+      "name": "战壕泥泞",
       "brief": "七十到八十，反复拉锯（相持线）",
       "waves": 9,
       "difficulty": 1.94,
@@ -3324,7 +3298,6 @@
       "diamondReward": 105,
       "wallHp": 29,
       "unlockAfter": "S2-25",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_bomb",
@@ -3365,7 +3338,6 @@
           "enemy_fish"
         ],
         [
-          "BOSS",
           "enemy_driller",
           "enemy_basic",
           "enemy_bomb"
@@ -3375,7 +3347,7 @@
     },
     {
       "id": "S2-27",
-      "name": "第8章 · 首领来袭 · 077",
+      "name": "哨所风暴",
       "brief": "七十到八十，反复拉锯（相持线）",
       "waves": 9,
       "difficulty": 1.96,
@@ -3429,7 +3401,7 @@
     },
     {
       "id": "S2-28",
-      "name": "第8章 · 防线 · 078",
+      "name": "夜巡",
       "brief": "七十到八十，反复拉锯（相持线）",
       "waves": 10,
       "difficulty": 1.97,
@@ -3490,7 +3462,7 @@
     },
     {
       "id": "S2-29",
-      "name": "第8章 · 首领来袭 · 079",
+      "name": "失守的哨所",
       "brief": "七十到八十，反复拉锯（相持线）",
       "waves": 9,
       "difficulty": 1.99,
@@ -3498,7 +3470,6 @@
       "diamondReward": 105,
       "wallHp": 29,
       "unlockAfter": "S2-28",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_tennis",
@@ -3537,7 +3508,6 @@
           "enemy_flame"
         ],
         [
-          "BOSS",
           "enemy_driller",
           "enemy_lizard"
         ]
@@ -3546,7 +3516,7 @@
     },
     {
       "id": "S2-30",
-      "name": "第8章 · 首领来袭 · 080",
+      "name": "相持线",
       "brief": "七十到八十，反复拉锯（相持线）",
       "waves": 9,
       "difficulty": 2,
@@ -3604,7 +3574,7 @@
     },
     {
       "id": "S2-31",
-      "name": "第9章 · 首领来袭 · 081",
+      "name": "空间折叠",
       "brief": "空间在这里折叠（混沌裂隙）",
       "waves": 9,
       "difficulty": 2.01,
@@ -3612,7 +3582,6 @@
       "diamondReward": 110,
       "wallHp": 30,
       "unlockAfter": "S2-30",
-      "bossId": "boss_breaker",
       "enemyWaves": [
         [
           "enemy_mummy",
@@ -3649,7 +3618,6 @@
           "enemy_vampire"
         ],
         [
-          "BOSS",
           "enemy_antenna",
           "enemy_polevault"
         ]
@@ -3658,7 +3626,7 @@
     },
     {
       "id": "S2-32",
-      "name": "第9章 · 首领来袭 · 082",
+      "name": "时间裂口",
       "brief": "空间在这里折叠（混沌裂隙）",
       "waves": 9,
       "difficulty": 2.03,
@@ -3666,7 +3634,6 @@
       "diamondReward": 110,
       "wallHp": 30,
       "unlockAfter": "S2-31",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_timid",
@@ -3706,7 +3673,6 @@
           "enemy_polevault"
         ],
         [
-          "BOSS",
           "enemy_antenna",
           "enemy_antenna",
           "enemy_antenna"
@@ -3716,7 +3682,7 @@
     },
     {
       "id": "S2-33",
-      "name": "第9章 · 首领来袭 · 083",
+      "name": "镜像开垦",
       "brief": "空间在这里折叠（混沌裂隙）",
       "waves": 9,
       "difficulty": 2.04,
@@ -3772,7 +3738,7 @@
     },
     {
       "id": "S2-34",
-      "name": "第9章 · 首领来袭 · 084",
+      "name": "边界巨魔",
       "brief": "空间在这里折叠（混沌裂隙）",
       "waves": 11,
       "difficulty": 2.06,
@@ -3840,7 +3806,7 @@
     },
     {
       "id": "S2-35",
-      "name": "第9章 · 首领来袭 · 085",
+      "name": "裂口吞噬",
       "brief": "空间在这里折叠（混沌裂隙）",
       "waves": 10,
       "difficulty": 2.08,
@@ -3900,7 +3866,7 @@
     },
     {
       "id": "S2-36",
-      "name": "第9章 · 首领来袭 · 086",
+      "name": "扭曲视界",
       "brief": "空间在这里折叠（混沌裂隙）",
       "waves": 10,
       "difficulty": 2.09,
@@ -3908,7 +3874,6 @@
       "diamondReward": 115,
       "wallHp": 30,
       "unlockAfter": "S2-35",
-      "bossId": "boss_flame_lord",
       "enemyWaves": [
         [
           "enemy_polevault",
@@ -3953,7 +3918,6 @@
           "enemy_vampire"
         ],
         [
-          "BOSS",
           "enemy_fish",
           "enemy_shark"
         ]
@@ -3962,7 +3926,7 @@
     },
     {
       "id": "S2-37",
-      "name": "第9章 · 首领来袭 · 087",
+      "name": "深处破解",
       "brief": "空间在这里折叠（混沌裂隙）",
       "waves": 10,
       "difficulty": 2.1,
@@ -4020,7 +3984,7 @@
     },
     {
       "id": "S2-38",
-      "name": "第9章 · 首领来袭 · 088",
+      "name": "倒影",
       "brief": "空间在这里折叠（混沌裂隙）",
       "waves": 10,
       "difficulty": 2.12,
@@ -4028,7 +3992,6 @@
       "diamondReward": 115,
       "wallHp": 31,
       "unlockAfter": "S2-37",
-      "bossId": "boss_storm",
       "enemyWaves": [
         [
           "enemy_fish",
@@ -4070,7 +4033,6 @@
           "enemy_tomb"
         ],
         [
-          "BOSS",
           "enemy_antenna",
           "enemy_mummy",
           "enemy_boar"
@@ -4080,7 +4042,7 @@
     },
     {
       "id": "S2-39",
-      "name": "第9章 · 首领来袭 · 089",
+      "name": "重力的方向",
       "brief": "空间在这里折叠（混沌裂隙）",
       "waves": 10,
       "difficulty": 2.13,
@@ -4088,7 +4050,6 @@
       "diamondReward": 115,
       "wallHp": 31,
       "unlockAfter": "S2-38",
-      "bossId": "boss_pioneer",
       "enemyWaves": [
         [
           "enemy_giant",
@@ -4134,7 +4095,6 @@
           "enemy_puppet"
         ],
         [
-          "BOSS",
           "enemy_frostbeast",
           "enemy_runner",
           "enemy_polevault"
@@ -4144,7 +4104,7 @@
     },
     {
       "id": "S2-40",
-      "name": "第9章 · 首领来袭 · 090",
+      "name": "混沌裂隙",
       "brief": "空间在这里折叠（混沌裂隙）",
       "waves": 11,
       "difficulty": 2.15,
@@ -4210,7 +4170,7 @@
     },
     {
       "id": "S2-41",
-      "name": "第10章 · 首领来袭 · 091",
+      "name": "百关在望",
       "brief": "一百关了，先锋官（百关之门）",
       "waves": 10,
       "difficulty": 2.17,
@@ -4218,7 +4178,6 @@
       "diamondReward": 120,
       "wallHp": 31,
       "unlockAfter": "S2-40",
-      "bossId": "boss_flame_lord",
       "enemyWaves": [
         [
           "enemy_giant",
@@ -4261,7 +4220,6 @@
           "enemy_vampire"
         ],
         [
-          "BOSS",
           "enemy_puppet",
           "enemy_heavy"
         ]
@@ -4270,7 +4228,7 @@
     },
     {
       "id": "S2-42",
-      "name": "第10章 · 首领来袭 · 092",
+      "name": "电报滴答",
       "brief": "一百关了，先锋官（百关之门）",
       "waves": 10,
       "difficulty": 2.18,
@@ -4278,7 +4236,6 @@
       "diamondReward": 120,
       "wallHp": 31,
       "unlockAfter": "S2-41",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_frostbeast",
@@ -4323,7 +4280,6 @@
           "enemy_bomber"
         ],
         [
-          "BOSS",
           "enemy_nurse",
           "enemy_basic",
           "enemy_fish"
@@ -4333,7 +4289,7 @@
     },
     {
       "id": "S2-43",
-      "name": "第10章 · 首领来袭 · 093",
+      "name": "门前风暴",
       "brief": "一百关了，先锋官（百关之门）",
       "waves": 10,
       "difficulty": 2.2,
@@ -4394,7 +4350,7 @@
     },
     {
       "id": "S2-44",
-      "name": "第10章 · 首领来袭 · 094",
+      "name": "门侧吞噬",
       "brief": "一百关了，先锋官（百关之门）",
       "waves": 10,
       "difficulty": 2.21,
@@ -4454,7 +4410,7 @@
     },
     {
       "id": "S2-45",
-      "name": "第10章 · 首领来袭 · 095",
+      "name": "门下看守",
       "brief": "一百关了，先锋官（百关之门）",
       "waves": 10,
       "difficulty": 2.23,
@@ -4515,7 +4471,7 @@
     },
     {
       "id": "S2-46",
-      "name": "第10章 · 首领来袭 · 096",
+      "name": "人类的坚持",
       "brief": "一百关了，先锋官（百关之门）",
       "waves": 11,
       "difficulty": 2.24,
@@ -4523,7 +4479,6 @@
       "diamondReward": 125,
       "wallHp": 32,
       "unlockAfter": "S2-45",
-      "bossId": "boss_breaker",
       "enemyWaves": [
         [
           "enemy_timid",
@@ -4570,7 +4525,6 @@
           "enemy_flame2"
         ],
         [
-          "BOSS",
           "enemy_bomb",
           "enemy_flyer"
         ]
@@ -4579,7 +4533,7 @@
     },
     {
       "id": "S2-47",
-      "name": "第10章 · 首领来袭 · 097",
+      "name": "远处开垦",
       "brief": "一百关了，先锋官（百关之门）",
       "waves": 10,
       "difficulty": 2.25,
@@ -4640,7 +4594,7 @@
     },
     {
       "id": "S2-48",
-      "name": "第10章 · 首领来袭 · 098",
+      "name": "门缝",
       "brief": "一百关了，先锋官（百关之门）",
       "waves": 11,
       "difficulty": 2.27,
@@ -4648,7 +4602,6 @@
       "diamondReward": 125,
       "wallHp": 32,
       "unlockAfter": "S2-47",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_timid",
@@ -4698,7 +4651,6 @@
           "enemy_bomber"
         ],
         [
-          "BOSS",
           "enemy_antenna",
           "enemy_bandage"
         ]
@@ -4707,7 +4659,7 @@
     },
     {
       "id": "S2-49",
-      "name": "第10章 · 首领来袭 · 099",
+      "name": "门后",
       "brief": "一百关了，先锋官（百关之门）",
       "waves": 11,
       "difficulty": 2.29,
@@ -4715,7 +4667,6 @@
       "diamondReward": 125,
       "wallHp": 32,
       "unlockAfter": "S2-48",
-      "bossId": "boss_flame_lord",
       "enemyWaves": [
         [
           "enemy_puppet",
@@ -4763,7 +4714,6 @@
           "enemy_lizard"
         ],
         [
-          "BOSS",
           "enemy_flame",
           "enemy_boar"
         ]
@@ -4772,7 +4722,7 @@
     },
     {
       "id": "S2-50",
-      "name": "第10章 · 首领来袭 · 100",
+      "name": "百关之门",
       "brief": "第 100 关。品阶 10 的装备在此掉落。",
       "waves": 11,
       "difficulty": 2.3,
@@ -4838,7 +4788,7 @@
     },
     {
       "id": "S3-01",
-      "name": "第11章 · 首领来袭 · 101",
+      "name": "熟悉的天际",
       "brief": "曾经的家园（城区边缘）",
       "waves": 11,
       "difficulty": 2.31,
@@ -4846,7 +4796,6 @@
       "diamondReward": 130,
       "wallHp": 32,
       "unlockAfter": "S2-50",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_bandage",
@@ -4896,7 +4845,6 @@
           "enemy_bandage"
         ],
         [
-          "BOSS",
           "enemy_driller",
           "enemy_nurse"
         ]
@@ -4905,7 +4853,7 @@
     },
     {
       "id": "S3-02",
-      "name": "第11章 · 首领来袭 · 102",
+      "name": "归途路牌",
       "brief": "曾经的家园（城区边缘）",
       "waves": 12,
       "difficulty": 2.33,
@@ -4913,7 +4861,6 @@
       "diamondReward": 130,
       "wallHp": 32,
       "unlockAfter": "S3-01",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_nurse",
@@ -4966,7 +4913,6 @@
           "enemy_bomb"
         ],
         [
-          "BOSS",
           "enemy_flyer",
           "enemy_clown"
         ]
@@ -4975,7 +4921,7 @@
     },
     {
       "id": "S3-03",
-      "name": "第11章 · 首领来袭 · 103",
+      "name": "归途开垦",
       "brief": "曾经的家园（城区边缘）",
       "waves": 11,
       "difficulty": 2.34,
@@ -5042,7 +4988,7 @@
     },
     {
       "id": "S3-04",
-      "name": "第11章 · 首领来袭 · 104",
+      "name": "街口深海",
       "brief": "曾经的家园（城区边缘）",
       "waves": 11,
       "difficulty": 2.36,
@@ -5109,7 +5055,7 @@
     },
     {
       "id": "S3-05",
-      "name": "第11章 · 首领来袭 · 105",
+      "name": "海边巨魔",
       "brief": "曾经的家园（城区边缘）",
       "waves": 11,
       "difficulty": 2.38,
@@ -5173,7 +5119,7 @@
     },
     {
       "id": "S3-06",
-      "name": "第11章 · 首领来袭 · 106",
+      "name": "旧居废墟",
       "brief": "曾经的家园（城区边缘）",
       "waves": 11,
       "difficulty": 2.39,
@@ -5181,7 +5127,6 @@
       "diamondReward": 135,
       "wallHp": 33,
       "unlockAfter": "S3-05",
-      "bossId": "boss_breaker",
       "enemyWaves": [
         [
           "enemy_driller",
@@ -5230,7 +5175,6 @@
           "enemy_driller"
         ],
         [
-          "BOSS",
           "enemy_puppet",
           "enemy_driller"
         ]
@@ -5239,7 +5183,7 @@
     },
     {
       "id": "S3-07",
-      "name": "第11章 · 首领来袭 · 107",
+      "name": "结界吞噬",
       "brief": "曾经的家园（城区边缘）",
       "waves": 11,
       "difficulty": 2.41,
@@ -5305,7 +5249,7 @@
     },
     {
       "id": "S3-08",
-      "name": "第11章 · 首领来袭 · 108",
+      "name": "老兵沉默",
       "brief": "曾经的家园（城区边缘）",
       "waves": 12,
       "difficulty": 2.42,
@@ -5313,7 +5257,6 @@
       "diamondReward": 135,
       "wallHp": 33,
       "unlockAfter": "S3-07",
-      "bossId": "boss_storm",
       "enemyWaves": [
         [
           "enemy_bomber",
@@ -5366,7 +5309,6 @@
           "enemy_polevault"
         ],
         [
-          "BOSS",
           "enemy_nurse",
           "enemy_fish"
         ]
@@ -5375,7 +5317,7 @@
     },
     {
       "id": "S3-09",
-      "name": "第11章 · 首领来袭 · 109",
+      "name": "别的东西",
       "brief": "曾经的家园（城区边缘）",
       "waves": 11,
       "difficulty": 2.44,
@@ -5383,7 +5325,6 @@
       "diamondReward": 135,
       "wallHp": 33,
       "unlockAfter": "S3-08",
-      "bossId": "boss_flame_lord",
       "enemyWaves": [
         [
           "enemy_flame2",
@@ -5431,7 +5372,6 @@
           "enemy_puppet"
         ],
         [
-          "BOSS",
           "enemy_antenna",
           "enemy_polevault"
         ]
@@ -5440,7 +5380,7 @@
     },
     {
       "id": "S3-10",
-      "name": "第11章 · 首领来袭 · 110",
+      "name": "城区边缘",
       "brief": "曾经的家园（城区边缘）",
       "waves": 11,
       "difficulty": 2.45,
@@ -5504,7 +5444,7 @@
     },
     {
       "id": "S3-11",
-      "name": "第12章 · 防线 · 111",
+      "name": "墙与墙之间",
       "brief": "每一扇门后面（巷战）",
       "waves": 11,
       "difficulty": 2.46,
@@ -5567,7 +5507,7 @@
     },
     {
       "id": "S3-12",
-      "name": "第12章 · 首领来袭 · 112",
+      "name": "消防梯",
       "brief": "每一扇门后面（巷战）",
       "waves": 12,
       "difficulty": 2.48,
@@ -5575,7 +5515,6 @@
       "diamondReward": 140,
       "wallHp": 34,
       "unlockAfter": "S3-11",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_puppet",
@@ -5630,7 +5569,6 @@
           "enemy_lizard"
         ],
         [
-          "BOSS",
           "enemy_flame",
           "enemy_bomber"
         ]
@@ -5639,7 +5577,7 @@
     },
     {
       "id": "S3-13",
-      "name": "第12章 · 首领来袭 · 113",
+      "name": "窄巷开垦",
       "brief": "每一扇门后面（巷战）",
       "waves": 12,
       "difficulty": 2.5,
@@ -5708,7 +5646,7 @@
     },
     {
       "id": "S3-14",
-      "name": "第12章 · 首领来袭 · 114",
+      "name": "墙间巨魔",
       "brief": "每一扇门后面（巷战）",
       "waves": 13,
       "difficulty": 2.51,
@@ -5782,7 +5720,7 @@
     },
     {
       "id": "S3-15",
-      "name": "第12章 · 防线 · 115",
+      "name": "门后吞噬",
       "brief": "每一扇门后面（巷战）",
       "waves": 12,
       "difficulty": 2.52,
@@ -5790,7 +5728,7 @@
       "diamondReward": 145,
       "wallHp": 34,
       "unlockAfter": "S3-14",
-      "bossId": null,
+      "bossId": "boss_gluttony",
       "enemyWaves": [
         [
           "enemy_tomb",
@@ -5844,6 +5782,7 @@
           "enemy_shark"
         ],
         [
+          "BOSS",
           "enemy_flyer",
           "enemy_flyer",
           "enemy_mummy"
@@ -5853,7 +5792,7 @@
     },
     {
       "id": "S3-16",
-      "name": "第12章 · 防线 · 116",
+      "name": "晾衣绳",
       "brief": "每一扇门后面（巷战）",
       "waves": 12,
       "difficulty": 2.54,
@@ -5923,7 +5862,7 @@
     },
     {
       "id": "S3-17",
-      "name": "第12章 · 首领来袭 · 117",
+      "name": "屋顶破解",
       "brief": "每一扇门后面（巷战）",
       "waves": 12,
       "difficulty": 2.55,
@@ -5996,7 +5935,7 @@
     },
     {
       "id": "S3-18",
-      "name": "第12章 · 首领来袭 · 118",
+      "name": "每一扇门",
       "brief": "每一扇门后面（巷战）",
       "waves": 12,
       "difficulty": 2.57,
@@ -6004,7 +5943,6 @@
       "diamondReward": 145,
       "wallHp": 34,
       "unlockAfter": "S3-17",
-      "bossId": "boss_storm",
       "enemyWaves": [
         [
           "enemy_tomb",
@@ -6057,7 +5995,6 @@
           "enemy_mummy"
         ],
         [
-          "BOSS",
           "enemy_flyer",
           "enemy_boar"
         ]
@@ -6066,7 +6003,7 @@
     },
     {
       "id": "S3-19",
-      "name": "第12章 · 首领来袭 · 119",
+      "name": "死胡同",
       "brief": "每一扇门后面（巷战）",
       "waves": 12,
       "difficulty": 2.58,
@@ -6074,7 +6011,6 @@
       "diamondReward": 145,
       "wallHp": 34,
       "unlockAfter": "S3-18",
-      "bossId": "boss_pioneer",
       "enemyWaves": [
         [
           "enemy_nurse",
@@ -6126,7 +6062,6 @@
           "enemy_giant"
         ],
         [
-          "BOSS",
           "enemy_lizard",
           "enemy_polevault"
         ]
@@ -6135,7 +6070,7 @@
     },
     {
       "id": "S3-20",
-      "name": "第12章 · 首领来袭 · 120",
+      "name": "巷战",
       "brief": "每一扇门后面（巷战）",
       "waves": 13,
       "difficulty": 2.6,
@@ -6208,7 +6143,7 @@
     },
     {
       "id": "S3-21",
-      "name": "第13章 · 首领来袭 · 121",
+      "name": "平静的街",
       "brief": "孩子们出生在了地表（新生）",
       "waves": 12,
       "difficulty": 2.62,
@@ -6216,7 +6151,6 @@
       "diamondReward": 150,
       "wallHp": 35,
       "unlockAfter": "S3-20",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_bucket",
@@ -6268,7 +6202,6 @@
           "enemy_runner"
         ],
         [
-          "BOSS",
           "enemy_polevault",
           "enemy_bomber"
         ]
@@ -6277,7 +6210,7 @@
     },
     {
       "id": "S3-22",
-      "name": "第13章 · 防线 · 122",
+      "name": "临时产房",
       "brief": "孩子们出生在了地表（新生）",
       "waves": 12,
       "difficulty": 2.63,
@@ -6347,7 +6280,7 @@
     },
     {
       "id": "S3-23",
-      "name": "第13章 · 首领来袭 · 123",
+      "name": "产房巨魔",
       "brief": "孩子们出生在了地表（新生）",
       "waves": 12,
       "difficulty": 2.65,
@@ -6417,7 +6350,7 @@
     },
     {
       "id": "S3-24",
-      "name": "第13章 · 首领来袭 · 124",
+      "name": "摇篮看守",
       "brief": "孩子们出生在了地表（新生）",
       "waves": 12,
       "difficulty": 2.66,
@@ -6487,7 +6420,7 @@
     },
     {
       "id": "S3-25",
-      "name": "第13章 · 首领来袭 · 125",
+      "name": "摇篮开垦",
       "brief": "孩子们出生在了地表（新生）",
       "waves": 12,
       "difficulty": 2.67,
@@ -6555,7 +6488,7 @@
     },
     {
       "id": "S3-26",
-      "name": "第13章 · 首领来袭 · 126",
+      "name": "第一声啼哭",
       "brief": "孩子们出生在了地表（新生）",
       "waves": 14,
       "difficulty": 2.69,
@@ -6563,7 +6496,6 @@
       "diamondReward": 155,
       "wallHp": 35,
       "unlockAfter": "S3-25",
-      "bossId": "boss_gluttony",
       "enemyWaves": [
         [
           "enemy_giant",
@@ -6624,7 +6556,6 @@
           "enemy_heavy"
         ],
         [
-          "BOSS",
           "enemy_tomb",
           "enemy_flyer",
           "enemy_vampire"
@@ -6634,7 +6565,7 @@
     },
     {
       "id": "S3-27",
-      "name": "第13章 · 首领来袭 · 127",
+      "name": "窗边破解",
       "brief": "孩子们出生在了地表（新生）",
       "waves": 13,
       "difficulty": 2.71,
@@ -6709,7 +6640,7 @@
     },
     {
       "id": "S3-28",
-      "name": "第13章 · 首领来袭 · 128",
+      "name": "人口正增长",
       "brief": "孩子们出生在了地表（新生）",
       "waves": 13,
       "difficulty": 2.72,
@@ -6717,7 +6648,6 @@
       "diamondReward": 155,
       "wallHp": 36,
       "unlockAfter": "S3-27",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_clown",
@@ -6774,7 +6704,6 @@
           "enemy_bomb"
         ],
         [
-          "BOSS",
           "enemy_flyer",
           "enemy_flame2"
         ]
@@ -6783,7 +6712,7 @@
     },
     {
       "id": "S3-29",
-      "name": "第13章 · 首领来袭 · 129",
+      "name": "地表的孩子",
       "brief": "孩子们出生在了地表（新生）",
       "waves": 13,
       "difficulty": 2.73,
@@ -6791,7 +6720,6 @@
       "diamondReward": 155,
       "wallHp": 36,
       "unlockAfter": "S3-28",
-      "bossId": "boss_storm",
       "enemyWaves": [
         [
           "enemy_flame2",
@@ -6848,7 +6776,6 @@
           "enemy_basic"
         ],
         [
-          "BOSS",
           "enemy_tennis",
           "enemy_boar"
         ]
@@ -6857,7 +6784,7 @@
     },
     {
       "id": "S3-30",
-      "name": "第13章 · 首领来袭 · 130",
+      "name": "新生",
       "brief": "第 130 关。品阶 13 的装备在此掉落。",
       "waves": 13,
       "difficulty": 2.75,
@@ -6933,7 +6860,7 @@
     },
     {
       "id": "S3-31",
-      "name": "第14章 · 首领来袭 · 131",
+      "name": "地图上的线",
       "brief": "打通它（补给线）",
       "waves": 13,
       "difficulty": 2.76,
@@ -6941,7 +6868,6 @@
       "diamondReward": 160,
       "wallHp": 36,
       "unlockAfter": "S3-30",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_timid",
@@ -7000,7 +6926,6 @@
           "enemy_mummy"
         ],
         [
-          "BOSS",
           "enemy_vampire",
           "enemy_timid"
         ]
@@ -7009,7 +6934,7 @@
     },
     {
       "id": "S3-32",
-      "name": "第14章 · 首领来袭 · 132",
+      "name": "补给需求",
       "brief": "打通它（补给线）",
       "waves": 14,
       "difficulty": 2.78,
@@ -7017,7 +6942,6 @@
       "diamondReward": 160,
       "wallHp": 36,
       "unlockAfter": "S3-31",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_polevault",
@@ -7080,7 +7004,6 @@
           "enemy_lizard"
         ],
         [
-          "BOSS",
           "enemy_boar",
           "enemy_antenna"
         ]
@@ -7089,7 +7012,7 @@
     },
     {
       "id": "S3-33",
-      "name": "第14章 · 首领来袭 · 133",
+      "name": "车队开垦",
       "brief": "打通它（补给线）",
       "waves": 13,
       "difficulty": 2.79,
@@ -7164,7 +7087,7 @@
     },
     {
       "id": "S3-34",
-      "name": "第14章 · 首领来袭 · 134",
+      "name": "仓库深海",
       "brief": "打通它（补给线）",
       "waves": 13,
       "difficulty": 2.81,
@@ -7238,7 +7161,7 @@
     },
     {
       "id": "S3-35",
-      "name": "第14章 · 首领来袭 · 135",
+      "name": "海岸巨魔",
       "brief": "打通它（补给线）",
       "waves": 13,
       "difficulty": 2.83,
@@ -7313,7 +7236,7 @@
     },
     {
       "id": "S3-36",
-      "name": "第14章 · 首领来袭 · 136",
+      "name": "第一车队",
       "brief": "打通它（补给线）",
       "waves": 13,
       "difficulty": 2.84,
@@ -7321,7 +7244,6 @@
       "diamondReward": 165,
       "wallHp": 37,
       "unlockAfter": "S3-35",
-      "bossId": "boss_breaker",
       "enemyWaves": [
         [
           "enemy_lizard",
@@ -7376,7 +7298,6 @@
           "enemy_flame2"
         ],
         [
-          "BOSS",
           "enemy_boar",
           "enemy_polevault"
         ]
@@ -7385,7 +7306,7 @@
     },
     {
       "id": "S3-37",
-      "name": "第14章 · 首领来袭 · 137",
+      "name": "护送吞噬",
       "brief": "打通它（补给线）",
       "waves": 13,
       "difficulty": 2.85,
@@ -7464,7 +7385,7 @@
     },
     {
       "id": "S3-38",
-      "name": "第14章 · 首领来袭 · 138",
+      "name": "食品厂",
       "brief": "打通它（补给线）",
       "waves": 14,
       "difficulty": 2.87,
@@ -7472,7 +7393,6 @@
       "diamondReward": 165,
       "wallHp": 37,
       "unlockAfter": "S3-37",
-      "bossId": "boss_storm",
       "enemyWaves": [
         [
           "enemy_tennis",
@@ -7531,7 +7451,6 @@
           "enemy_basic"
         ],
         [
-          "BOSS",
           "enemy_flame",
           "enemy_shark"
         ]
@@ -7540,7 +7459,7 @@
     },
     {
       "id": "S3-39",
-      "name": "第14章 · 首领来袭 · 139",
+      "name": "蔬菜大棚",
       "brief": "打通它（补给线）",
       "waves": 13,
       "difficulty": 2.88,
@@ -7548,7 +7467,6 @@
       "diamondReward": 165,
       "wallHp": 37,
       "unlockAfter": "S3-38",
-      "bossId": "boss_flame_lord",
       "enemyWaves": [
         [
           "enemy_flame",
@@ -7607,7 +7525,6 @@
           "enemy_lizard"
         ],
         [
-          "BOSS",
           "enemy_bandage",
           "enemy_antenna",
           "enemy_mummy"
@@ -7617,7 +7534,7 @@
     },
     {
       "id": "S3-40",
-      "name": "第14章 · 首领来袭 · 140",
+      "name": "补给线",
       "brief": "打通它（补给线）",
       "waves": 14,
       "difficulty": 2.9,
@@ -7695,7 +7612,7 @@
     },
     {
       "id": "S3-41",
-      "name": "第15章 · 首领来袭 · 141",
+      "name": "一半的路",
       "brief": "一半的路，一半的希望（中点）",
       "waves": 14,
       "difficulty": 2.92,
@@ -7703,7 +7620,6 @@
       "diamondReward": 170,
       "wallHp": 37,
       "unlockAfter": "S3-40",
-      "bossId": "boss_flame_lord",
       "enemyWaves": [
         [
           "enemy_timid",
@@ -7765,7 +7681,6 @@
           "enemy_puppet"
         ],
         [
-          "BOSS",
           "enemy_tennis",
           "enemy_tennis"
         ]
@@ -7774,7 +7689,7 @@
     },
     {
       "id": "S3-42",
-      "name": "第15章 · 首领来袭 · 142",
+      "name": "里程标",
       "brief": "一半的路，一半的希望（中点）",
       "waves": 14,
       "difficulty": 2.93,
@@ -7782,7 +7697,6 @@
       "diamondReward": 170,
       "wallHp": 37,
       "unlockAfter": "S3-41",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_clown",
@@ -7843,7 +7757,6 @@
           "enemy_giant"
         ],
         [
-          "BOSS",
           "enemy_bomber",
           "enemy_antenna",
           "enemy_flame2"
@@ -7853,7 +7766,7 @@
     },
     {
       "id": "S3-43",
-      "name": "第15章 · 首领来袭 · 143",
+      "name": "夹击风暴",
       "brief": "一半的路，一半的希望（中点）",
       "waves": 14,
       "difficulty": 2.95,
@@ -7932,7 +7845,7 @@
     },
     {
       "id": "S3-44",
-      "name": "第15章 · 首领来袭 · 144",
+      "name": "路口吞噬",
       "brief": "一半的路，一半的希望（中点）",
       "waves": 15,
       "difficulty": 2.96,
@@ -8016,7 +7929,7 @@
     },
     {
       "id": "S3-45",
-      "name": "第15章 · 首领来袭 · 145",
+      "name": "中点看守",
       "brief": "一半的路，一半的希望（中点）",
       "waves": 14,
       "difficulty": 2.97,
@@ -8093,7 +8006,7 @@
     },
     {
       "id": "S3-46",
-      "name": "第15章 · 防线 · 146",
+      "name": "一半的希望",
       "brief": "一半的路，一半的希望（中点）",
       "waves": 14,
       "difficulty": 2.99,
@@ -8170,7 +8083,7 @@
     },
     {
       "id": "S3-47",
-      "name": "第15章 · 首领来袭 · 147",
+      "name": "终点开垦",
       "brief": "一半的路，一半的希望（中点）",
       "waves": 14,
       "difficulty": 3,
@@ -8252,7 +8165,7 @@
     },
     {
       "id": "S3-48",
-      "name": "第15章 · 首领来袭 · 148",
+      "name": "先锋的旗帜",
       "brief": "一半的路，一半的希望（中点）",
       "waves": 14,
       "difficulty": 3.02,
@@ -8260,7 +8173,6 @@
       "diamondReward": 175,
       "wallHp": 38,
       "unlockAfter": "S3-47",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_mummy",
@@ -8322,7 +8234,6 @@
           "enemy_heavy"
         ],
         [
-          "BOSS",
           "enemy_fish",
           "enemy_clown"
         ]
@@ -8331,7 +8242,7 @@
     },
     {
       "id": "S3-49",
-      "name": "第15章 · 首领来袭 · 149",
+      "name": "另一半",
       "brief": "一半的路，一半的希望（中点）",
       "waves": 14,
       "difficulty": 3.04,
@@ -8339,7 +8250,6 @@
       "diamondReward": 175,
       "wallHp": 38,
       "unlockAfter": "S3-48",
-      "bossId": "boss_flame_lord",
       "enemyWaves": [
         [
           "enemy_nurse",
@@ -8398,7 +8308,6 @@
           "enemy_tennis"
         ],
         [
-          "BOSS",
           "enemy_fish",
           "enemy_flyer"
         ]
@@ -8407,7 +8316,7 @@
     },
     {
       "id": "S3-50",
-      "name": "第15章 · 首领来袭 · 150",
+      "name": "中点",
       "brief": "第 150 关。品阶 15 的装备在此掉落。",
       "waves": 15,
       "difficulty": 3.05,
@@ -8490,7 +8399,7 @@
     },
     {
       "id": "S4-01",
-      "name": "第16章 · 首领来袭 · 151",
+      "name": "核心轮廓",
       "brief": "瘟疫的源头近在眼前（核心外围）",
       "waves": 14,
       "difficulty": 3.07,
@@ -8498,7 +8407,6 @@
       "diamondReward": 180,
       "wallHp": 38,
       "unlockAfter": "S3-50",
-      "bossId": "boss_pioneer",
       "enemyWaves": [
         [
           "enemy_flyer",
@@ -8562,7 +8470,6 @@
           "enemy_bandage"
         ],
         [
-          "BOSS",
           "enemy_timid",
           "enemy_polevault"
         ]
@@ -8571,7 +8478,7 @@
     },
     {
       "id": "S4-02",
-      "name": "第16章 · 首领来袭 · 152",
+      "name": "被重塑的城",
       "brief": "瘟疫的源头近在眼前（核心外围）",
       "waves": 14,
       "difficulty": 3.08,
@@ -8579,7 +8486,6 @@
       "diamondReward": 180,
       "wallHp": 39,
       "unlockAfter": "S4-01",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_frostbeast",
@@ -8641,7 +8547,6 @@
           "enemy_driller"
         ],
         [
-          "BOSS",
           "enemy_runner",
           "enemy_driller"
         ]
@@ -8650,7 +8555,7 @@
     },
     {
       "id": "S4-03",
-      "name": "第16章 · 首领来袭 · 153",
+      "name": "心跳巨魔",
       "brief": "瘟疫的源头近在眼前（核心外围）",
       "waves": 14,
       "difficulty": 3.09,
@@ -8727,7 +8632,7 @@
     },
     {
       "id": "S4-04",
-      "name": "第16章 · 首领来袭 · 154",
+      "name": "地震仪破解",
       "brief": "瘟疫的源头近在眼前（核心外围）",
       "waves": 15,
       "difficulty": 3.11,
@@ -8809,7 +8714,7 @@
     },
     {
       "id": "S4-05",
-      "name": "第16章 · 首领来袭 · 155",
+      "name": "墙头吞噬",
       "brief": "瘟疫的源头近在眼前（核心外围）",
       "waves": 15,
       "difficulty": 3.13,
@@ -8890,7 +8795,7 @@
     },
     {
       "id": "S4-06",
-      "name": "第16章 · 首领来袭 · 156",
+      "name": "高墙下",
       "brief": "瘟疫的源头近在眼前（核心外围）",
       "waves": 16,
       "difficulty": 3.14,
@@ -8898,7 +8803,6 @@
       "diamondReward": 185,
       "wallHp": 39,
       "unlockAfter": "S4-05",
-      "bossId": "boss_storm",
       "enemyWaves": [
         [
           "enemy_basic",
@@ -8966,7 +8870,6 @@
           "enemy_flame"
         ],
         [
-          "BOSS",
           "enemy_clown",
           "enemy_bandage"
         ]
@@ -8975,7 +8878,7 @@
     },
     {
       "id": "S4-07",
-      "name": "第16章 · 防线 · 157",
+      "name": "河底深海",
       "brief": "瘟疫的源头近在眼前（核心外围）",
       "waves": 15,
       "difficulty": 3.16,
@@ -8983,7 +8886,7 @@
       "diamondReward": 185,
       "wallHp": 39,
       "unlockAfter": "S4-06",
-      "bossId": null,
+      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_giant",
@@ -9051,6 +8954,7 @@
           "enemy_runner"
         ],
         [
+          "BOSS",
           "enemy_basic",
           "enemy_giant"
         ]
@@ -9059,7 +8963,7 @@
     },
     {
       "id": "S4-08",
-      "name": "第16章 · 首领来袭 · 158",
+      "name": "护城河",
       "brief": "瘟疫的源头近在眼前（核心外围）",
       "waves": 15,
       "difficulty": 3.17,
@@ -9067,7 +8971,6 @@
       "diamondReward": 185,
       "wallHp": 39,
       "unlockAfter": "S4-07",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_clown",
@@ -9134,7 +9037,6 @@
           "enemy_bandage"
         ],
         [
-          "BOSS",
           "enemy_heavy",
           "enemy_bomber",
           "enemy_shark"
@@ -9144,7 +9046,7 @@
     },
     {
       "id": "S4-09",
-      "name": "第16章 · 首领来袭 · 159",
+      "name": "墙下的东西",
       "brief": "瘟疫的源头近在眼前（核心外围）",
       "waves": 15,
       "difficulty": 3.18,
@@ -9152,7 +9054,6 @@
       "diamondReward": 185,
       "wallHp": 39,
       "unlockAfter": "S4-08",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_lizard",
@@ -9219,7 +9120,6 @@
           "enemy_vampire"
         ],
         [
-          "BOSS",
           "enemy_tomb",
           "enemy_bandage"
         ]
@@ -9228,7 +9128,7 @@
     },
     {
       "id": "S4-10",
-      "name": "第16章 · 防线 · 160",
+      "name": "核心外围",
       "brief": "瘟疫的源头近在眼前（核心外围）",
       "waves": 15,
       "difficulty": 3.2,
@@ -9236,7 +9136,7 @@
       "diamondReward": 190,
       "wallHp": 40,
       "unlockAfter": "S4-09",
-      "bossId": null,
+      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_fish",
@@ -9302,6 +9202,7 @@
           "enemy_vampire"
         ],
         [
+          "BOSS",
           "enemy_flame",
           "enemy_bandage",
           "enemy_bandage"
@@ -9311,7 +9212,7 @@
     },
     {
       "id": "S4-11",
-      "name": "第17章 · 首领来袭 · 161",
+      "name": "最黑暗的时刻",
       "brief": "最黑暗的时刻（黎明前）",
       "waves": 15,
       "difficulty": 3.21,
@@ -9319,7 +9220,6 @@
       "diamondReward": 190,
       "wallHp": 40,
       "unlockAfter": "S4-10",
-      "bossId": "boss_gluttony",
       "enemyWaves": [
         [
           "enemy_frostbeast",
@@ -9387,7 +9287,6 @@
           "enemy_shark"
         ],
         [
-          "BOSS",
           "enemy_heavy",
           "enemy_boar"
         ]
@@ -9396,7 +9295,7 @@
     },
     {
       "id": "S4-12",
-      "name": "第17章 · 首领来袭 · 162",
+      "name": "塔顶",
       "brief": "最黑暗的时刻（黎明前）",
       "waves": 16,
       "difficulty": 3.23,
@@ -9404,7 +9303,6 @@
       "diamondReward": 190,
       "wallHp": 40,
       "unlockAfter": "S4-11",
-      "bossId": "boss_storm",
       "enemyWaves": [
         [
           "enemy_puppet",
@@ -9476,7 +9374,6 @@
           "enemy_vampire"
         ],
         [
-          "BOSS",
           "enemy_runner",
           "enemy_puppet",
           "enemy_runner"
@@ -9486,7 +9383,7 @@
     },
     {
       "id": "S4-13",
-      "name": "第17章 · 首领来袭 · 163",
+      "name": "黑暗看守",
       "brief": "最黑暗的时刻（黎明前）",
       "waves": 15,
       "difficulty": 3.25,
@@ -9566,7 +9463,7 @@
     },
     {
       "id": "S4-14",
-      "name": "第17章 · 首领来袭 · 164",
+      "name": "集结吞噬",
       "brief": "最黑暗的时刻（黎明前）",
       "waves": 15,
       "difficulty": 3.26,
@@ -9649,7 +9546,7 @@
     },
     {
       "id": "S4-15",
-      "name": "第17章 · 首领来袭 · 165",
+      "name": "塔下风暴",
       "brief": "最黑暗的时刻（黎明前）",
       "waves": 15,
       "difficulty": 3.28,
@@ -9731,7 +9628,7 @@
     },
     {
       "id": "S4-16",
-      "name": "第17章 · 首领来袭 · 166",
+      "name": "佣兵集结",
       "brief": "最黑暗的时刻（黎明前）",
       "waves": 15,
       "difficulty": 3.29,
@@ -9739,7 +9636,6 @@
       "diamondReward": 195,
       "wallHp": 40,
       "unlockAfter": "S4-15",
-      "bossId": "boss_breaker",
       "enemyWaves": [
         [
           "enemy_nurse",
@@ -9806,7 +9702,6 @@
           "enemy_antenna"
         ],
         [
-          "BOSS",
           "enemy_bomber",
           "enemy_timid",
           "enemy_polevault"
@@ -9816,7 +9711,7 @@
     },
     {
       "id": "S4-17",
-      "name": "第17章 · 首领来袭 · 167",
+      "name": "塔尖吞噬",
       "brief": "最黑暗的时刻（黎明前）",
       "waves": 15,
       "difficulty": 3.3,
@@ -9824,7 +9719,7 @@
       "diamondReward": 195,
       "wallHp": 40,
       "unlockAfter": "S4-16",
-      "bossId": "boss_storm",
+      "bossId": "boss_gluttony",
       "enemyWaves": [
         [
           "enemy_shark",
@@ -9900,7 +9795,7 @@
     },
     {
       "id": "S4-18",
-      "name": "第17章 · 首领来袭 · 168",
+      "name": "黎明",
       "brief": "最黑暗的时刻（黎明前）",
       "waves": 17,
       "difficulty": 3.32,
@@ -9908,7 +9803,6 @@
       "diamondReward": 195,
       "wallHp": 41,
       "unlockAfter": "S4-17",
-      "bossId": "boss_pioneer",
       "enemyWaves": [
         [
           "enemy_flame2",
@@ -9983,7 +9877,6 @@
           "enemy_flame"
         ],
         [
-          "BOSS",
           "enemy_flyer",
           "enemy_tennis"
         ]
@@ -9992,7 +9885,7 @@
     },
     {
       "id": "S4-19",
-      "name": "第17章 · 首领来袭 · 169",
+      "name": "第一缕光",
       "brief": "最黑暗的时刻（黎明前）",
       "waves": 16,
       "difficulty": 3.33,
@@ -10000,7 +9893,6 @@
       "diamondReward": 195,
       "wallHp": 41,
       "unlockAfter": "S4-18",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_driller",
@@ -10070,7 +9962,6 @@
           "enemy_vampire"
         ],
         [
-          "BOSS",
           "enemy_vampire",
           "enemy_bucket",
           "enemy_bandage"
@@ -10080,7 +9971,7 @@
     },
     {
       "id": "S4-20",
-      "name": "第17章 · 首领来袭 · 170",
+      "name": "黎明前",
       "brief": "第 170 关。品阶 17 的装备在此掉落。",
       "waves": 16,
       "difficulty": 3.35,
@@ -10171,7 +10062,7 @@
     },
     {
       "id": "S4-21",
-      "name": "第18章 · 首领来袭 · 171",
+      "name": "脉动的墙",
       "brief": "进入它的心脏（核心区）",
       "waves": 16,
       "difficulty": 3.37,
@@ -10179,7 +10070,6 @@
       "diamondReward": 200,
       "wallHp": 41,
       "unlockAfter": "S4-20",
-      "bossId": "boss_breaker",
       "enemyWaves": [
         [
           "enemy_flyer",
@@ -10249,7 +10139,6 @@
           "enemy_lizard"
         ],
         [
-          "BOSS",
           "enemy_basic",
           "enemy_boar"
         ]
@@ -10258,7 +10147,7 @@
     },
     {
       "id": "S4-22",
-      "name": "第18章 · 首领来袭 · 172",
+      "name": "瘟疫血管",
       "brief": "进入它的心脏（核心区）",
       "waves": 16,
       "difficulty": 3.38,
@@ -10266,7 +10155,6 @@
       "diamondReward": 200,
       "wallHp": 41,
       "unlockAfter": "S4-21",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_boar",
@@ -10337,7 +10225,6 @@
           "enemy_heavy"
         ],
         [
-          "BOSS",
           "enemy_flame2",
           "enemy_bandage"
         ]
@@ -10346,7 +10233,7 @@
     },
     {
       "id": "S4-23",
-      "name": "第18章 · 首领来袭 · 173",
+      "name": "入口风暴",
       "brief": "进入它的心脏（核心区）",
       "waves": 16,
       "difficulty": 3.39,
@@ -10432,7 +10319,7 @@
     },
     {
       "id": "S4-24",
-      "name": "第18章 · 首领来袭 · 174",
+      "name": "心脏烈焰",
       "brief": "进入它的心脏（核心区）",
       "waves": 17,
       "difficulty": 3.41,
@@ -10525,7 +10412,7 @@
     },
     {
       "id": "S4-25",
-      "name": "第18章 · 首领来袭 · 175",
+      "name": "井口吞噬",
       "brief": "进入它的心脏（核心区）",
       "waves": 16,
       "difficulty": 3.42,
@@ -10614,7 +10501,7 @@
     },
     {
       "id": "S4-26",
-      "name": "第18章 · 首领来袭 · 176",
+      "name": "心脏方向",
       "brief": "进入它的心脏（核心区）",
       "waves": 16,
       "difficulty": 3.44,
@@ -10622,7 +10509,6 @@
       "diamondReward": 205,
       "wallHp": 42,
       "unlockAfter": "S4-25",
-      "bossId": "boss_leviathan",
       "enemyWaves": [
         [
           "enemy_timid",
@@ -10693,7 +10579,6 @@
           "enemy_tennis"
         ],
         [
-          "BOSS",
           "enemy_puppet",
           "enemy_flame",
           "enemy_lizard"
@@ -10703,7 +10588,7 @@
     },
     {
       "id": "S4-27",
-      "name": "第18章 · 首领来袭 · 177",
+      "name": "井边烈焰",
       "brief": "进入它的心脏（核心区）",
       "waves": 16,
       "difficulty": 3.46,
@@ -10788,7 +10673,7 @@
     },
     {
       "id": "S4-28",
-      "name": "第18章 · 首领来袭 · 178",
+      "name": "没有水的井",
       "brief": "进入它的心脏（核心区）",
       "waves": 16,
       "difficulty": 3.47,
@@ -10796,7 +10681,6 @@
       "diamondReward": 205,
       "wallHp": 42,
       "unlockAfter": "S4-27",
-      "bossId": "boss_breaker",
       "enemyWaves": [
         [
           "enemy_clown",
@@ -10869,7 +10753,6 @@
           "enemy_puppet"
         ],
         [
-          "BOSS",
           "enemy_polevault",
           "enemy_puppet"
         ]
@@ -10878,7 +10761,7 @@
     },
     {
       "id": "S4-29",
-      "name": "第18章 · 首领来袭 · 179",
+      "name": "涌出",
       "brief": "进入它的心脏（核心区）",
       "waves": 16,
       "difficulty": 3.49,
@@ -10886,7 +10769,6 @@
       "diamondReward": 205,
       "wallHp": 42,
       "unlockAfter": "S4-28",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_puppet",
@@ -10955,7 +10837,6 @@
           "enemy_bandage"
         ],
         [
-          "BOSS",
           "enemy_flame2",
           "enemy_antenna"
         ]
@@ -10964,7 +10845,7 @@
     },
     {
       "id": "S4-30",
-      "name": "第18章 · 首领来袭 · 180",
+      "name": "核心区",
       "brief": "进入它的心脏（核心区）",
       "waves": 17,
       "difficulty": 3.5,
@@ -11057,7 +10938,7 @@
     },
     {
       "id": "S4-31",
-      "name": "第19章 · 首领来袭 · 181",
+      "name": "三天三夜",
       "brief": "把源头埋回去（封井）",
       "waves": 16,
       "difficulty": 3.51,
@@ -11065,7 +10946,6 @@
       "diamondReward": 210,
       "wallHp": 42,
       "unlockAfter": "S4-30",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_tomb",
@@ -11135,7 +11015,6 @@
           "enemy_puppet"
         ],
         [
-          "BOSS",
           "enemy_tomb",
           "enemy_flame"
         ]
@@ -11144,7 +11023,7 @@
     },
     {
       "id": "S4-32",
-      "name": "第19章 · 首领来袭 · 182",
+      "name": "填井的石料",
       "brief": "把源头埋回去（封井）",
       "waves": 17,
       "difficulty": 3.53,
@@ -11152,7 +11031,6 @@
       "diamondReward": 210,
       "wallHp": 42,
       "unlockAfter": "S4-31",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_nurse",
@@ -11228,7 +11106,6 @@
           "enemy_runner"
         ],
         [
-          "BOSS",
           "enemy_basic",
           "enemy_lizard"
         ]
@@ -11237,7 +11114,7 @@
     },
     {
       "id": "S4-33",
-      "name": "第19章 · 首领来袭 · 183",
+      "name": "工程开垦",
       "brief": "把源头埋回去（封井）",
       "waves": 17,
       "difficulty": 3.54,
@@ -11330,7 +11207,7 @@
     },
     {
       "id": "S4-34",
-      "name": "第19章 · 首领来袭 · 184",
+      "name": "填井烈焰",
       "brief": "把源头埋回去（封井）",
       "waves": 17,
       "difficulty": 3.56,
@@ -11423,7 +11300,7 @@
     },
     {
       "id": "S4-35",
-      "name": "第19章 · 防线 · 185",
+      "name": "石场开垦",
       "brief": "把源头埋回去（封井）",
       "waves": 17,
       "difficulty": 3.58,
@@ -11431,7 +11308,7 @@
       "diamondReward": 215,
       "wallHp": 43,
       "unlockAfter": "S4-34",
-      "bossId": null,
+      "bossId": "boss_pioneer",
       "enemyWaves": [
         [
           "enemy_antenna",
@@ -11507,6 +11384,7 @@
           "enemy_bandage"
         ],
         [
+          "BOSS",
           "enemy_flame",
           "enemy_tomb"
         ]
@@ -11515,7 +11393,7 @@
     },
     {
       "id": "S4-36",
-      "name": "第19章 · 首领来袭 · 186",
+      "name": "第四天早上",
       "brief": "把源头埋回去（封井）",
       "waves": 18,
       "difficulty": 3.59,
@@ -11523,7 +11401,6 @@
       "diamondReward": 215,
       "wallHp": 43,
       "unlockAfter": "S4-35",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_bomber",
@@ -11600,7 +11477,6 @@
           "enemy_basic"
         ],
         [
-          "BOSS",
           "enemy_driller",
           "enemy_frostbeast"
         ]
@@ -11609,7 +11485,7 @@
     },
     {
       "id": "S4-37",
-      "name": "第19章 · 首领来袭 · 187",
+      "name": "鼓包吞噬",
       "brief": "把源头埋回去（封井）",
       "waves": 17,
       "difficulty": 3.6,
@@ -11701,7 +11577,7 @@
     },
     {
       "id": "S4-38",
-      "name": "第19章 · 首领来袭 · 188",
+      "name": "鼓起的包",
       "brief": "把源头埋回去（封井）",
       "waves": 17,
       "difficulty": 3.62,
@@ -11709,7 +11585,6 @@
       "diamondReward": 215,
       "wallHp": 43,
       "unlockAfter": "S4-37",
-      "bossId": "boss_flame_lord",
       "enemyWaves": [
         [
           "enemy_mummy",
@@ -11778,7 +11653,6 @@
           "enemy_driller"
         ],
         [
-          "BOSS",
           "enemy_bomber",
           "enemy_giant"
         ]
@@ -11787,7 +11661,7 @@
     },
     {
       "id": "S4-39",
-      "name": "第19章 · 首领来袭 · 189",
+      "name": "再次填埋",
       "brief": "把源头埋回去（封井）",
       "waves": 17,
       "difficulty": 3.63,
@@ -11795,7 +11669,6 @@
       "diamondReward": 215,
       "wallHp": 43,
       "unlockAfter": "S4-38",
-      "bossId": "boss_troll",
       "enemyWaves": [
         [
           "enemy_bandage",
@@ -11869,7 +11742,6 @@
           "enemy_bandage"
         ],
         [
-          "BOSS",
           "enemy_fish",
           "enemy_heavy"
         ]
@@ -11878,7 +11750,7 @@
     },
     {
       "id": "S4-40",
-      "name": "第19章 · 首领来袭 · 190",
+      "name": "封井",
       "brief": "把源头埋回去（封井）",
       "waves": 17,
       "difficulty": 3.65,
@@ -11971,7 +11843,7 @@
     },
     {
       "id": "S4-41",
-      "name": "第20章 · 首领来袭 · 191",
+      "name": "最后的路",
       "brief": "二百关，未完待续（里程碑）",
       "waves": 17,
       "difficulty": 3.67,
@@ -11979,7 +11851,6 @@
       "diamondReward": 220,
       "wallHp": 43,
       "unlockAfter": "S4-40",
-      "bossId": "boss_pioneer",
       "enemyWaves": [
         [
           "enemy_frostbeast",
@@ -12055,7 +11926,6 @@
           "enemy_timid"
         ],
         [
-          "BOSS",
           "enemy_boar",
           "enemy_shark",
           "enemy_giant"
@@ -12065,7 +11935,7 @@
     },
     {
       "id": "S4-42",
-      "name": "第20章 · 首领来袭 · 192",
+      "name": "二百关",
       "brief": "二百关，未完待续（里程碑）",
       "waves": 18,
       "difficulty": 3.68,
@@ -12073,7 +11943,6 @@
       "diamondReward": 220,
       "wallHp": 44,
       "unlockAfter": "S4-41",
-      "bossId": "boss_gluttony",
       "enemyWaves": [
         [
           "enemy_puppet",
@@ -12149,7 +12018,6 @@
           "enemy_nurse"
         ],
         [
-          "BOSS",
           "enemy_antenna",
           "enemy_tennis",
           "enemy_flyer"
@@ -12159,7 +12027,7 @@
     },
     {
       "id": "S4-43",
-      "name": "第20章 · 首领来袭 · 193",
+      "name": "第三次看守",
       "brief": "二百关，未完待续（里程碑）",
       "waves": 17,
       "difficulty": 3.7,
@@ -12251,7 +12119,7 @@
     },
     {
       "id": "S4-44",
-      "name": "第20章 · 首领来袭 · 194",
+      "name": "塔上破解",
       "brief": "二百关，未完待续（里程碑）",
       "waves": 17,
       "difficulty": 3.71,
@@ -12342,7 +12210,7 @@
     },
     {
       "id": "S4-45",
-      "name": "第20章 · 首领来袭 · 195",
+      "name": "塔下看守",
       "brief": "二百关，未完待续（里程碑）",
       "waves": 17,
       "difficulty": 3.72,
@@ -12436,7 +12304,7 @@
     },
     {
       "id": "S4-46",
-      "name": "第20章 · 首领来袭 · 196",
+      "name": "新地平线",
       "brief": "二百关，未完待续（里程碑）",
       "waves": 18,
       "difficulty": 3.74,
@@ -12444,7 +12312,6 @@
       "diamondReward": 225,
       "wallHp": 44,
       "unlockAfter": "S4-45",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_nurse",
@@ -12528,7 +12395,6 @@
           "enemy_bandage"
         ],
         [
-          "BOSS",
           "enemy_tennis",
           "enemy_flyer",
           "enemy_fish"
@@ -12538,7 +12404,7 @@
     },
     {
       "id": "S4-47",
-      "name": "第20章 · 首领来袭 · 197",
+      "name": "先锋巨魔",
       "brief": "二百关，未完待续（里程碑）",
       "waves": 18,
       "difficulty": 3.75,
@@ -12634,7 +12500,7 @@
     },
     {
       "id": "S4-48",
-      "name": "第20章 · 首领来袭 · 198",
+      "name": "新的阴影",
       "brief": "二百关，未完待续（里程碑）",
       "waves": 19,
       "difficulty": 3.77,
@@ -12642,7 +12508,6 @@
       "diamondReward": 225,
       "wallHp": 44,
       "unlockAfter": "S4-47",
-      "bossId": "boss_watcher",
       "enemyWaves": [
         [
           "enemy_nurse",
@@ -12725,7 +12590,6 @@
           "enemy_bandage"
         ],
         [
-          "BOSS",
           "enemy_frostbeast",
           "enemy_giant",
           "enemy_giant"
@@ -12735,7 +12599,7 @@
     },
     {
       "id": "S4-49",
-      "name": "第20章 · 首领来袭 · 199",
+      "name": "聚集",
       "brief": "二百关，未完待续（里程碑）",
       "waves": 18,
       "difficulty": 3.79,
@@ -12743,7 +12607,6 @@
       "diamondReward": 225,
       "wallHp": 44,
       "unlockAfter": "S4-48",
-      "bossId": "boss_breaker",
       "enemyWaves": [
         [
           "enemy_clown",
@@ -12821,7 +12684,6 @@
           "enemy_puppet"
         ],
         [
-          "BOSS",
           "enemy_timid",
           "enemy_runner"
         ]
@@ -12830,7 +12692,7 @@
     },
     {
       "id": "S4-50",
-      "name": "第20章 · 首领来袭 · 200",
+      "name": "里程碑",
       "brief": "第 200 关。品阶 20 的装备在此掉落。",
       "waves": 18,
       "difficulty": 3.8,
