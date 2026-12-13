@@ -145,6 +145,14 @@ export class EquipmentForgeSystem {
    * 生成装备（原版式属性容器）：部位+品阶+品质+roll 附加属性。
    * 掉落/合成/抽卡共用此入口。
    */
+  /** 可批量分解的品质（结算页"♻️ 分解白/蓝"）：仅白/蓝。绿及以上保留给玩家自己判断（用户决定） */
+  static BULK_SCRAP_QUALITIES = new Set(['white', 'blue']);
+
+  /** 该品质是否可被结算页批量分解 */
+  static isBulkScrapable(quality) {
+    return EquipmentForgeSystem.BULK_SCRAP_QUALITIES.has(quality);
+  }
+
   /**
    * 装备战力评分（v9.46 从 ForgePanel.score 下沉为引擎方法，供结算页批量比较复用——单一数据源）。
    * 与 GemSystem.gemPower 同锚点；v9.36 对齐原版：攻击力聚合，防御词条不计战力。

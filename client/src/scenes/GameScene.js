@@ -362,7 +362,7 @@ export class GameScene extends Phaser.Scene {
    * 给结算页的掉落条目预计算（v9.46）：
    *  - desc：部位 品质·阶 + 前 2 条词条（卡片一行放得下）
    *  - better：比当前穿戴件评分高（▲更强，可一键穿戴）
-   *  - scrapOk：白/蓝品质（可一键分解；紫以上保留给玩家自己判断）
+   *  - scrapOk：白/蓝品质（可一键分解；绿及以上保留给玩家自己判断）
    *  - compare：与当前穿戴的差值符号
    */
   _annotateLoot(loot) {
@@ -380,7 +380,7 @@ export class GameScene extends Phaser.Scene {
         desc: `${aff || '无词条'}  ⚡${mine}${cur ? ` (${mine >= theirs ? '+' : ''}${mine - theirs})` : ''}`,
         better: mine > theirs,
         compare: mine === theirs ? 0 : mine > theirs ? 1 : -1,
-        scrapOk: entry.quality === 'white' || entry.quality === 'green' || entry.quality === 'blue',
+        scrapOk: EquipmentForgeSystem.isBulkScrapable(entry.quality),
       };
     });
   }

@@ -52,4 +52,10 @@ describe('v9.46 掉落条目携带仓库 uid', () => {
     d0.affixes = [];
     expect(f.scoreEntry(d)).toBe(f.scoreEntry(d0));
   });
+
+  it('批量分解只含白/蓝：绿及以上保留（用户决定——绿色先留着）', () => {
+    for (const q of ['white', 'blue']) expect(EquipmentForgeSystem.isBulkScrapable(q), q).toBe(true);
+    for (const q of ['green', 'purple', 'orange', 'red', 'rainbow']) expect(EquipmentForgeSystem.isBulkScrapable(q), q).toBe(false);
+    expect(EquipmentForgeSystem.isBulkScrapable(undefined)).toBe(false);
+  });
 });

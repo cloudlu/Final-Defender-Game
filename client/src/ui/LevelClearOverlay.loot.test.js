@@ -50,7 +50,7 @@ function makeLoot(n = 37) {
   const qs = ['white', 'blue', 'purple', 'orange', 'white', 'green', 'blue'];
   return Array.from({ length: n }, (_, i) => ({
     id: `item_${i}`, name: `装备${i}`, uid: `e${i + 1}`, slot: slots[i % 6], quality: qs[i % 7], tier: 1 + (i % 3),
-    desc: `伤害+${i}%  ⚡${10 + i}`, better: i % 3 === 0, compare: i % 3 === 0 ? 1 : -1, scrapOk: ['white', 'green', 'blue'].includes(qs[i % 7]),
+    desc: `伤害+${i}%  ⚡${10 + i}`, better: i % 3 === 0, compare: i % 3 === 0 ? 1 : -1, scrapOk: ['white', 'blue'].includes(qs[i % 7]),
   }));
 }
 
@@ -113,7 +113,7 @@ describe('LevelClearOverlay 掉落分页与批量操作（v9.46）', () => {
     expect(ov._pending.every(l => !l.better)).toBe(true);
   });
 
-  it('批量"分解白/蓝"：只对 scrapOk 条目调 wear=false；紫/橙保留', () => {
+  it('批量"分解白/蓝"：只对 scrapOk 条目调 wear=false；绿/紫/橙保留', () => {
     const loot = makeLoot(14);
     const { created, calls, ov } = mk(loot);
     const expectN = loot.filter(l => l.scrapOk).length;
@@ -123,7 +123,7 @@ describe('LevelClearOverlay 掉落分页与批量操作（v9.46）', () => {
     expect(calls.length).toBe(expectN);
     expect(calls.every(([, w]) => w === false)).toBe(true);
     expect(ov._pending.every(l => !l.scrapOk)).toBe(true);
-    expect(ov._pending.some(l => l.quality === 'purple' || l.quality === 'orange')).toBe(true);
+    for (const q of ['green', 'purple', 'orange']) expect(ov._pending.some(l => l.quality === q), q).toBe(true);
   });
 
   it('"全入仓"：剩余全部以 keep 清掉待处理标记；显示"全部处理完毕"', () => {
