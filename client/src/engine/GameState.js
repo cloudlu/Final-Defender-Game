@@ -1067,9 +1067,12 @@ export class GameState {
     const mx = this.player.x + (slotIdx === 0 ? -0.72 : 0.72);
     const my = this.player.y - 0.3;
     const color = MERC_COLORS[merc.id] || 0xffaa44; // 单一数据源：MercenarySystem.MERC_COLORS（UI 造型共用）
+    // v9.37 弹体尺寸：主角基准弹在 v9.28 已收敛为 size=2，佣兵弹仍是旧值 4/5（渲染 2~2.5 倍粗），
+    // 观感喧宾夺主。改为 2.6 / 3.2（≈主角的 1.3~1.6 倍）：靠专属色+粗拖尾区分，不靠体积。
+    const MERC_SHOT_SIZE = 2.6, MERC_AOE_SIZE = 3.2;
     const fireAt = (t, dmg) => {
       this._createProjectile('merc', mx, my, t.col, t.row, {
-        damage: dmg, targetEnemy: null, color, size: 4, speed: 14, effect: merc.effect, // 稍慢+大弹体：玩家可感知的佣兵弹道
+        damage: dmg, targetEnemy: null, color, size: MERC_SHOT_SIZE, speed: 14, effect: merc.effect, // 稍慢：玩家可感知的佣兵弹道
       }).mercId = merc.id;
     };
     if (merc.type === 'spread') {
@@ -1083,7 +1086,7 @@ export class GameState {
       // 落点 aoe 结算由 _onProjectileEnd 的 p.aoe 分支统一处理
       const t = targets[0];
       this._createProjectile('merc', mx, my, t.col, t.row, {
-        damage: merc.damage, targetEnemy: null, color, size: 5, speed: 12, aoe: merc.aoe, effect: merc.effect,
+        damage: merc.damage, targetEnemy: null, color, size: MERC_AOE_SIZE, speed: 12, aoe: merc.aoe, effect: merc.effect,
       }).mercId = merc.id; // 供 UI 播放佣兵专属音色（v9.25）
     } else {
       fireAt(targets[0], merc.damage);
