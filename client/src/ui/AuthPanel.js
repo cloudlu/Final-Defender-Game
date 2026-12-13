@@ -4,7 +4,7 @@ import { AuthClient } from '../repository/AuthClient.js';
 /**
  * AuthPanel: 登录/注册门控（进主菜单前显示）。
  * - 登录成功 → onAuthed(username, slot)（MenuScene 据此加载该用户的存档槽）
- * - 预置账号：REDACTED / REDACTED
+ * - 无预置账号（v9.47c：此前登录页底部明文显示「预置账号：REDACTED / REDACTED」）
  */
 export class AuthPanel {
   constructor(scene, { onAuthed }) {
@@ -49,9 +49,6 @@ export class AuthPanel {
     mkBtn(cx - 110, 190, '登 录', 0x2277aa, () => this._submit('login'));
     mkBtn(cx + 110, 190, '注 册 新 账 号', 0x7766aa, () => this._submit('register'));
 
-    this.container.add(this.scene.add.text(cx, height - 40, '预置账号：REDACTED / REDACTED', {
-      fontSize: '11px', fill: '#556677', fontFamily: 'Arial',
-    }).setOrigin(0.5));
     // 首个输入框聚焦
     this.scene.time.delayedCall(100, () => this._userInput?.focus());
   }

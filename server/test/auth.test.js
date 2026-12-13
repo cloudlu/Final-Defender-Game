@@ -328,6 +328,31 @@ test('SaveService.listSlots 不再把 u1 这类用户槽过滤掉（此前 parse
   assert.deepEqual(await svc.listSlotsOf('../etc'), []); // 非法 id 直接空
 });
 
+// ===== v9.47 移除自动补种 =====
+test('v9.47c 无自动补种：全新数据目录启动后没有任何账号，固定密码REDACTED/REDACTED 登录失败', async () => {
+  // 隔离的全新数据目录（不碰本测试进程正在用的 TMP）
+  const fresh = fsSync.mkdtempSync(path.join(os.tmpdir(), 'lastline-noseed-'));
+  const prev = process.env.LASTLINE_DATA_DIR;
+  process.env.LASTLINE_DATA_DIR = fresh;
+  try {
+    // 数据目录是模块级常量——用 query 参数强制重新加载一份 AuthService
+    const mod = await import(`../src/services/AuthService.js?noseed=${Date.now()}`);
+    const svc = new mod.AuthService();
+    await svc._loadUsers(); // 此前这一步会 register('亮亮','test')
+    const db = await svc._loadUsers();
+    assert.deepEqual(Object.keys(db.users), [], '不应凭空出现任何账号');
+    assert.equal((await svc.login('亮亮', 'test')).success, false, '固定密码不得能登录');
+    assert.equal((await svc.login('亮亮', 'test')).error, '用户不存在');
+    // 正常注册仍然工作
+    const r = await svc.register('someone', 'pass1234');
+    assert.equal(r.success, true);
+    assert.equal((await svc.login('someone', 'pass1234')).success, true);
+  } finally {
+    if (prev === undefined) delete process.env.LASTLINE_DATA_DIR; else process.env.LASTLINE_DATA_DIR = prev;
+    await fs.rm(fresh, { recursive: true, force: true });
+  }
+});
+
 // ===== v9.47 登录限流 =====
 test('RateLimiter：窗口内失败达上限后 blocked，窗口过期自动恢复，reset 清零', async () => {
   const { RateLimiter } = await import('../src/middleware/rateLimit.js');

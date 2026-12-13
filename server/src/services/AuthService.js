@@ -63,7 +63,8 @@ export function _verifyToken(token) {
  * AuthService: 注册/登录（单机部署简化版）。
  * - 密码 sha256(salt + password) 哈希存储（非 HTTPS 环境下的合理基线；上 HTTPS 可再升级 bcrypt）
  * - 每用户独立存档槽：saves/<userId>.json（与旧 saves/1.json 兼容：playerId=1 即旧档）
- * - 预置账号：REDACTED / REDACTED（首次启动种子）
+ * - 无预置账号（v9.47c 移除自动补种：此前每次启动发现没有「亮亮」就以固定密码 test 创建——
+ *   删号后重启即复活、任何新部署都可被固定密码登录。测试号请用 /api/auth/register 正常注册）
  * - v9.13 登录签发 token（HMAC+7 天过期），客户端持久化；/api/auth/me 校验
  */
 export class AuthService {
@@ -78,10 +79,6 @@ export class AuthService {
       this._users = JSON.parse(raw);
     } catch {
       this._users = { nextId: 1, users: {} };
-    }
-    // 种子账号：REDACTED/REDACTED（服务端 UTF-8 JSON 原生支持中文；此前 ASCII 回避实为测试脚本编码误报）
-    if (!this._users.users['亮亮']) {
-      await this.register('REDACTED', 'REDACTED').catch(() => {});
     }
     return this._users;
   }
