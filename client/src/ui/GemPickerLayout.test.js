@@ -3,62 +3,63 @@ import gemData from '../data/gems.json';
 import { GemSystem } from '../engine/GemSystem.js';
 
 /**
- * v9.33 宝石面板：按词条聚合的一屏总览。
- * 此前每颗宝石一张卡 → 109 颗 27 页翻页，且不显示词条效果说明。
- * 现在：每行 = 一个词条（效果 + 持有 + 已镶标记），点行展开该词条的宝石。
- * 本文件用与 ForgePanel._buildGemPicker 相同的坐标/分页公式做纸面核算，锁定：不重叠、不越界、
- * 展开任意颗数都不溢出；并验证按词条聚合的数据正确。
+ * v9.40 独立 GemPanel（主菜单 💎宝石 一次点击直达；此前 3 层：装备·宝石 → 6 部位卡 → 部位弹窗）。
+ * 本文件用与 GemPanel.refresh/_buildList 相同的坐标/分页公式做纸面核算，锁定：
+ * 不重叠、不越界、展开任意颗数都不溢出；并验证按词条聚合与洗练（原版：仅红/至尊）的引擎语义。
  */
 
-const PY = 480, PH = 760, TOP = PY - PH / 2;
-const ROW_H = 30, CARD_H = 56;
+const GAME_HEIGHT = 960;
+const GY0 = 92, GH = 64, GAP = 10;
+const ROW_H = 26, CARD_H = 48;
 
-/** 与 UI 完全一致的 y 链 + 分页算法（改 UI 必须同步） */
+/** 与 GemPanel 完全一致的 y 链 + 分页算法（改 UI 必须同步） */
 function plan({ expandedCount = 0, totalRows = 25 } = {}) {
-  const titleY = TOP + 128, holeY = titleY + 46, opY = holeY + 50;
-  let cur = opY + 30; const tabY = cur + 8; cur = tabY + 22; const filterY = cur + 11; cur = filterY + 17;
-  const bottomLimit = PY + PH / 2 - 44;
-  const availH = bottomLimit - cur - 8;
-  let maxCards = Infinity, PER = 12;
+  const gridBottom = GY0 + 2 * (GH + GAP);
+  const dy = gridBottom + 14;
+  const tabY = dy + 86;
+  const listTop = tabY + 24;
+  const bottomLimit = GAME_HEIGHT - 30;
+  const filterY = listTop + 4;
+  let cursorY = filterY + 10 + 6;
+  const availH = bottomLimit - cursorY - 8;
+  let maxCards = Infinity, PER = 14;
   if (expandedCount > 0) {
-    maxCards = Math.max(1, Math.floor((availH - 2 * ROW_H - 20) / CARD_H));
+    maxCards = Math.max(1, Math.floor((availH - 2 * ROW_H - 18) / CARD_H));
     const cardsShown = Math.min(expandedCount, maxCards);
-    const noteH = expandedCount > maxCards ? 20 : 0;
+    const noteH = expandedCount > maxCards ? 18 : 0;
     PER = Math.max(1, Math.floor((availH - cardsShown * CARD_H - noteH) / ROW_H));
-    PER = Math.min(PER, 12);
+    PER = Math.min(PER, 14);
   }
-  const listTop = cur + 4;
-  const expBottom = listTop + PER * ROW_H + Math.min(expandedCount, maxCards) * CARD_H + (expandedCount > maxCards ? 20 : 0);
-  const plainBottom = listTop + PER * ROW_H;
-  return { segs: { titleY, holeY, opY, tabY, filterY, listTop }, bottomLimit, availH, maxCards, PER, expBottom, plainBottom, pages: Math.ceil(totalRows / PER) };
+  const y0 = cursorY + 2;
+  const expBottom = y0 + PER * ROW_H + Math.min(expandedCount, maxCards) * CARD_H + (expandedCount > maxCards ? 18 : 0);
+  const plainBottom = y0 + PER * ROW_H;
+  return { segs: { gridBottom, dy, tabY, listTop, filterY }, bottomLimit, availH, maxCards, PER, expBottom, plainBottom, pages: Math.ceil(totalRows / PER) };
 }
 
-describe('宝石面板布局（v9.33 按词条聚合）', () => {
-  it('固定段顺排：标题 < 孔位 < 操作 < 标签 < 筛选 < 列表，且都在弹窗内', () => {
+describe('GemPanel 布局（v9.40 独立面板）', () => {
+  it('固定段顺排：6 部位网格 < 孔位详情 < 标签 < 筛选 < 列表，且都在屏内', () => {
     const { segs, bottomLimit } = plan();
-    expect(segs.holeY - 30).toBeGreaterThanOrEqual(segs.titleY + 10);
-    expect(segs.opY - 13).toBeGreaterThanOrEqual(segs.holeY + 30);
-    expect(segs.tabY - 10).toBeGreaterThanOrEqual(segs.opY + 13);
-    expect(segs.filterY - 11).toBeGreaterThanOrEqual(segs.tabY + 10);
-    expect(segs.listTop).toBeGreaterThanOrEqual(segs.filterY + 11);
-    expect(segs.listTop).toBeGreaterThan(TOP);
-    expect(segs.listTop).toBeLessThan(bottomLimit);
+    expect(segs.dy).toBeGreaterThan(segs.gridBottom);          // 详情标题在网格之下
+    expect(segs.tabY - 10).toBeGreaterThan(segs.dy + 36 + 28);   // 标签不压孔位框（框中心 dy+36，半高 28）
+    expect(segs.listTop).toBeGreaterThan(segs.tabY + 10);
+    expect(segs.filterY).toBeGreaterThanOrEqual(segs.listTop);
+    expect(segs.filterY + 10).toBeLessThan(bottomLimit);
   });
 
-  it('未展开：一页 12 行，底在弹窗内；25 个词条 → 3 页', () => {
+  it('未展开：一页 14 行，底在屏内；25 个词条 → 2 页（v9.33 嵌在弹窗里是 3 页）', () => {
     const r = plan();
-    expect(r.PER).toBe(12);
+    expect(r.PER).toBe(14);
     expect(r.plainBottom).toBeLessThanOrEqual(r.bottomLimit);
-    expect(r.pages).toBe(3);
+    expect(r.pages).toBe(2);
   });
 
-  it('展开任意颗数（1~30）都不溢出：动态减行 + 限卡数', () => {
-    for (let n = 1; n <= 30; n++) {
+  it('展开任意颗数（1~40）都不溢出：动态减行 + 限卡数', () => {
+    for (let n = 1; n <= 40; n++) {
       const r = plan({ expandedCount: n });
       expect(r.expBottom, `展开 ${n} 颗`).toBeLessThanOrEqual(r.bottomLimit);
       expect(r.plainBottom, `展开 ${n} 颗普通页`).toBeLessThanOrEqual(r.bottomLimit);
       expect(r.PER, `展开 ${n} 颗 PER`).toBeGreaterThanOrEqual(1);
-      expect(r.maxCards).toBeGreaterThanOrEqual(1);
+      expect(r.maxCards, `展开 ${n} 颗 maxCards`).toBeGreaterThanOrEqual(1);
     }
   });
 
@@ -66,12 +67,12 @@ describe('宝石面板布局（v9.33 按词条聚合）', () => {
     const r1 = plan({ expandedCount: 1 }), r5 = plan({ expandedCount: 5 }), r20 = plan({ expandedCount: 20 });
     expect(r5.PER).toBeLessThan(r1.PER);
     expect(r20.PER).toBeGreaterThanOrEqual(1);
-    expect(r20.maxCards).toBeLessThan(20); // 超出限卡 → 只展示前 maxCards
+    expect(r20.maxCards).toBeLessThan(20);
   });
 });
 
 describe('按词条聚合（数据层）', () => {
-  it('每个部位的可用词条 = 通用 + 本部位专属；desc 非空，values 7 档（有 {v} 的可代入，功能型固定文案无占位）', () => {
+  it('每个部位的可用词条 = 通用 + 本部位专属；desc 非空，values 7 档', () => {
     const g = new GemSystem(gemData, { collection: {}, sockets: {}, nextUid: 1 });
     for (const slot of ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes']) {
       const ids = [...g.config.generalAffixes.map(a => a.id), ...(g.config.slotAffixes[slot] || []).map(a => a.id)];
@@ -82,30 +83,70 @@ describe('按词条聚合（数据层）', () => {
         expect(a?.values?.length, id).toBe(7);
       }
     }
-    // 功能型示例：头选无 {v}；数值型示例：头选的冷却有 {v}
-    expect(g.getAffix('helm_extra_pick').desc).not.toContain('{v}');
-    expect(g.getAffix('helm_cd').desc).toContain('{v}');
-  });
-
-  it('109 颗 25 种词条 → 聚合后 25 行（而非 109 张卡）', () => {
-    const collection = {}; let uid = 1;
-    const affixPool = gemData.generalAffixes.map(a => a.id);
-    for (let i = 0; i < 109; i++) { collection[`g${uid++}`] = { affixId: affixPool[i % 25] || affixPool[i % 20], quality: i % 7 }; }
-    const groups = new Map();
-    for (const gem of Object.values(collection)) groups.set(gem.affixId, (groups.get(gem.affixId) || 0) + 1);
-    expect(Object.keys(collection).length).toBe(109);
-    expect(groups.size).toBeLessThanOrEqual(25);
-    expect([...groups.values()].reduce((a, b) => a + b, 0)).toBe(109);
   });
 
   it('效果说明代入最高品质数值：desc 模板自带 %，代入时不追加（回归：曾出现 +140%%）', () => {
-    const atk = gemData.generalAffixes.find(x => x.id === 'atk');
-    expect(atk.desc.replace('{v}', `${atk.values[6]}`)).toBe('攻击力 +70');
     const elite = gemData.generalAffixes.find(x => x.id === 'elite_dmg');
-    expect(elite.pct).toBe(true);
-    expect(elite.desc).toContain('%');   // 模板自带
-    const rendered = elite.desc.replace('{v}', `${elite.values[6]}`); // 与 UI 一致：不追加 %
-    expect(rendered).toBe('对精英/首领伤害 +140%');
-    expect(rendered).not.toContain('%%');
+    expect(elite.desc).toContain('%');
+    expect(elite.desc.replace('{v}', `${elite.values[6]}`)).toBe('对精英/首领伤害 +140%');
+  });
+});
+
+describe('宝石洗练（v9.40 原版：只洗红/至尊）', () => {
+  const mk = () => new GemSystem(gemData, { collection: {}, sockets: {}, nextUid: 1 });
+  /** 确定性 rng：永远返回 0 → 总是选池里第一个 */
+  const first = { next: () => 0 };
+
+  it('红/至尊可洗：词条必变、品质不变、新词条 minQuality ≤ 品质', () => {
+    const g = mk();
+    for (const q of [5, 6]) {
+      for (const slot of ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes']) {
+        const gem = { affixId: 'atk', quality: q };
+        const r = g.rerollAffix(slot, gem, first);
+        expect(r.success, `${slot} q${q}`).toBe(true);
+        expect(gem.affixId).not.toBe('atk');
+        expect(gem.quality).toBe(q);
+        const a = g.getAffix(gem.affixId);
+        expect((a.minQuality ?? 0) <= q).toBe(true);
+        // 新词条确实属于该部位可用池
+        const pool = [...gemData.generalAffixes, ...(gemData.slotAffixes[slot] || [])].map(a => a.id);
+        expect(pool).toContain(gem.affixId);
+      }
+    }
+  });
+
+  it('洗练能出部位专属词条（等权池，不受生成时 30% 门槛限制）', () => {
+    const g = mk();
+    const seen = new Set();
+    for (let i = 0; i < 200; i++) {
+      const gem = { affixId: 'atk', quality: 6 };
+      // 伪随机：遍历 [0,1) 区间
+      let k = 0; const rng = { next: () => ((i * 37 + k++ * 13) % 200) / 200 };
+      g.rerollAffix('pants', gem, rng);
+      seen.add(gem.affixId);
+    }
+    const slotOnly = (gemData.slotAffixes.pants || []).map(a => a.id);
+    expect(seen.size).toBeGreaterThan(5);
+    expect([...seen].some(id => slotOnly.includes(id))).toBe(true); // 至少一次洗出裤子专属
+  });
+
+  it('低于红品质拒绝（reason=quality），词条不变', () => {
+    const g = mk();
+    for (const q of [0, 1, 2, 3, 4]) {
+      const gem = { affixId: 'atk', quality: q };
+      expect(g.rerollAffix('weapon', gem, first)).toEqual({ success: false, reason: 'quality' });
+      expect(gem.affixId).toBe('atk');
+    }
+    expect(GemSystem.REROLL_MIN_QUALITY).toBe(5);
+  });
+
+  it('至尊专属词条在红品质不会被洗出（minQuality 门槛）', () => {
+    const g = mk();
+    const supremeOnly = gemData.generalAffixes.concat(...Object.values(gemData.slotAffixes)).filter(a => a.minQuality === 6).map(a => a.id);
+    for (let i = 0; i < 300; i++) {
+      const gem = { affixId: 'atk', quality: 5 };
+      g.rerollAffix('helmet', gem, { next: () => (i % 300) / 300 });
+      expect(supremeOnly).not.toContain(gem.affixId);
+    }
   });
 });

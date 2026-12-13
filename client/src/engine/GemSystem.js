@@ -61,6 +61,31 @@ export class GemSystem {
     return { uid, affixId: affix.id, quality };
   }
 
+  /**
+   * 洗练（v9.40 原版对齐：只洗红/至尊）：重掷词条类型，品质不变。
+   * 池 = 通用 + 本部位专属，**等权**（不设生成时的 30% 专属门槛——洗练的意义正是定向刷出专属词条），
+   * 且新词条 minQuality ≤ 当前品质（不会洗成"品质不足无效果"的废词条）。排除当前词条，保证一定变化。
+   * @param {string} slot 宝石所在部位（决定专属池）
+   * @param {{affixId:string, quality:number}} gem
+   * @param {{next?:Function}} [rng]
+   * @returns {{success:true, from:string, to:string, affixId:string}|{success:false, reason:'quality'|'no_alt'|'unknown'}}
+   */
+  rerollAffix(slot, gem, rng = null) {
+    if (!gem || !this._affix(gem.affixId)) return { success: false, reason: 'unknown' };
+    if (gem.quality < GemSystem.REROLL_MIN_QUALITY) return { success: false, reason: 'quality' };
+    const q = gem.quality;
+    const slotPool = (this.config.slotAffixes?.[slot] || []);
+    const pool = [...this.config.generalAffixes, ...slotPool].filter(a => (a.minQuality ?? 0) <= q && a.id !== gem.affixId);
+    if (pool.length === 0) return { success: false, reason: 'no_alt' };
+    const pick = pool[Math.floor((rng?.next?.() ?? Math.random()) * pool.length)];
+    const from = this._affix(gem.affixId)?.name || gem.affixId;
+    gem.affixId = pick.id;
+    return { success: true, from, to: pick.name, affixId: pick.id };
+  }
+
+  /** 可洗练的最小品质：红（5）。原版：只洗红/至尊 */
+  static REROLL_MIN_QUALITY = 5;
+
   gemValue(gem) {
     const affix = this._affix(gem.affixId);
     return affix ? (affix.values[gem.quality] ?? affix.values[0]) : 0;

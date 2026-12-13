@@ -19,6 +19,7 @@ import { AuthPanel } from '../ui/AuthPanel.js';
 import { AccountPanel } from '../ui/AccountPanel.js';
 import { GachaPanel } from '../ui/GachaPanel.js';
 import { ForgePanel } from '../ui/ForgePanel.js';
+import { GemPanel } from '../ui/GemPanel.js';
 import { TavernPanel } from '../ui/TavernPanel.js';
 import { DailyPanel } from '../ui/DailyPanel.js';
 import { VipPanel } from '../ui/VipPanel.js';
@@ -81,9 +82,11 @@ export class MenuScene extends Phaser.Scene {
     // 面板自带的 DOM 输入框挂在 body 上不随场景销毁，一并清掉
     this._domCleanup();
     this._forgePanel = this._gachaPanel = this._tavernPanel = this._accountPanel = null;
+    this._gemPanel = null;
     this._dailyPanel = this._storyPanel = this._vanguardPanel = this._vipPanel = null;
     this._upgradeContainer = null;
     this.vipBtn = this.vipBtnText = null;
+    this.menuPowerText = null;
 
 
     // 菜单背景：复用战场背景图（有夜空/城市剪影/月亮），加深色遮罩保证文字可读
@@ -213,15 +216,16 @@ export class MenuScene extends Phaser.Scene {
       this.add.text(segX[1], resY, `💎 ${this.globalUpgrades.save.diamond || 0}`, {
         fontSize: '13px', fill: '#88ccff', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0.5);
-      this.add.text(segX[2], resY, `⚡ 战力 ${lightState.getTotalPower()}`, {
+      this.menuPowerText = this.add.text(segX[2], resY, `⚡ 战力 ${lightState.getTotalPower()}`, {
         fontSize: '13px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0.5);
     }
 
-    // --- 主行按钮 ×4（等宽 118，间距 8：总宽 4×118+3×8=496 ≤ 540）---
+    // --- 主行按钮 ×5（v9.40：宝石从"装备·宝石"拆出为独立入口，主菜单一次点击直达；
+    //     此前 3 层：装备·宝石 → 6 部位卡 → 部位弹窗 → 宝石孔。等宽 100，间距 8：5×100+4×8=532 ≤ 540）---
     const mkMainBtn = (idx, w, label, color, onClick) => {
-      const total = 4 * 118 + 3 * 8;
-      const x = cx - total / 2 + 118 / 2 + idx * (118 + 8);
+      const total = 5 * 100 + 4 * 8;
+      const x = cx - total / 2 + 100 / 2 + idx * (100 + 8);
       const b = this.add.rectangle(x, mainBtnY, w, 34, color).setInteractive({ useHandCursor: true });
       this.add.text(x, mainBtnY, label, {
         fontSize: '12.5px', fill: '#ffffff', fontFamily: 'Arial', fontStyle: 'bold',
@@ -229,24 +233,17 @@ export class MenuScene extends Phaser.Scene {
       b.on('pointerdown', onClick);
       return b;
     };
-    mkMainBtn(0, 118, '🔧 装备·宝石', 0x3377aa, () => {
-      if (this._forgePanel) return;
-      this._forgePanel = new ForgePanel(this, this.forgeSystem, this.globalUpgrades.save, {
-        gemSystem: this.gemSystem,
-        vipSystem: this.vipSystem, // VIP 洗练折扣
-        onClose: () => { this._forgePanel = null; },
-        onPersist: () => this._persistGlobalMenuSave(),
-      });
-    });
-    mkMainBtn(1, 118, '⚡ 强化', 0x6644aa, () => this._showUpgradePanel());
-    mkMainBtn(2, 118, '🎰 抽卡', 0xaa5588, () => {
+    mkMainBtn(0, 100, '🔧 装备', 0x3377aa, () => this._openForgePanel());
+    mkMainBtn(1, 100, '💎 宝石', 0x5566cc, () => this._openGemPanel());
+    mkMainBtn(2, 100, '⚡ 强化', 0x6644aa, () => this._showUpgradePanel());
+    mkMainBtn(3, 100, '🎰 抽卡', 0xaa5588, () => {
       if (this._gachaPanel) return;
       this._gachaPanel = new GachaPanel(this, this.gachaSystem, this.globalUpgrades.save, {
         onClose: () => { this._gachaPanel = null; },
         onPersist: () => this._persistGlobalMenuSave(),
       });
     });
-    mkMainBtn(3, 118, '🍺 酒馆', 0xcc8833, () => {
+    mkMainBtn(4, 100, '🍺 酒馆', 0xcc8833, () => {
       if (this._tavernPanel) return;
       this._tavernPanel = new TavernPanel(this, this.mercenarySystem, this.globalUpgrades.save, {
         forgeRef: this.forgeSystem,
@@ -445,6 +442,42 @@ export class MenuScene extends Phaser.Scene {
     this.registry.set('remoteData_' + (this.playerSlot || 1), this.globalUpgrades.save);
     this.registry.set('levelProgress', this.levelManager?.save || null);
     this.saveRepo.save(this.playerSlot || 1, save);
+  }
+
+  /** 🔧 装备面板（v9.40：宝石已拆出为独立 GemPanel；装备弹窗内保留"💎 宝石面板 ▸"跳转） */
+  _openForgePanel(initialSlot = null) {
+    if (this._forgePanel) return;
+    this._forgePanel = new ForgePanel(this, this.forgeSystem, this.globalUpgrades.save, {
+      gemSystem: this.gemSystem,
+      vipSystem: this.vipSystem, // VIP 洗练折扣
+      onClose: () => { this._forgePanel = null; this._refreshPowerText(); },
+      onPersist: () => this._persistGlobalMenuSave(),
+      onOpenGems: (slot) => this._openGemPanel(slot),
+      initialSlot,
+    });
+  }
+
+  /** 💎 宝石面板（v9.40 主菜单直达，一次点击）。slot 可选：从装备弹窗跳转时定位到该部位 */
+  _openGemPanel(slot = 'weapon') {
+    if (this._gemPanel) return;
+    this._gemPanel = new GemPanel(this, this.gemSystem, this.globalUpgrades.save, {
+      forgeSystem: this.forgeSystem,   // 洗练扣锻造石
+      vipSystem: this.vipSystem,
+      initialSlot: slot,
+      onClose: () => { this._gemPanel = null; this._refreshPowerText(); },
+      onPersist: () => this._persistGlobalMenuSave(),
+    });
+  }
+
+  /** 主菜单 ⚡战力 数字刷新（v9.40：面板关掉后重算——纯远端架构下不 restart，但数字不能陈旧） */
+  _refreshPowerText() {
+    if (!this.menuPowerText || !this.globalUpgrades) return;
+    const cfg = loadGameConfigs();
+    const light = new GameState(cfg.enemies, cfg.balance, cfg.equipment, null, {
+      globalUpgrades: this.globalUpgrades, forgeSystem: this.forgeSystem,
+      equippedMap: this.globalUpgrades.save.equipped || {}, mercenarySystem: this.mercenarySystem, gemSystem: this.gemSystem,
+    });
+    this.menuPowerText.setText(`⚡ 战力 ${light.getTotalPower()}`);
   }
 
   /** 📊 先锋官属性明细面板（组装各系统 breakdown） */
