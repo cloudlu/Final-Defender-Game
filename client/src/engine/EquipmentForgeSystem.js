@@ -145,6 +145,26 @@ export class EquipmentForgeSystem {
    * 生成装备（原版式属性容器）：部位+品阶+品质+roll 附加属性。
    * 掉落/合成/抽卡共用此入口。
    */
+  /**
+   * 装备战力评分（v9.46 从 ForgePanel.score 下沉为引擎方法，供结算页批量比较复用——单一数据源）。
+   * 与 GemSystem.gemPower 同锚点；v9.36 对齐原版：攻击力聚合，防御词条不计战力。
+   * @param {object} entry 仓库条目
+   * @param {number} [slotLevel] 部位强化等级（同部位所有装备相同，比较时可省略）
+   */
+  scoreEntry(entry, slotLevel = this.getSlotLevel(entry.slot)) {
+    let score = 0;
+    const PCT = { critRate: 3.5, damage: 1, gunDamage: 1, eliteDamage: 0.8, debuffTargetDamage: 0.7, highHpTargetDamage: 0.7, lowHpWallDamage: 0.7, explodeDamage: 0.8 };
+    for (const a of entry.affixes || []) {
+      if (a.stat === 'wallHp' || a.stat === 'wallBlock') continue; // 防御词条不计战力
+      if (a.pct) score += a.value * (PCT[a.stat] ?? 1);
+      else score += a.value;
+    }
+    score += QUALITY_ORDER.indexOf(entry.quality) * 12;
+    score += (entry.tier || 1) * 3;
+    score += slotLevel * 4;
+    return Math.round(score);
+  }
+
   generate({ slot, tier = 1, quality = 'white', rngLike = null }) {
     const uid = `e${this.save.nextUid++}`;
     const entry = { uid, slot, tier, quality, affixes: [] };

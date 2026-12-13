@@ -303,48 +303,86 @@ export class GameScene extends Phaser.Scene {
       score: this.state.score,
       goldEarned: Math.round(this.state.gold * rewardMult),
       diamondEarned: diamondReward,
-      loot: [...this.state.pendingLoot], // 结算页统一处理本局装备
+      // 结算页统一处理本局装备（v9.46：每条预计算 better/compare/scrapOk/desc 供分页与批量操作）
+      loot: this._annotateLoot([...this.state.pendingLoot]),
       // storyUnlock 已由 StoryOverlay 全屏过场展示（v9.16），结算页不再重复小框
       storyUnlock: null,
       hasNext,
     }, {
-      onRetry: () => this.scene.restart(),
+      // v9.46：退出结算页时未处理的掉落一律"保留入仓"（装备拾取时已入仓，这里只清待处理标记）
+      onRetry: () => { this._keepRemainingLoot(); this.scene.restart(); },
       onNext: () => {
+        this._keepRemainingLoot();
         this.registry.set('selectedLevel', this._nextLevelId());
         this.scene.restart();
       },
-      onMenu: () => this.scene.start('MenuScene'),
-      /** 结算装备处理：装备已在拾取时入仓——此处只做快捷穿戴/分解 */
+      onMenu: () => { this._keepRemainingLoot(); this.scene.start('MenuScene'); },
+      /**
+       * 结算装备处理：装备已在拾取时入仓——此处只做快捷穿戴/分解/保留。
+       * v9.46：按 pendingLoot 条目携带的仓库 uid 直接定位（此前按 refId 反查，而 generate 从不设 refId → 静默无效）。
+       * wear: true=穿戴 | false=分解 | 'keep'=仅保留入仓（清掉待处理标记）
+       */
       onLootResolve: (item, wear) => {
-        this.state.resolveLoot(item, { wear });
-        // 找到这件装备的仓库实体（拾取时按 id 入仓，可能多件——取最后一颗=最新）
-        const owned = this.forgeSystem.save.inventory.filter(i => i.refId === item.id);
-        const entry = owned[owned.length - 1];
-        if (wear && entry) {
-    this.globalUpgradeSystem.save.equipped = this.globalUpgradeSystem.save.equipped || {};
-    // 穿戴表消毒：值必须单 uid（历史版本可能写入数组）；key 必须是合法六部位
-    {
-      const VALID = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
-      const eq = this.globalUpgradeSystem.save.equipped;
-      for (const k of Object.keys(eq)) {
-        if (!VALID.includes(k)) { delete eq[k]; continue; } // 旧部位名（armor/boots/gloves/accessory）清除
-        if (Array.isArray(eq[k])) eq[k] = eq[k][0] ?? null;  // 数组取第一
-        if (eq[k] == null) delete eq[k];
-      }
-    }
-          this.globalUpgradeSystem.save.equipped[item.slot] = entry.uid;
-        } else if (!wear && entry) {
-          // 原 this.save 不存在（GameScene 无此字段）→ 分解抛错且锻造石丢失；改为复用 scrap() 返回值一并入账
+        this.state.resolveLoot(item, { wear: wear === true });
+        const entry = item.uid ? this.forgeSystem.save.inventory.find(i => i.uid === item.uid) : null;
+        if (entry && wear === true) {
+          this.globalUpgradeSystem.save.equipped = this.globalUpgradeSystem.save.equipped || {};
+          this._sanitizeEquipped(this.globalUpgradeSystem.save.equipped);
+          this.globalUpgradeSystem.save.equipped[entry.slot] = entry.uid;
+        } else if (entry && wear === false) {
           const r = this.forgeSystem.scrap(entry.uid);
           const gs = this.globalUpgradeSystem.save;
-          gs.gold = (gs.gold || 0) + r.gold; // 金币在顶层
+          gs.gold = (gs.gold || 0) + r.gold;
           const fsave = this.forgeSystem.save;
-          fsave.forgeStones = (fsave.forgeStones || 0) + r.stones; // 锻造石在 equipment（与洗练扣费同位置）
+          fsave.forgeStones = (fsave.forgeStones || 0) + r.stones;
         }
         this._persistGlobalSave();
       },
     });
     this._clearedHandled = true; // 面板成功创建后才置位（此前抛异常 → update 自愈可重试）
+  }
+
+  /** 穿戴表消毒：值必须单 uid（历史版本可能写入数组）；key 必须是合法六部位 */
+  _sanitizeEquipped(eq) {
+    const VALID = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
+    for (const k of Object.keys(eq)) {
+      if (!VALID.includes(k)) { delete eq[k]; continue; }
+      if (Array.isArray(eq[k])) eq[k] = eq[k][0] ?? null;
+      if (eq[k] == null) delete eq[k];
+    }
+  }
+
+  /** 结算页退出：剩余未处理掉落保留入仓（装备已在拾取时入仓，只清标记并持久化） */
+  _keepRemainingLoot() {
+    for (const item of [...this.state.pendingLoot]) this.state.resolveLoot(item, { wear: false });
+    this._persistGlobalSave();
+  }
+
+  /**
+   * 给结算页的掉落条目预计算（v9.46）：
+   *  - desc：部位 品质·阶 + 前 2 条词条（卡片一行放得下）
+   *  - better：比当前穿戴件评分高（▲更强，可一键穿戴）
+   *  - scrapOk：白/蓝品质（可一键分解；紫以上保留给玩家自己判断）
+   *  - compare：与当前穿戴的差值符号
+   */
+  _annotateLoot(loot) {
+    const equipped = this.globalUpgradeSystem.save.equipped || {};
+    const AFFIX_CN = { damage: '伤害', attackSpeed: '攻速', critRate: '暴击率', critDamage: '暴击伤害', baseAttack: '攻击力', wallHp: '防线血量', gunDamage: '枪械伤害' };
+    return loot.map(item => {
+      const entry = item.uid ? this.forgeSystem.save.inventory.find(i => i.uid === item.uid) : null;
+      if (!entry) return { ...item, better: false, scrapOk: false, desc: item.name || '' };
+      const curUid = equipped[entry.slot];
+      const cur = curUid != null ? this.forgeSystem.save.inventory.find(i => i.uid === curUid) : null;
+      const mine = this.forgeSystem.scoreEntry(entry), theirs = cur ? this.forgeSystem.scoreEntry(cur) : 0;
+      const aff = (entry.affixes || []).slice(0, 2).map(a => `${AFFIX_CN[a.stat] || a.name || a.stat}+${a.pct ? Math.round(a.value * 100) / 100 + '%' : a.value}`).join(' ');
+      return {
+        ...item,
+        desc: `${aff || '无词条'}  ⚡${mine}${cur ? ` (${mine >= theirs ? '+' : ''}${mine - theirs})` : ''}`,
+        better: mine > theirs,
+        compare: mine === theirs ? 0 : mine > theirs ? 1 : -1,
+        scrapOk: entry.quality === 'white' || entry.quality === 'green' || entry.quality === 'blue',
+      };
+    });
   }
 
   _nextLevelId() {

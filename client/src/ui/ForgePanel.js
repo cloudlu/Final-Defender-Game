@@ -54,19 +54,9 @@ export class ForgePanel {
   /** 单条洗练价（已含折扣） */
   get _rerollCost() { return this.forge.getRerollCost(this._rerollDiscount); }
 
-  /** 装备战力评分（与 GemSystem.gemPower 同锚点；v9.36 对齐原版：攻击力聚合，防御不计战力） */
+  /** 装备战力评分（v9.46 委托引擎 scoreEntry——与结算页批量比较共用单一数据源） */
   score(entry) {
-    let score = 0;
-    const PCT = { critRate: 3.5, damage: 1, gunDamage: 1, eliteDamage: 0.8, debuffTargetDamage: 0.7, highHpTargetDamage: 0.7, lowHpWallDamage: 0.7, explodeDamage: 0.8 };
-    for (const a of entry.affixes || []) {
-      if (a.stat === 'wallHp' || a.stat === 'wallBlock') continue; // 防御词条不计战力
-      if (a.pct) score += a.value * (PCT[a.stat] ?? 1);
-      else score += a.value;
-    }
-    score += QUALITY_ORDER.indexOf(entry.quality) * 12;
-    score += (entry.tier || 1) * 3;
-    score += this.forge.getSlotLevel(entry.slot) * 4;
-    return Math.round(score);
+    return this.forge.scoreEntry(entry);
   }
 
   compareMark(entry) {

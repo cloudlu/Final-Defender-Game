@@ -652,12 +652,16 @@ export class GameState {
     const drop = this.equipmentManager.rollDrop(this.rng);
     if (drop) {
       // 原版语义：掉落即获得——立刻入锻造仓库（属性容器，v7.2）
-      this.pendingLoot.push(drop);
       if (this.forgeSystem) {
         const slots = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
         const slot = slots[Math.floor(this.rng.next() * slots.length)];
         const qMap = { white: 'white', blue: 'blue', purple: 'purple', orange: 'orange' };
-        this.forgeSystem.generate({ slot, tier: this._dropTier(), quality: qMap[drop.rarity] || 'white', rngLike: this.rng });
+        const entry = this.forgeSystem.generate({ slot, tier: this._dropTier(), quality: qMap[drop.rarity] || 'white', rngLike: this.rng });
+        // v9.46：pendingLoot 条目直接携带仓库实体 uid/部位/品质/品阶——此前只有模板信息，
+        // 结算页靠 refId 反查（generate 从不设 refId）→ 穿戴/分解按钮静默无效
+        this.pendingLoot.push({ ...drop, uid: entry.uid, slot: entry.slot, quality: entry.quality, tier: entry.tier });
+      } else {
+        this.pendingLoot.push(drop);
       }
       this.events.push({ type: 'itemDrop', item: drop });
     }
