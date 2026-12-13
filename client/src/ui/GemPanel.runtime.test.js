@@ -117,9 +117,34 @@ describe('GemPanel 运行时（v9.40）', () => {
     const all = findText(created, x => x === '⚗️ 一键合成全部');
     expect(all).toBeTruthy();
     const n0 = Object.keys(panel.gems.save.collection).length;
-    rectBySize(created, 160, 26).click();              // 一键合成全部按钮（160×26 唯一）
+    rectBySize(created, 160, 26).click();              // 合成页内的宽按钮 160×26
     expect(panel.gems.getCombos().length).toBe(0);
     expect(Object.keys(panel.gems.save.collection).length).toBeLessThan(n0);
+  });
+
+  it('v9.41 一键合成常驻：镶嵌 tab 下即可见且可用（无需先切到合成页）', () => {
+    const { panel, created } = mkPanel();
+    expect(panel.tab).toBe('list');
+    const btn = findText(created, x => x.startsWith('⚗️ 一键合成 ('));
+    expect(btn).toBeTruthy();                            // 列表页就有，带组合数
+    expect(panel.gems.getCombos().length).toBeGreaterThan(0);
+    rectBySize(created, 124, 24).click();               // 常驻按钮 124×24
+    expect(panel.gems.getCombos().length).toBe(0);
+    expect(panel.tab).toBe('list');                      // 不切换 tab
+  });
+
+  it('v9.41 无组合时常驻按钮灰显仍可点：toast 说明、不崩', () => {
+    const g = new GemSystem(gemData, { collection: {}, sockets: {}, nextUid: 1 });
+    const { panel, created } = mkPanel(g);
+    expect(texts(created).some(x => x === '⚗️ 一键合成')).toBe(true); // 无数字后缀
+    rectBySize(created, 124, 24).click();
+    expect(texts(created).some(x => x.includes('没有可合成的宝石组'))).toBe(true);
+  });
+
+  it('initialTab=combine：打开即合成页', () => {
+    const { panel, created } = mkPanel(makeGems(), { initialTab: 'combine' });
+    expect(panel.tab).toBe('combine');
+    expect(findText(created, x => x === '⚗️ 一键合成全部')).toBeTruthy();
   });
 
   it('空背包：显示引导 + 去合成按钮；合成页空态不崩', () => {

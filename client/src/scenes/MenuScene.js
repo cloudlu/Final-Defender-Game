@@ -452,18 +452,19 @@ export class MenuScene extends Phaser.Scene {
       vipSystem: this.vipSystem, // VIP 洗练折扣
       onClose: () => { this._forgePanel = null; this._refreshPowerText(); },
       onPersist: () => this._persistGlobalMenuSave(),
-      onOpenGems: (slot) => this._openGemPanel(slot),
+      onOpenGems: (slot, tab) => this._openGemPanel(slot, tab),
       initialSlot,
     });
   }
 
-  /** 💎 宝石面板（v9.40 主菜单直达，一次点击）。slot 可选：从装备弹窗跳转时定位到该部位 */
-  _openGemPanel(slot = 'weapon') {
+  /** 💎 宝石面板（v9.40 主菜单直达，一次点击）。slot/tab 可选：从装备弹窗跳转时定位到该部位/标签 */
+  _openGemPanel(slot = 'weapon', tab = 'list') {
     if (this._gemPanel) return;
     this._gemPanel = new GemPanel(this, this.gemSystem, this.globalUpgrades.save, {
       forgeSystem: this.forgeSystem,   // 洗练扣锻造石
       vipSystem: this.vipSystem,
       initialSlot: slot,
+      initialTab: tab,
       onClose: () => { this._gemPanel = null; this._refreshPowerText(); },
       onPersist: () => this._persistGlobalMenuSave(),
     });

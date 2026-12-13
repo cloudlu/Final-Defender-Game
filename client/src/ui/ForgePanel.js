@@ -132,7 +132,7 @@ export class ForgePanel {
       b.on('pointerdown', onClick);
     };
     mkQuick(0, '⚗️ 一键合成装备', 0x7755aa, () => this._combineAllEquipment());
-    mkQuick(1, '💎 宝石面板 ▸', 0x5566cc, () => this._openGems('weapon')); // v9.40：宝石已拆为独立面板
+    mkQuick(1, '⚗️ 一键合成宝石', 0x5566cc, () => this._openGems('weapon', 'combine')); // v9.41：直达宝石面板合成页
     mkQuick(2, '⬆️ 一键穿戴最强', 0x228866, () => this._equipBestAll());
 
     this.pageContainer = this.scene.add.container(0, 0);
@@ -589,12 +589,12 @@ export class ForgePanel {
     }
   }
 
-  /** 跳转独立宝石面板（v9.40）：关闭本面板后由 MenuScene 打开 GemPanel；未注入回调时静默 */
-  _openGems(slot) {
+  /** 跳转独立宝石面板（v9.40）：关闭本面板后由 MenuScene 打开 GemPanel；未注入回调时静默。tab 可指定初始标签 */
+  _openGems(slot, tab = 'list') {
     if (!this.onOpenGems) return;
     this.destroy();
     this.onClose?.();
-    this.onOpenGems(slot);
+    this.onOpenGems(slot, tab);
   }
 
   /** 一键穿戴最强（原版换装心智）：每部位装备池按战力分排序，穿最高件；部位强化自动继承无需顾虑 */

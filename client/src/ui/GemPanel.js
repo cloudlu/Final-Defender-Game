@@ -24,7 +24,7 @@ export class GemPanel {
   /** 洗练一次消耗锻造石（红/至尊）；VIP 折扣由 vipSystem.rerollDiscount 提供（无则原价） */
   static REROLL_STONES = 20;
 
-  constructor(scene, gemSystem, globalSave, { onClose, onPersist, forgeSystem = null, vipSystem = null, initialSlot = 'weapon' } = {}) {
+  constructor(scene, gemSystem, globalSave, { onClose, onPersist, forgeSystem = null, vipSystem = null, initialSlot = 'weapon', initialTab = 'list' } = {}) {
     this.scene = scene;
     this.gems = gemSystem;
     this.save = globalSave;
@@ -34,7 +34,7 @@ export class GemPanel {
     this.onPersist = onPersist;
     this.activeSlot = initialSlot;
     this.slotIdx = 0;                 // 当前选中孔（0/1）
-    this.tab = 'list';                // list | combine
+    this.tab = initialTab === 'combine' ? 'combine' : 'list'; // list | combine
     this.filterMode = 'all';          // all | owned | none
     this.expandedAffix = null;
     this.page = 1;
@@ -189,7 +189,17 @@ export class GemPanel {
     };
     mkTab(cx - 60, `💎 镶嵌 (${bag.length})`, this.tab !== 'combine', () => { this.tab = 'list'; this.refresh(); });
     mkTab(cx + 60, `⚗️ 合成 (${combos.length})`, this.tab === 'combine', () => { this.tab = 'combine'; this.refresh(); });
-    this.body.add(S.text(cx + 250, tabY, '点词条行展开 ↓', { fontSize: '10px', fill: '#667788', fontFamily: 'Arial' }).setOrigin(1, 0.5));
+    // v9.41 一键合成全部：常驻按钮（两个 tab 都可见）。此前藏在合成 tab 内部，
+    // 而装备面板有自己的常驻"一键合成装备"——宝石侧不对称，要点两次才能批量合成。
+    // 按钮 124×24（右上角），无组合时灰显可点（点击 toast 说明）
+    const allBtn = S.rectangle(cx + 186, tabY, 124, 24, combos.length > 0 ? 0x7755aa : 0x2a2f3a)
+      .setStrokeStyle(1, combos.length > 0 ? 0xaa88ff : 0x334455, 0.8)
+      .setInteractive({ useHandCursor: true });
+    this.body.add(allBtn);
+    this.body.add(S.text(cx + 186, tabY, `⚗️ 一键合成${combos.length > 0 ? ` (${combos.length})` : ''}`, {
+      fontSize: '11px', fill: combos.length > 0 ? '#fff' : '#667', fontFamily: 'Arial', fontStyle: 'bold',
+    }).setOrigin(0.5));
+    allBtn.on('pointerdown', () => this._combineAll());
 
     const listTop = tabY + 24;
     const bottomLimit = GAME_HEIGHT - 30;
@@ -356,6 +366,23 @@ export class GemPanel {
     }
   }
 
+  /** 一键合成全部（v9.41 抽成共享方法：常驻按钮 + 合成页内按钮共用） */
+  _combineAll() {
+    const g = this.gems;
+    let done = 0, gained = 0, guard = 0;
+    while (guard++ < 100) {
+      const ready = g.getCombos()[0];
+      if (!ready) break;
+      const beforePow = ready.pick.reduce((s, u) => s + g.gemScore(g.save.collection[u]), 0);
+      const r = g.combine(ready.pick);
+      if (r.success) { done++; gained += g.gemScore(g.save.collection[r.gem.uid]) - beforePow; } else break;
+    }
+    this.onPersist?.();
+    this.refresh();
+    if (done === 0) { this._toast('⚠ 没有可合成的宝石组（需 3 颗同词条同品质，穿戴件除外）', '#ffaa66'); return; }
+    this._toast(`⚗️ 合成 ${done} 组，宝石战力 ${gained > 0 ? '+' : ''}${Math.round(gained)}（未镶嵌，镶上后生效）`, '#ffdd44');
+  }
+
   _buildCombine(cx, top, combos, bottomLimit) {
     const S = this.scene.add, g = this.gems;
     if (combos.length === 0) {
@@ -364,23 +391,11 @@ export class GemPanel {
       }).setOrigin(0.5));
       return;
     }
+    // 合成页内的"一键合成全部"：常驻按钮已在标签行，这里保留一个同功能的宽按钮方便点
     const allBtn = S.rectangle(cx + 150, top + 4, 160, 26, 0x7755aa).setInteractive({ useHandCursor: true });
     this.body.add(allBtn);
     this.body.add(S.text(cx + 150, top + 4, '⚗️ 一键合成全部', { fontSize: '12px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold' }).setOrigin(0.5));
-    allBtn.on('pointerdown', () => {
-      let done = 0, gained = 0, guard = 0;
-      while (guard++ < 100) {
-        const ready = g.getCombos()[0];
-        if (!ready) break;
-        const beforePow = ready.pick.reduce((s, u) => s + g.gemScore(g.save.collection[u]), 0);
-        const r = g.combine(ready.pick);
-        if (r.success) { done++; gained += g.gemScore(g.save.collection[r.gem.uid]) - beforePow; } else break;
-      }
-      this.onPersist?.();
-      this.refresh();
-      if (done === 0) { this._toast('⚠ 没有可合成的宝石组', '#ffaa66'); return; }
-      this._toast(`⚗️ 合成 ${done} 组，宝石战力 ${gained > 0 ? '+' : ''}${Math.round(gained)}（未镶嵌，镶上后生效）`, '#ffdd44');
-    });
+    allBtn.on('pointerdown', () => this._combineAll());
     const PERC = 6;
     const cTotal = Math.max(1, Math.ceil(combos.length / PERC));
     this.comboPage = Math.max(1, Math.min(this.comboPage || 1, cTotal));
