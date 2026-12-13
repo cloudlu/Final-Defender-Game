@@ -2,7 +2,7 @@ import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 
 /**
  * DebugPanel: 战斗内平衡调试（仅 URL 带 ?debug=1 时可用）。
- * 滑杆：全局伤害倍率 / 敌人血量倍率 / 敌人速度倍率 / 弹速倍率
+ * 滑杆：全局伤害倍率 / 敌人血量倍率 / 敌人速度倍率（3 条；弹速倍率未实现）
  * 按钮：清屏 / 跳下一波 / +10000 金币 / +1000 钻石 / 满弹药
  * 所有倍率实时写 GameState（不持久化，刷新即重置）。
  */

@@ -1,5 +1,6 @@
 import express from 'express';
 import { AuthService } from '../services/AuthService.js';
+import { requireAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 const authService = new AuthService();
@@ -17,20 +18,15 @@ router.post('/login', async (req, res) => {
   res.json(r);
 });
 
-/** 用户名 → 存档槽（登录后客户端用它读写自己的存档） */
-router.get('/slot', async (req, res) => {
-  const { username } = req.query;
-  const slot = await authService.slotFor(username);
-  if (!slot) return res.status(404).json({ error: 'user not found' });
-  res.json({ slot });
+/** v9.38：登录/注册响应已直接返回 userId（= 存档槽），客户端不再需要本接口。
+ *  保留以兼容旧客户端，但必须带 token 且只能查自己——此前无鉴权，暴露"用户名→userId(存档文件名)"映射。 */
+router.get('/me', requireAuth, async (req, res) => {
+  res.json({ success: true, userId: req.auth.userId, username: req.auth.username, slot: req.auth.userId });
 });
 
-/** v9.13 token 校验：客户端启动时用持久化 token 恢复会话（无需重输密码） */
-router.get('/me', async (req, res) => {
-  const token = req.headers.authorization?.replace('Bearer ', '') || req.query.token;
-  const payload = AuthService.verifyToken(token);
-  if (!payload) return res.status(401).json({ success: false, error: 'token 无效或已过期' });
-  res.json({ success: true, userId: payload.userId, username: payload.username });
+// 兼容旧客户端的 /slot：等价于 /me（只返回自己）
+router.get('/slot', requireAuth, async (req, res) => {
+  res.json({ slot: req.auth.userId });
 });
 
 /** 修改密码（需旧密码验证） */

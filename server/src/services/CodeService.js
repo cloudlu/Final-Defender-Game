@@ -3,7 +3,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const CODES_DIR = path.join(__dirname, '..', 'data', 'codes');
+// v9.38：数据目录可由 LASTLINE_DATA_DIR 覆盖（测试隔离 / 多实例部署）；默认 src/data
+const CODES_DIR = process.env.LASTLINE_DATA_DIR
+  ? path.join(path.resolve(process.env.LASTLINE_DATA_DIR), 'codes')
+  : path.join(__dirname, '..', 'data', 'codes');
 
 export class CodeService {
   /** playerId 统一规范为字符串：redeem 写入与 history 查询必须同类型，否则 === 静默失配 */
@@ -28,16 +31,25 @@ export class CodeService {
       throw new Error(`Code file corrupted: ${code}`); // 区分：文件在但坏了
     }
 
-    if (codeData.used && codeData.maxUses <= 1) {
+    // v9.38：maxUses 真正生效——此前读了字段却从不计数，used=true 单字段覆盖（多次码逻辑不完整）。
+    // uses[] 记录每次核销的玩家；旧档只有 used/usedBy 的，迁移为 1 次。
+    const uses = Array.isArray(codeData.uses) ? codeData.uses : (codeData.used ? [{ by: codeData.usedBy, at: codeData.usedAt }] : []);
+    const maxUses = codeData.maxUses > 0 ? codeData.maxUses : 1;
+    if (uses.length >= maxUses) {
       throw new Error('Code already used');
+    }
+    if (uses.some(u => u.by === playerId)) {
+      throw new Error('Code already redeemed by this player'); // 多次码：同一玩家不可重复核销
     }
     if (codeData.expiresAt && new Date(codeData.expiresAt) < new Date()) {
       throw new Error('Code expired');
     }
 
-    codeData.used = true;
+    uses.push({ by: playerId, at: new Date().toISOString() });
+    codeData.uses = uses;
+    codeData.used = uses.length >= maxUses;
     codeData.usedBy = playerId;
-    codeData.usedAt = new Date().toISOString();
+    codeData.usedAt = uses[uses.length - 1].at;
     await fs.mkdir(CODES_DIR, { recursive: true });
     await fs.writeFile(filePath, JSON.stringify(codeData, null, 2), { encoding: 'utf-8' }); // 无 BOM
 

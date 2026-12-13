@@ -103,12 +103,14 @@ export class AuthPanel {
       this.status.setText(`✗ ${r.error || '失败'}`).setColor('#ff6666');
       return;
     }
-    // 换取存档槽
-    let slot = 1;
-    try {
-      const res = await fetch(`/api/auth/slot?username=${encodeURIComponent(r.username)}`);
-      if (res.ok) slot = (await res.json()).slot;
-    } catch { /* 服务端不可达用默认槽 */ }
+    // v9.38：存档槽 = 登录/注册响应里的 userId（服务端 AuthService 直接返回）。
+    // 此前另调 /api/auth/slot 且失败时兜底 slot=1 → 会把用户写到公共槽 1.json（v9.2c 亮亮档被覆盖事故的同族隐患）。
+    // 现在服务端只允许读写 token 身份自己的槽，拿不到 userId 就不能进游戏（避免落到错误槽位）。
+    const slot = r.userId;
+    if (!slot) {
+      this.status.setText('✗ 服务端未返回账号标识，请重试').setColor('#ff6666');
+      return;
+    }
     AuthClient.setSession(r.username, slot, r.token);
     this._cleanup();
     this.container.destroy();

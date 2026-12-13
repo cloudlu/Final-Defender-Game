@@ -1,6 +1,9 @@
+import { authHeaders } from './authHeaders.js';
+
 /**
- * VipClient: 服务端 VIP/兑换码 API 封装。
- * 服务端不可达时所有方法安全降级（返回 null / 本地回退），不阻塞游戏。
+ * VipClient: 充值码 / VIP 等级 API 封装。
+ * 联网失败时游戏继续（全部 try/catch 返回 null / 本地缓存），不阻塞玩法。
+ * v9.38：带 Bearer token；playerId 由服务端从 token 解析（username），客户端传参仅作兼容、服务端忽略。
  */
 const BASE_URL = '/api/recharge';
 
@@ -11,27 +14,27 @@ export class VipClient {
 
   async getVipInfo() {
     try {
-      const res = await fetch(`${BASE_URL}/vip/info?playerId=${encodeURIComponent(this.playerId)}`);
+      const res = await fetch(`${BASE_URL}/vip/info`, { headers: authHeaders() });
       if (!res.ok) return null;
       return await res.json();
     } catch {
-      return null; // 离线/服务端未启动
+      return null; // 联网/服务端不可达
     }
   }
 
   /**
-   * 兑换充值码。
-   * @returns {{ success, type, amount, vipExp, vipInfo? }|{ success:false, error }} 或 null（网络不可达）
+   * 充值码核销。
+   * @returns {{ success, type, amount, vipExp, vipInfo? }|{ success:false, error }|null（联网不可达）
    */
   async redeem(code) {
     try {
       const res = await fetch(`${BASE_URL}/redeem`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, playerId: this.playerId }),
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ code }),
       });
-      const data = await res.json();
-      if (!res.ok) return { success: false, error: data.error || '兑换失败' };
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: data.error || (res.status === 401 ? '未登录或登录已失效' : '兑换失败') };
       return data;
     } catch {
       return null;

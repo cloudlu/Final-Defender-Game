@@ -57,7 +57,14 @@ export class MenuScene extends Phaser.Scene {
         return;
       }
       this.playerId = session.username;
-      this.playerSlot = session.slot || 1;
+      // v9.38：slot 即 token 身份 userId；缺失则回登录页。此前兜底 `|| 1` 会落到公共槽 1.json——
+      // 服务端现已按 token 身份校验 slotId，公共槽请求必 403，继续渲染只会"看似在玩但存不上"。
+      if (!session.slot) {
+        AuthClient.clearSession();
+        this.authPanel = new AuthPanel(this, { onAuthed: () => this.scene.restart() });
+        return;
+      }
+      this.playerSlot = session.slot;
       this._createAfterAuth(cfg);
     });
   }
@@ -67,7 +74,8 @@ export class MenuScene extends Phaser.Scene {
     const { width, height } = this.cameras.main;
     const cx = width / 2;
     this.playerId = this.playerId || AuthClient.getSession()?.username || 'player1';
-    this.playerSlot = this.playerSlot || AuthClient.getSession()?.slot || 1;;
+    // v9.38：不再兜底到公共槽 1（服务端按 token 身份校验 slotId）；_bootAuth 已保证 slot 存在
+    this.playerSlot = this.playerSlot || AuthClient.getSession()?.slot;
     // restart 后旧 Phaser 对象已销毁但实例属性仍持有引用（Phaser 不清实例属性）：
     // 面板引用不清空 → 下次点按钮被 `if (this._xxxPanel) return` 永久挡住；vipBtnText 不清空 → setText 崩溃
     // 面板自带的 DOM 输入框挂在 body 上不随场景销毁，一并清掉

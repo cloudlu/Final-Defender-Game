@@ -60,8 +60,10 @@ export class AuthClient {
       if (!res.ok) { AuthClient.clearSession(); return null; }
       const r = await res.json();
       if (!r.success) { AuthClient.clearSession(); return null; }
-      AuthClient.setSession(r.username, s.slot, s.token);
-      return { username: r.username, slot: s.slot };
+      // v9.38：slot 以服务端 token 身份为准（r.slot = userId），不再信任本地会话里可能被改写的 slot
+      const slot = r.slot || r.userId || s.slot;
+      AuthClient.setSession(r.username, slot, s.token);
+      return { username: r.username, slot };
     } catch {
       return null; // 断网：视为未登录（回登录页，重试登录时会有明确报错）
     }

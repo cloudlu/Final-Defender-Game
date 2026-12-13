@@ -1,29 +1,59 @@
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const USERS_FILE = path.join(__dirname, '..', 'data', 'users.json');
-const SAVES_DIR = path.join(__dirname, '..', 'data', 'saves');
+// v9.38：数据目录可由 LASTLINE_DATA_DIR 覆盖（测试隔离 / 多实例部署）；默认 src/data
+const DATA_DIR = process.env.LASTLINE_DATA_DIR ? path.resolve(process.env.LASTLINE_DATA_DIR) : path.join(__dirname, '..', 'data');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const SAVES_DIR = path.join(DATA_DIR, 'saves');
+const VIP_DIR = path.join(DATA_DIR, 'vip');
+const SECRET_FILE = path.join(DATA_DIR, '.token-secret');
 
 // ===== v9.13 Token 签发/校验（HMAC-SHA256 + 过期时间，无明文凭据参与签名密钥）=====
-const TOKEN_SECRET = crypto.randomBytes(32).toString('hex'); // 进程级密钥：重启后所有 token 失效（需重登，安全权衡可接受）
+// v9.38 密钥持久化：env LASTLINE_TOKEN_SECRET > data/.token-secret > 首次启动随机生成并落盘。
+// 此前为进程级随机——服务端每次重启全员 token 失效需重登（CLAUDE.md 已知项）。
+// 密钥文件属运行时数据，已被 .gitignore 的 server/src/data/ 规则覆盖，不会入库。
+function _loadTokenSecret() {
+  const fromEnv = process.env.LASTLINE_TOKEN_SECRET;
+  if (fromEnv && fromEnv.length >= 32) return fromEnv;
+  try {
+    const raw = fsSync.readFileSync(SECRET_FILE, 'utf-8').trim();
+    if (raw.length >= 64) return raw;
+  } catch { /* 首次启动：文件不存在，走生成 */ }
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    fsSync.mkdirSync(path.dirname(SECRET_FILE), { recursive: true });
+    // 'wx'：若并发实例同时首启，后到者读先到者的文件而非覆盖（避免互相作废 token）
+    fsSync.writeFileSync(SECRET_FILE, generated, { encoding: 'utf-8', flag: 'wx' });
+    return generated;
+  } catch (e) {
+    if (e.code === 'EEXIST') {
+      try { return fsSync.readFileSync(SECRET_FILE, 'utf-8').trim(); } catch { /* fallthrough */ }
+    }
+    // 文件系统只读等极端情况：退回进程级密钥，保证服务可启动（仅损失跨重启会话）
+    return generated;
+  }
+}
+const TOKEN_SECRET = _loadTokenSecret();
 const TOKEN_TTL_MS = 7 * 24 * 3600 * 1000;                   // 7 天过期
 
-function _signToken(payload) {
+export function _signToken(payload) {
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(body).digest('base64url');
   return `${body}.${sig}`;
 }
 
-function _verifyToken(token) {
+export function _verifyToken(token) {
   if (typeof token !== 'string' || !token.includes('.')) return null;
   const [body, sig] = token.split('.');
   const expect = crypto.createHmac('sha256', TOKEN_SECRET).update(body).digest('base64url');
   if (sig !== expect) return null; // 签名不符
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!payload || typeof payload.userId !== 'string' || typeof payload.username !== 'string') return null; // 载荷形状校验
     if (Date.now() > payload.exp) return null; // 过期
     return payload;
   } catch { return null; }
@@ -70,6 +100,11 @@ export class AuthService {
     const name = String(username || '').trim();
     if (!name || !password) return { success: false, error: '用户名和密码不能为空' };
     if (name.length > 20) return { success: false, error: '用户名过长（≤20 字符）' };
+    // v9.38：用户名会作为 vip/<username>.json 文件名——禁路径分隔/控制字符/盘符（注册入口即堵穿越）
+    // eslint-disable-next-line no-control-regex
+    if (/[\\/:*?"<>|\x00-\x1f]/.test(name) || name === '.' || name === '..') {
+      return { success: false, error: '用户名含非法字符' };
+    }
     if (String(password).length < 4) return { success: false, error: '密码至少 4 位' };
     if (db.users[name]) return { success: false, error: '用户名已存在' };
     const salt = crypto.randomBytes(8).toString('hex');
@@ -140,12 +175,15 @@ export class AuthService {
     const id = u.id;
     delete db.users[name];
     await this._saveUsers();
-    // 删除该用户全部存档
+    // 删除该用户全部存档 + VIP 档案（v9.38：此前漏删 vip/<username>.json，残留充值数据）
     let saveDeleted = false;
     try {
       await fs.unlink(path.join(SAVES_DIR, `${id}.json`));
       saveDeleted = true;
     } catch { /* 无档视为已删 */ }
+    for (const key of [name, id]) {
+      try { await fs.unlink(path.join(VIP_DIR, `${key}.json`)); } catch { /* 无档案 */ }
+    }
     return { success: true, saveDeleted };
   }
 }

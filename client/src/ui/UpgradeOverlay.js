@@ -139,9 +139,11 @@ export class UpgradeOverlay {
       this.container.add(r); this.container.add(t);
       this.refreshBtns.push([t, r]);
     };
-    const canQuiz = this.refresh.canQuiz?.();
-    const cost = this.refresh.nextDiamondCost?.();
-    const canDia = this.refresh.canDiamond?.();
+    // v9.38：去掉 ?.() 可选链——RefreshSystem 5 个方法齐全，GameScene 注入的 cap 也齐全；
+    // 此前的 `?.()` 是 bug 遮蔽器（方法缺失时按钮静默不响应，而非报错）
+    const canQuiz = this.refresh.canQuiz();
+    const cost = this.refresh.nextDiamondCost();
+    const canDia = this.refresh.canDiamond();
     // 有做题机会：两个按钮并排；否则只显示钻石
     if (canQuiz) {
       mk(width / 2 - 95, '📝 做题刷新', 0x2a6a3a, true, () => this._openQuiz());
@@ -152,7 +154,7 @@ export class UpgradeOverlay {
   }
 
   _diamondRefresh() {
-    const cost = this.refresh.performDiamond?.();
+    const cost = this.refresh.performDiamond();
     if (cost === null || cost === undefined) return;
     this.options = this.refresh.onRefresh() || [];
     this._renderCards();
@@ -160,7 +162,7 @@ export class UpgradeOverlay {
   }
 
   _openQuiz() {
-    const question = this.refresh.issueQuiz?.();
+    const question = this.refresh.issueQuiz();
     if (!question) { this._renderRefreshButtons(); return; }
     // 答题机会已消耗（无论对错）：先重绘按钮（变灰/移除）
     this._renderRefreshButtons();
