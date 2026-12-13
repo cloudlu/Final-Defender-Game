@@ -4,6 +4,9 @@ import { GameState } from './GameState.js';
 import { Enemy } from './Enemy.js';
 import enemiesData from '../data/enemies.json';
 import balance from '../data/balance.json';
+import bossData from '../data/boss.json';
+
+const bosses = bossData.bosses;
 
 /** v9.11 BOSS 环境效果 + 远程攻击 */
 describe('BOSS 环境效果与远程攻击', () => {
@@ -86,5 +89,41 @@ describe('BOSS 环境效果与远程攻击', () => {
     boss.alive = false;
     mgr.update(1 / 30, {});
     expect(mgr.getArena()).toBeNull();
+  });
+});
+
+/**
+ * v9.40 环境效果覆盖度：此前 10 个 BOSS 只有 3 个配 arena（v9.11 三试点），其余 7 个战场无变化。
+ * 现按主题分配到 9/10；唯一不配的是 gluttony（S1-15 首个 BOSS，新手梯度）。
+ * 同时锁定难度梯度：S1 后期 BOSS 的 arena 参数比 S2+ 的温和。
+ */
+describe('v9.40 BOSS 环境效果配置覆盖（boss.json）', () => {
+  it('9/10 BOSS 有 arena，且 type 都在引擎已实现的三种之内', () => {
+    const withArena = bosses.filter(b => b.arena);
+    expect(withArena.length).toBe(9);
+    for (const b of withArena) {
+      expect(['darkFog', 'solarFlare', 'empField'], b.id).toContain(b.arena.type);
+      if (b.arena.type === 'darkFog') expect(b.arena.projSpeedMult, b.id).toBeGreaterThan(0);
+      if (b.arena.type === 'solarFlare') expect(b.arena.flareDps, b.id).toBeGreaterThan(0);
+      if (b.arena.type === 'empField') expect(b.arena.cdMult, b.id).toBeGreaterThan(0);
+    }
+  });
+
+  it('首个 BOSS（S1-15 暴食者）无 arena——新手第一场 BOSS 战保持干净', () => {
+    const gluttony = bosses.find(b => b.id === 'boss_gluttony');
+    expect(gluttony.arena).toBeUndefined();
+  });
+
+  it('S1 后期 BOSS 的环境参数比 S2+ 温和（troll 0.7 > 0.55；breaker 0.2 < 0.3）', () => {
+    const by = (id) => bosses.find(b => b.id === id).arena;
+    expect(by('boss_troll').projSpeedMult).toBeGreaterThan(by('boss_watcher').projSpeedMult);
+    expect(by('boss_breaker').cdMult).toBeLessThan(by('boss_storm').cdMult);
+  });
+
+  it('三种环境各有分布（darkFog 4 / empField 4 / solarFlare 1）', () => {
+    const count = (t) => bosses.filter(b => b.arena?.type === t).length;
+    expect(count('darkFog')).toBe(4);
+    expect(count('empField')).toBe(4);
+    expect(count('solarFlare')).toBe(1);
   });
 });

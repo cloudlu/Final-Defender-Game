@@ -43,7 +43,11 @@
       "weak": {},
       "stageNode": 15,
       "nameCN": "烈焰掌控者（原型）——完全免疫燃烧/冰系",
-      "grade": "B"
+      "grade": "B",
+      "arena": {
+        "type": "empField",
+        "cdMult": 0.3
+      }
     },
     {
       "id": "boss_leviathan",
@@ -64,7 +68,10 @@
       },
       "resistFreeze": true,
       "freezeHeal": true,
-      "arena": { "type": "darkFog", "projSpeedMult": 0.55 },
+      "arena": {
+        "type": "darkFog",
+        "projSpeedMult": 0.55
+      },
       "skills": [
         {
           "type": "rangedAttack",
@@ -127,7 +134,11 @@
         "diamond": 100
       },
       "desc": "免疫所有元素伤害；弱物理 50%——纯物理体系应对",
-      "grade": "A"
+      "grade": "A",
+      "arena": {
+        "type": "empField",
+        "cdMult": 0.2
+      }
     },
     {
       "id": "boss_troll",
@@ -164,7 +175,11 @@
         "diamond": 120
       },
       "desc": "免击退眩晕麻痹；弱火；受伤后回血",
-      "grade": "B"
+      "grade": "B",
+      "arena": {
+        "type": "darkFog",
+        "projSpeedMult": 0.7
+      }
     },
     {
       "id": "boss_flame_lord",
@@ -187,7 +202,10 @@
         "physical": 0
       },
       "immuneKnock": true,
-      "arena": { "type": "solarFlare", "flareDps": 2 },
+      "arena": {
+        "type": "solarFlare",
+        "flareDps": 2
+      },
       "skills": [
         {
           "type": "rangedAttack",
@@ -236,7 +254,10 @@
         "wind": 1
       },
       "immuneKnock": true,
-      "arena": { "type": "empField", "cdMult": 0.3 },
+      "arena": {
+        "type": "empField",
+        "cdMult": 0.3
+      },
       "skills": [
         {
           "type": "rangedAttack",
@@ -300,7 +321,11 @@
         "gold": 1000,
         "diamond": 100
       },
-      "desc": "B级：免疫晕眩麻痹；弹道减伤 90%；弱冰——行动缓慢可双击"
+      "desc": "B级：免疫晕眩麻痹；弹道减伤 90%；弱冰——行动缓慢可双击",
+      "arena": {
+        "type": "darkFog",
+        "projSpeedMult": 0.55
+      }
     },
     {
       "id": "boss_storm",
@@ -333,7 +358,11 @@
         "gold": 1000,
         "diamond": 100
       },
-      "desc": "B级：物理系 BOSS——无特殊免疫"
+      "desc": "B级：物理系 BOSS——无特殊免疫",
+      "arena": {
+        "type": "empField",
+        "cdMult": 0.3
+      }
     },
     {
       "id": "boss_chaos",
@@ -365,7 +394,11 @@
         "gold": 1200,
         "diamond": 120
       },
-      "desc": "A级：物理枪系 BOSS（100/150/200 关里程碑）"
+      "desc": "A级：物理枪系 BOSS（100/150/200 关里程碑）",
+      "arena": {
+        "type": "darkFog",
+        "projSpeedMult": 0.55
+      }
     },
     {
       "id": "boss_gluttony",
