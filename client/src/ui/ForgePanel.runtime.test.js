@@ -1,0 +1,129 @@
+import { describe, it, expect, vi } from 'vitest';
+import { ForgePanel } from './ForgePanel.js';
+import { EquipmentForgeSystem } from '../engine/EquipmentForgeSystem.js';
+
+/**
+ * v9.47b ForgePanel 运行时直达测试：一键合成装备。
+ *
+ * 背景（用户：白色 8 阶武器没办法一键合成）：仓库有 12 件白武器，点「一键合成装备」却提示
+ * 「没有可合成的装备组」。根因两个 bug 叠加：
+ *   (1) 分组只看「≥3 件」没排除 rainbow → 3 件未穿戴彩装被当成可合成组，引擎拒绝 max_quality
+ *   (2) 引擎一拒绝就 break → 第 1 轮即停，后面所有组不处理，done=0 → 假提示
+ * 真实档里 Object.values(groups) 恰好把彩武器排在最前，于是整个一键合成失效。
+ */
+
+function makeScene() {
+  const created = [];
+  const mkObj = (kind) => {
+    const o = { kind, handlers: {}, x: 0, y: 0 };
+    for (const m of ['setOrigin', 'setDepth', 'setVisible', 'setAlpha', 'setStrokeStyle', 'setInteractive', 'setPosition', 'setText', 'setColor']) o[m] = vi.fn(() => o);
+    o.on = vi.fn((evt, fn) => { (o.handlers[evt] ||= []).push(fn); return o; });
+    o.add = vi.fn(() => o);
+    o.removeAll = vi.fn();
+    o.destroy = vi.fn();
+    o.click = () => { for (const fn of o.handlers.pointerdown || []) fn(); };
+    o.text = '';
+    created.push(o);
+    return o;
+  };
+  const scene = {
+    cameras: { main: { width: 540, height: 960, flash: vi.fn() } },
+    add: {
+      text: (x, y, t, style) => { const o = mkObj('text'); o.text = t; o.style = style; o.x = x; o.y = y; return o; },
+      rectangle: (x, y, w, h) => { const o = mkObj('rect'); o.x = x; o.y = y; o.w = w; o.h = h; return o; },
+      container: () => mkObj('container'),
+      circle: (x, y) => { const o = mkObj('circle'); o.x = x; o.y = y; return o; },
+      graphics: () => { const o = mkObj('graphics'); for (const m of ['fillStyle', 'fillRoundedRect', 'lineStyle', 'strokeRoundedRect']) o[m] = vi.fn(() => o); return o; },
+    },
+    tweens: { add: vi.fn() },
+    time: { delayedCall: vi.fn() },
+  };
+  return { scene, created };
+}
+
+const freshSave = () => ({ inventory: [], nextUid: 1, forgeLevels: {}, forgeStones: 0, gunResearch: { level: 0 }, equipped: {} });
+const rng0 = { next: () => 0 };
+
+/** 造 n 件指定部位/品质/品阶的装备 */
+function make(forge, slot, quality, n, tier = 8) {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(forge.generate({ slot, tier, quality, rngLike: rng0 }));
+  return out;
+}
+const count = (forge, slot, quality) => forge.save.inventory.filter(i => i.slot === slot && i.quality === quality).length;
+const lastToast = (created) => { const t = created.filter(o => o.kind === 'text' && /合成|没有/.test(o.text)); return t.length ? t[t.length - 1].text : ''; };
+
+function mkPanel(forge, globalSave) {
+  const { scene, created } = makeScene();
+  const onPersist = vi.fn();
+  const panel = new ForgePanel(scene, forge, globalSave, { onClose: vi.fn(), onPersist });
+  return { panel, scene, created, onPersist };
+}
+
+describe('v9.47b 一键合成装备（ForgePanel._combineAllEquipment）', () => {
+  it('用户场景：12 件白 8 阶武器 → 循环合成：12白→4绿→(3绿→1蓝) 剩 1绿 1蓝，白清零', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    make(forge, 'weapon', 'white', 12, 8);
+    const { panel, created, onPersist } = mkPanel(forge, { gold: 0, diamond: 0, equipped: {} });
+    panel._combineAllEquipment();
+    expect(count(forge, 'weapon', 'white')).toBe(0);
+    // 循环语义：4 绿 ≥ 3 再合 → 1 蓝 + 1 绿
+    expect(count(forge, 'weapon', 'green')).toBe(1);
+    expect(count(forge, 'weapon', 'blue')).toBe(1);
+    expect(onPersist).toHaveBeenCalled();
+    expect(lastToast(created)).toMatch(/一键合成完成：5 组/);
+  });
+
+  it('根因复现：仓库里有 3 件未穿戴彩武器排在最前时，白武器仍能合成（此前第 1 轮 break 全停）', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    make(forge, 'weapon', 'rainbow', 3, 10);   // 彩武器先入仓 → Object.values 里排最前
+    make(forge, 'weapon', 'white', 9, 8);
+    const { panel, created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: {} });
+    panel._combineAllEquipment();
+    expect(count(forge, 'weapon', 'white')).toBe(0);
+    expect(count(forge, 'weapon', 'blue')).toBe(1);   // 9白→3绿→1蓝
+    expect(count(forge, 'weapon', 'rainbow')).toBe(3);   // 彩装原样保留，不被吞
+    expect(lastToast(created)).not.toMatch(/没有可合成/);
+  });
+
+  it('彩装不参与扫描：只有 3 件彩装 → 提示没有可合成的装备组（而不是静默/假成功）', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    make(forge, 'coat', 'rainbow', 3);
+    const { panel, created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: {} });
+    panel._combineAllEquipment();
+    expect(count(forge, 'coat', 'rainbow')).toBe(3);
+    expect(lastToast(created)).toMatch(/没有可合成的装备组/);
+  });
+
+  it('穿戴件自动排除：3 白其中 1 件穿着 → 不合成该组', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    const [a, b, c] = make(forge, 'helmet', 'white', 3);
+    const g = { gold: 0, diamond: 0, equipped: { helmet: a.uid } };
+    const { panel, created } = mkPanel(forge, g);
+    panel._combineAllEquipment();
+    expect(count(forge, 'helmet', 'white')).toBe(3);
+    expect(count(forge, 'helmet', 'green')).toBe(0);
+    expect(lastToast(created)).toMatch(/没有可合成的装备组/);
+    void b; void c;
+  });
+
+  it('循环升档：9 件白 → 3 绿 → 1 蓝，剩 0 白 0 绿 出 1 蓝', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    make(forge, 'pants', 'white', 9);
+    const { panel } = mkPanel(forge, { gold: 0, diamond: 0, equipped: {} });
+    panel._combineAllEquipment();
+    expect(count(forge, 'pants', 'white')).toBe(0);
+    expect(count(forge, 'pants', 'green')).toBe(0);
+    expect(count(forge, 'pants', 'blue')).toBe(1);
+  });
+
+  it('多部位并行：白武器 + 白护臂各自合成，互不影响', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    make(forge, 'weapon', 'white', 3);
+    make(forge, 'bracers', 'white', 6);
+    const { panel } = mkPanel(forge, { gold: 0, diamond: 0, equipped: {} });
+    panel._combineAllEquipment();
+    expect(count(forge, 'weapon', 'green')).toBe(1);
+    expect(count(forge, 'bracers', 'green')).toBe(2);
+  });
+});

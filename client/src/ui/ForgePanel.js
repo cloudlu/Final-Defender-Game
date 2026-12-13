@@ -611,27 +611,43 @@ export class ForgePanel {
   _combineAllEquipment() {
     let done = 0;
     let guard = 0;
+    // v9.47b：此前两个 bug 叠加导致一键合成整体失效——
+    //  (1) 分组只看「≥3 件」，没排除 rainbow：3 件未穿戴的彩装被当成可合成组，引擎正确拒绝（max_quality）
+    //  (2) 遇到失败就 break：第 1 轮撞上彩装组即停，后面所有白/蓝/紫组全部不处理，
+    //      但 done=0 → 提示「没有可合成的装备组」——提示是假的。
+    //  修：满品质组不参与扫描；引擎拒绝的组记入 skip 不再重试，继续处理其余组。
+    const skipped = {};
+    const skip = new Set(); // 被引擎拒绝过的 uid，本轮不再参与
+    const MAX_Q = QUALITY_ORDER[QUALITY_ORDER.length - 1];
     while (guard < 200) {
       guard++;
       const equippedUids = new Set(Object.values(this.save.equipped || {}));
       const groups = {};
       for (const it of this.forge.save.inventory) {
-        if (equippedUids.has(it.uid)) continue;
+        if (equippedUids.has(it.uid) || skip.has(it.uid)) continue;
+        if (it.quality === MAX_Q) continue; // 彩装已满品质，合成无意义
         const key = `${it.slot}_${it.quality}`;
         (groups[key] = groups[key] || []).push(it);
       }
       const ready = Object.values(groups).find(g => g.length >= 3);
       if (!ready) break;
-      const r = this.forge.combine([ready[0].uid, ready[1].uid, ready[2].uid]);
+      const trio = [ready[0], ready[1], ready[2]];
+      const r = this.forge.combine(trio.map(e => e.uid));
       if (r.success) done++;
-      else break;
+      else {
+        skipped[`${trio[0].slot}_${trio[0].quality}`] = r.reason || '?';
+        for (const it of trio) skip.add(it.uid);
+      }
     }
     if (done > 0) {
       this.selectedUid = null;
       this.onPersist?.();
       this.refresh();
       this.scene.cameras.main.flash(250, 170, 120, 255);
-      this._toast(`⚗️ 一键合成完成：${done} 组（升品 +${done} 件）`, '#ffdd44');
+      const skipNote = Object.keys(skipped).length ? ` · 跳过 ${Object.keys(skipped).length} 组` : '';
+      this._toast(`⚗️ 一键合成完成：${done} 组（升品 +${done} 件）${skipNote}`, '#ffdd44');
+    } else if (Object.keys(skipped).length) {
+      this._toast(`⚠ 有可合成组但被拒绝：${Object.entries(skipped).map(([k, v]) => `${k}(${v})`).join(' ')}`, '#ffaa66');
     } else {
       this._toast('⚠ 没有可合成的装备组（需 3 件同部位同品质，穿戴件除外）', '#ffaa66');
     }
