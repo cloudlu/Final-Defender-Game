@@ -1,6 +1,7 @@
 import express from 'express';
 import { SaveService } from '../services/SaveService.js';
 import { requireAuth } from '../middleware/auth.js';
+import { validateSaveBody } from '../middleware/validateSave.js';
 
 const router = express.Router();
 const saveService = new SaveService();
@@ -30,9 +31,11 @@ router.get('/:slotId', async (req, res) => {
 router.put('/:slotId', async (req, res) => {
   const slotId = ownSlot(req, res);
   if (slotId === null) return;
-  const body = req.body;
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return res.status(400).json({ error: 'Invalid save body' });
-  const result = await saveService.save(slotId, body);
+  // v9.47：结构白名单校验——畸形存档（空骨架/错误形状/NaN 货币）直接 400，
+  // 不触碰磁盘上的旧档（此前任意 JSON 原样落盘，客户端 bug 可覆盖真实进度）
+  const v = validateSaveBody(req.body);
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  const result = await saveService.save(slotId, req.body);
   res.json(result);
 });
 

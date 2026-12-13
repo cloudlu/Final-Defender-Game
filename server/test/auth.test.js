@@ -121,6 +121,93 @@ test('save: 非法 slotId → 400；PUT 非对象 body → 400', async () => {
   assert.equal(r3.status, 400);
 });
 
+// ===== v9.47 存档结构校验 =====
+/** 一份"满形状"合法存档：覆盖客户端实际写入的全部顶层键与嵌套结构 */
+function legalSave() {
+  return {
+    version: 2,
+    global: {
+      levels: { 'g_attack': 3 }, gold: 12345, diamond: 648, ownedRefIds: [], pity: 0, totalPulls: 42,
+      levelProgress: { 'S1-01': { cleared: true, stars: 3 } }, storySeen: { intro: true }, petsBar: [],
+      equipped: { weapon: 'e1202', helmet: 'e1067', coat: 'e1107', bracers: 'e1168', pants: 'e1209', shoes: 'e1207' },
+      equipment: {
+        inventory: [
+          { uid: 'e1202', slot: 'weapon', tier: 12, quality: 'rainbow', affixes: [
+            { poolId: 'atk', name: '攻击力', stat: 'baseAttack', type: 'add', value: 16, pct: false, locked: true },
+            { poolId: 'fireatk', name: '火系攻击', stat: 'element_fire', type: 'special', value: 15, pct: true, locked: false },
+          ] },
+          { uid: 'e1', slot: 'coat', tier: 1, quality: 'white', affixes: [] },
+        ],
+        nextUid: 1203, forgeLevels: { weapon: 10, helmet: 3 }, forgeStones: 520, gunNotes: 44, equipped: {},
+        gunResearch: { level: 7 },
+      },
+      gems: { collection: { g1: { affixId: 'atk', quality: 6 } }, sockets: { weapon: ['g1', null] }, nextUid: 2 },
+      mercs: { owned: { flame: { level: 5, star: 3 } }, deployed: ['flame', 'sniper'] },
+      daily: { lastClaimDate: '2026-12-12', streakDay: 6 }, vip: { vipLevel: 15, vipExp: 40000, goldBonus: 0 },
+    },
+  };
+}
+
+test('save: 合法满形状存档通过校验并落盘（不误伤）', async () => {
+  const v = await import('../src/middleware/validateSave.js');
+  const u = await registerAndLogin('ok_' + Date.now());
+  const body = legalSave();
+  // 未知顶层键/嵌套键应被容忍（向前兼容）
+  body.global.futureField = { whatever: 1 };
+  body.global.equipment.futureNested = 'x';
+  const r = await call('PUT', `/api/save/${u.userId}`, { token: u.token, body });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const back = await call('GET', `/api/save/${u.userId}`, { token: u.token });
+  assert.equal(back.status, 200);
+  assert.equal(back.json.global.gold, 12345);
+  assert.equal(back.json.global.equipment.inventory.length, 2);
+  // 客户端最常见的最小合法形态也要通过
+  const min = await registerAndLogin('mn_' + Date.now());
+  assert.equal((await call('PUT', `/api/save/${min.userId}`, { token: min.token, body: { global: {}, version: 2 } })).status, 200);
+  assert.equal((await call('PUT', `/api/save/${min.userId}`, { token: min.token, body: { global: { levels: {} } } })).status, 200);
+  // 真实存档回归（v9.47 验证时抓到）：老玩家档里有旧 3 槽时代遗留的 forgeLevels.accessory——
+  // 引擎按合法部位读取、对它是惰性的；校验器若按键名拒绝，老玩家一保存就 400 进度全丢
+  const legacy = legalSave();
+  legacy.global.equipment.forgeLevels = { weapon: 10, accessory: 4, armor: 2 };
+  assert.equal(v.validateSaveBody(legacy).ok, true, JSON.stringify(v.validateSaveBody(legacy)));
+});
+
+test('save: 畸形存档被拒 400 且不覆盖磁盘上的旧档', async () => {
+  const v = await import('../src/middleware/validateSave.js');
+  const cases = [
+    ['no global', { version: 2 }],
+    ['global is array', { global: [] }],
+    ['global is string', { global: 'oops' }],
+    ['equipped value is object', { global: { equipped: { weapon: { uid: 'e1' } } } }],
+    ['equipped unknown slot', { global: { equipped: { ring: 'e1' } } }],
+    ['inventory not array', { global: { equipment: { inventory: {} } } }],
+    ['inventory item not object', { global: { equipment: { inventory: ['e1'] } } }],
+    ['affix value NaN-like string', { global: { equipment: { inventory: [{ uid: 'e1', affixes: [{ stat: 'atk', value: '16' }] }] } } }],
+    ['gold negative', { global: { gold: -5 } }],
+    ['diamond string', { global: { diamond: '648' } }],
+    ['vipExp negative', { global: { vip: { vipExp: -1 } } }],
+    ['gems.sockets array', { global: { gems: { sockets: [] } } }],
+    ['mercs.deployed object', { global: { mercs: { deployed: {} } } }],
+    ['unsupported version', { global: {}, version: 1 }],
+    ['inventory too many', { global: { equipment: { inventory: Array.from({ length: 5001 }, () => ({ uid: 'x' })) } } }],
+  ];
+  for (const [name, body] of cases) {
+    const r = v.validateSaveBody(body);
+    assert.equal(r.ok, false, `应拒绝：${name}`);
+    assert.match(r.error, /Invalid save body/, name);
+  }
+  // 真实 JSON 往返里 NaN 会变成 null——同样要拒
+  assert.equal(v.validateSaveBody(JSON.parse('{"global":{"gold":null}}')).ok, false);
+  // 端到端：先存一份好档，再用畸形覆盖 → 400，读回仍是好档
+  const u = await registerAndLogin('gd_' + Date.now());
+  assert.equal((await call('PUT', `/api/save/${u.userId}`, { token: u.token, body: legalSave() })).status, 200);
+  const bad = await call('PUT', `/api/save/${u.userId}`, { token: u.token, body: { global: { equipped: { weapon: 42 } } } });
+  assert.equal(bad.status, 400);
+  const back = await call('GET', `/api/save/${u.userId}`, { token: u.token });
+  assert.equal(back.json.global.gold, 12345, '旧档必须原样保留');
+  assert.equal(back.json.global.equipment.inventory.length, 2);
+});
+
 test('save: GET / 只返回当前用户自己的槽，不再暴露全服玩家 id', async () => {
   const b = await registerAndLogin('bob');
   const r = await call('GET', '/api/save/', { token: b.token });
@@ -239,4 +326,96 @@ test('SaveService.listSlots 不再把 u1 这类用户槽过滤掉（此前 parse
   assert.ok(all.includes('uZtest'), `应包含字符串槽 id，实际 ${JSON.stringify(all)}`);
   assert.deepEqual(await svc.listSlotsOf('uZtest'), ['uZtest']);
   assert.deepEqual(await svc.listSlotsOf('../etc'), []); // 非法 id 直接空
+});
+
+// ===== v9.47 登录限流 =====
+test('RateLimiter：窗口内失败达上限后 blocked，窗口过期自动恢复，reset 清零', async () => {
+  const { RateLimiter } = await import('../src/middleware/rateLimit.js');
+  let t = 1_000_000;
+  const rl = new RateLimiter({ max: 3, windowMs: 1000, now: () => t });
+  const k = 'ip|user';
+  assert.equal(rl.blocked(k), false);
+  rl.hit(k); rl.hit(k);
+  assert.equal(rl.blocked(k), false, '2 < 3 未达上限');
+  rl.hit(k);
+  assert.equal(rl.blocked(k), true, '3 次达上限');
+  assert.ok(rl.retryAfterMs(k) > 0 && rl.retryAfterMs(k) <= 1000);
+  // 时间前进超过窗口 → 旧失败过期
+  t += 1001;
+  assert.equal(rl.blocked(k), false, '窗口过期应恢复');
+  assert.equal(rl.count(k), 0);
+  // reset
+  rl.hit(k); rl.hit(k);
+  rl.reset(k);
+  assert.equal(rl.count(k), 0);
+  // 不同 key 互不影响
+  rl.hit('other');
+  assert.equal(rl.blocked('other'), false);
+});
+
+test('login: 同 IP+用户名连续失败 5 次后 429；成功登录清零；换个用户名不受影响', async () => {
+  const { loginLimiter } = await import('../src/routes/auth.js');
+  const victim = 'rlu_' + Date.now();
+  await call('POST', '/api/auth/register', { body: { username: victim, password: 'right-pass' } });
+  const bad = { username: victim, password: 'wrong' };
+  // 前 5 次失败：401（密码错误），第 5 次记录后达到上限
+  for (let i = 0; i < 5; i++) {
+    const r = await call('POST', '/api/auth/login', { body: bad });
+    assert.equal(r.status, 401, `第 ${i + 1} 次失败应 401`);
+  }
+  // 第 6 次：即便密码正确也被 429（爆破被挡）
+  const blocked = await call('POST', '/api/auth/login', { body: { username: victim, password: 'right-pass' } });
+  assert.equal(blocked.status, 429);
+  assert.match(blocked.json.error, /次数过多/);
+  // 其他用户名不受影响
+  const otherName = 'rlo_' + Date.now();
+  const other = await call('POST', '/api/auth/register', { body: { username: otherName, password: 'pass1234' } });
+  assert.equal(other.status, 200, `register other: ${other.status} ${JSON.stringify(other.json)}`);
+  const otherLogin = await call('POST', '/api/auth/login', { body: { username: otherName, password: 'pass1234' } });
+  assert.equal(otherLogin.status, 200, `login other: ${otherLogin.status} ${JSON.stringify(otherLogin.json)}`);
+  assert.ok(otherLogin.json.token, '别的账号应能正常登录');
+  // 人工清零后（模拟窗口过期）正确密码可登录
+  loginLimiter.reset(`${'127.0.0.1'}|${victim}`);
+  const ok = await call('POST', '/api/auth/login', { body: { username: victim, password: 'right-pass' } });
+  assert.equal(ok.status, 200);
+  assert.ok(ok.json.token);
+});
+
+// ===== v9.47 改密 / 删号需 token =====
+test('change-password / delete-account: 无 token → 401（此前零鉴权，body 自报 username 即可操作）', async () => {
+  const r1 = await call('POST', '/api/auth/change-password', { body: { username: 'anyone', oldPassword: 'x', newPassword: 'yyyy' } });
+  assert.equal(r1.status, 401);
+  const r2 = await call('POST', '/api/auth/delete-account', { body: { username: 'anyone', password: 'x' } });
+  assert.equal(r2.status, 401);
+});
+
+test('change-password: 以 token 身份为准，body 指向他人 → 403；改密后旧密码失效、新密码可登录', async () => {
+  const name = 'cp_' + Date.now();
+  const u = await registerAndLogin(name, 'old-pass-1');
+  // body 写别人 → 403，且不改动任何密码
+  const forbid = await call('POST', '/api/auth/change-password', { token: u.token, body: { username: 'alice', oldPassword: 'x', newPassword: 'hacked123' } });
+  assert.equal(forbid.status, 403);
+  // 不传 username（客户端旧版形态）→ 以 token 为准，正常改密
+  const ok = await call('POST', '/api/auth/change-password', { token: u.token, body: { oldPassword: 'old-pass-1', newPassword: 'new-pass-2' } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.equal((await call('POST', '/api/auth/login', { body: { username: name, password: 'old-pass-1' } })).status, 401);
+  const relogin = await call('POST', '/api/auth/login', { body: { username: name, password: 'new-pass-2' } });
+  assert.equal(relogin.status, 200);
+});
+
+test('delete-account: 需 token + 密码；删除后存档与账号一并消失，旧 token 对应账号不能再登录', async () => {
+  const name = 'del_' + Date.now();
+  const u = await registerAndLogin(name, 'del-pass-1');
+  // 先写一份存档
+  await call('PUT', `/api/save/${u.userId}`, { token: u.token, body: { global: { gold: 42 }, version: 2 } });
+  // body 指向他人 → 403，自己账号仍在
+  assert.equal((await call('POST', '/api/auth/delete-account', { token: u.token, body: { username: 'bob', password: 'x' } })).status, 403);
+  // 密码错 → 400
+  assert.equal((await call('POST', '/api/auth/delete-account', { token: u.token, body: { password: 'wrong' } })).status, 400);
+  // 正确删除
+  const ok = await call('POST', '/api/auth/delete-account', { token: u.token, body: { password: 'del-pass-1' } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.equal(ok.json.saveDeleted, true);
+  await assert.rejects(() => fs.access(path.join(TMP, 'saves', `${u.userId}.json`)));
+  assert.equal((await call('POST', '/api/auth/login', { body: { username: name, password: 'del-pass-1' } })).json.success, false);
 });

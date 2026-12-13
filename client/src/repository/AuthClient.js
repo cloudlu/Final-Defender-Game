@@ -69,12 +69,20 @@ export class AuthClient {
     }
   }
 
-  /** 修改密码（需旧密码验证） */
+  /** v9.47：改密/删号接口要求 token（服务端身份以 token 为准） */
+  _authedJsonHeaders() {
+    const token = AuthClient.getSession()?.token;
+    const h = { 'Content-Type': 'application/json' };
+    if (token) h.Authorization = `Bearer ${token}`;
+    return h;
+  }
+
+  /** 修改密码（需旧密码验证；v9.47 需登录态） */
   async changePassword(username, oldPassword, newPassword) {
     try {
       const res = await fetch(`${BASE_URL}/change-password`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this._authedJsonHeaders(),
         body: JSON.stringify({ username, oldPassword, newPassword }),
       });
       return await res.json();
@@ -83,12 +91,12 @@ export class AuthClient {
     }
   }
 
-  /** 删除账号（需密码二次确认，连同存档一并删除） */
+  /** 删除账号（需密码二次确认，连同存档一并删除；v9.47 需登录态） */
   async deleteAccount(username, password) {
     try {
       const res = await fetch(`${BASE_URL}/delete-account`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this._authedJsonHeaders(),
         body: JSON.stringify({ username, password }),
       });
       return await res.json();
