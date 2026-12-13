@@ -196,25 +196,22 @@ export class ForgePanel {
         this.pageContainer.add(this.scene.add.text(x, y - 38, `${QUALITY_NAMES[entry.quality]}·${entry.tier}阶  ⚡${this.score(entry)}`, {
           fontSize: '13px', fill: rc.color, fontFamily: 'Arial', fontStyle: 'bold',
         }).setOrigin(0.5));
-        // 词条（最多 2 行，超出折叠计数）
-        const affixes = (entry.affixes || []).slice(0, 2);
+        // 词条全显示（v9.44：此前 slice(0,2)+"…还有N条"——亮亮 6 件彩装 4 条词条，每张卡都挂"还有2条"。
+        // 卡高 170 够放 4 行（14px 行距），与先锋官面板统一：不再截断）
+        const affixes = entry.affixes || [];
         if (affixes.length === 0) {
           this.pageContainer.add(this.scene.add.text(x, y - 8, '无词条', {
             fontSize: '10px', fill: '#556677', fontFamily: 'Arial',
           }).setOrigin(0.5));
         }
+        // 4 条时从 y-24 起（末行 y+18），3 条以下垂直居中于词条区
+        const affTop = affixes.length >= 4 ? y - 24 : y - 16 + (Math.max(0, 3 - affixes.length) * 7);
         affixes.forEach((a, ai) => {
-          this.pageContainer.add(this.scene.add.text(x - cardW / 2 + 18, y - 16 + ai * 16,
+          this.pageContainer.add(this.scene.add.text(x - cardW / 2 + 18, affTop + ai * 14,
             `${affixCn(a.name)}+${fmtVal(a)}`, {
-            fontSize: '10px', fill: '#99aabb', fontFamily: 'Arial',
-          }).setOrigin(0, 0.5));
+              fontSize: '10px', fill: '#99aabb', fontFamily: 'Arial',
+            }).setOrigin(0, 0.5));
         });
-        const extra = (entry.affixes || []).length - affixes.length;
-        if (extra > 0) {
-          this.pageContainer.add(this.scene.add.text(x - cardW / 2 + 18, y + 16, `…还有${extra}条`, {
-            fontSize: '9px', fill: '#667788', fontFamily: 'Arial',
-          }).setOrigin(0, 0.5));
-        }
         // 宝石孔预览（2 孔）+ 强化等级（同一行，不重叠）
         const arr = this.gems ? (this.gems.save.sockets[slot] || [null, null]) : [null, null];
         const holeY = y + cardH / 2 - 22;
@@ -432,11 +429,12 @@ export class ForgePanel {
       `${QUALITY_NAMES[sel.quality]}·${sel.tier}阶  ⚡${this.score(sel)}  技能伤害+${Math.round((QUALITY_SKILL_BONUS[sel.quality] || 0) * 100)}%`, {
       fontSize: '11.5px', fill: rc.color, fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
-    // 词条+洗练/锁定（显示 4 条，超出折叠——固定区域高度不随词条数漂移）
+    // 词条+洗练/锁定（v9.44：全显示——彩装上限 4 条，与 4 行固定区吻合；此前 slice(0,4)+"还有N条"是死分支，
+    // 保留只会让未来词条数上调时悄悄截断，与先锋官/主页"不截断"统一）
     // v9.16 洗练对齐原版：🎲 重掷整条词条（类型+数值）；🔒锁定 → 一键洗练时保留
     // v9.19：删除 tierMult 显示倍率——原版品阶只影响基础攻击，词条数值与品阶无关；
     // 此前显示按 ×(1+0.1×(阶-1)) 放大但引擎不放大，造成"显示 ≠ 实际生效"
-    const shownAffixes = (sel.affixes || []).slice(0, 4);
+    const shownAffixes = sel.affixes || [];
     // v9.36 收益递减可视化：该 stat 已达递减区间 → 词条标灰 + ⚠（注入的 statFilter 与 roll 排除同源）
     let dimSet = new Set();
     try { dimSet = this.forge.statFilter?.() || new Set(); } catch { dimSet = new Set(); }
@@ -514,12 +512,6 @@ export class ForgePanel {
       this.popupContainer.add(this.scene.add.text(px + 203, ay, a.locked ? '🔓' : '🔒', { fontSize: '10px' }).setOrigin(0.5));
       lk.on('pointerdown', () => { this.forge.toggleLock(sel.uid, idx); this.refresh(); });
     });
-    const extraAffixes = (sel.affixes || []).length - shownAffixes.length;
-    if (extraAffixes > 0) {
-      this.popupContainer.add(this.scene.add.text(px - 228, dY + 8 + shownAffixes.length * 20, `…还有${extraAffixes}条`, {
-        fontSize: '9.5px', fill: '#667788', fontFamily: 'Arial',
-      }).setOrigin(0, 0.5));
-    }
 
     // 操作按钮行（固定锚点；v8.24 五格等宽：换宝石升为与穿戴/强化同级的一等操作）
     const bY1 = btnY;

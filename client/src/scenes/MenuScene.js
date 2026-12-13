@@ -578,13 +578,14 @@ export class MenuScene extends Phaser.Scene {
 
   /**
    * 两级选关（v8.8 → v9.21 重构）：章节图卡视图 ⇄ 章内小关翻页视图。
-   * 20 章 × 10 关（chapters.json 驱动），章节卡每页 4 张翻页；章内每页 6 关，◀ ▶ 箭头 + 左右滑动。
+   * 20 章 × 10 关（chapters.json 驱动），章节卡每页 12 张（4 列 × 3 行，v9.45；原每页 4 张要翻 5 页）翻页；
+   * 章内每页 6 关，◀ ▶ 箭头 + 左右滑动。
    * 所有 UI 对象统一挂 _levelSelectRoot：翻页/切章 = removeAll(true) 重建，无泄漏。
    */
   _buildLevelSelect(eliteCfg) {
     this._chapterIdx = null; // null = 章节视图；数字 = 章内视图
     this._page = 0;
-    this._chapterPage = 0;   // 章节卡翻页（20 章 / 每页 4）
+    this._chapterPage = 0;   // 章节卡翻页（20 章 / 每页 12）
     this._levelSelectRoot = this.add.container(0, 0);
     this._renderLevelSelect(eliteCfg);
   }
@@ -608,10 +609,10 @@ export class MenuScene extends Phaser.Scene {
       this._renderLevelSelect(eliteCfg);
     };
 
-    // ===== 视图 A：章节图卡（20 章，每页 4 张，翻页）=====
+    // ===== 视图 A：章节图卡（20 章，每页 12 张 = 4×3，翻页）=====
     if (this._chapterIdx === null) {
       const chapters = cm.chapters;
-      const PER_PAGE_CH = 4;
+      const PER_PAGE_CH = 12;
       const totalChPages = Math.ceil(chapters.length / PER_PAGE_CH);
       this._chapterPage = Math.max(0, Math.min(this._chapterPage, totalChPages - 1));
       // 首次进入：定位到玩家当前章节所在页
@@ -627,12 +628,16 @@ export class MenuScene extends Phaser.Scene {
       root.add(this.add.text(cx, 148, '选 择 章 节', {
         fontSize: '16px', fill: '#88aacc', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0.5));
+      // v9.45：每页 4 张 → 12 张（4 列 × 3 行）。此前一行 4 张只占 y 175~325，下方到资源行 370px 空着，
+      // 20 章要翻 5 页；现在 2 页（12+8），减少点击次数（用户反馈）。卡高 150→128，内容重排。
+      const CH_COLS = 4, CH_ROWS = 3;
       const pageChapters = chapters.slice(this._chapterPage * PER_PAGE_CH, (this._chapterPage + 1) * PER_PAGE_CH);
-      const cardW = 118, cardH = 150, gap = 14;
-      const startX = cx - (PER_PAGE_CH * cardW + (PER_PAGE_CH - 1) * gap) / 2 + cardW / 2;
+      const cardW = 118, cardH = 128, gap = 14, rowGap = 10;
+      const startX = cx - (CH_COLS * cardW + (CH_COLS - 1) * gap) / 2 + cardW / 2;
+      const startY = 232; // 卡顶 168 > 标题底 158（纸面核算：START_Y=222 时卡压标题 4px）
       pageChapters.forEach((ch, pi) => {
-        const x = startX + pi * (cardW + gap);
-        const y = 250;
+        const x = startX + (pi % CH_COLS) * (cardW + gap);
+        const y = startY + Math.floor(pi / CH_COLS) * (cardH + rowGap);
         const levels = cm.levelsOf(ch.id);
         const cleared = levels.filter(l => this.levelManager.save.cleared[l.id]).length;
         const unlocked = levels.some(l => this.levelManager.isUnlocked(l.id));
@@ -645,29 +650,29 @@ export class MenuScene extends Phaser.Scene {
         g.fillRoundedRect(x - cardW / 2 + 3, y - cardH / 2 + 4, cardW, cardH, 14);
         g.fillStyle(unlocked ? cardColor : 0x1a1a26, 0.97);
         g.fillRoundedRect(x - cardW / 2, y - cardH / 2, cardW, cardH, 14);
-        g.lineStyle(3, unlocked ? 0xffffff : 0x2a2a3c, unlocked ? 0.25 : 1);
+        g.lineStyle(isCurrent ? 3 : 2, unlocked ? (isCurrent ? 0xffcc44 : 0xffffff) : 0x2a2a3c, unlocked ? (isCurrent ? 0.9 : 0.25) : 1);
         g.strokeRoundedRect(x - cardW / 2, y - cardH / 2, cardW, cardH, 14);
         g.fillStyle(0xffffff, 0.07);
-        g.fillRoundedRect(x - cardW / 2 + 2, y - cardH / 2 + 2, cardW - 4, 40, { tl: 12, tr: 12, bl: 0, br: 0 });
+        g.fillRoundedRect(x - cardW / 2 + 2, y - cardH / 2 + 2, cardW - 4, 36, { tl: 12, tr: 12, bl: 0, br: 0 });
         const progress = levels.length ? cleared / levels.length : 0;
         g.fillStyle(0x000000, 0.5);
-        g.fillRoundedRect(x - cardW / 2 + 10, y + cardH / 2 - 22, cardW - 20, 8, 4);
+        g.fillRoundedRect(x - cardW / 2 + 10, y + cardH / 2 - 18, cardW - 20, 7, 4);
         g.fillStyle(unlocked ? 0xffcc44 : 0x334455, 1);
-        if (progress > 0) g.fillRoundedRect(x - cardW / 2 + 10, y + cardH / 2 - 22, Math.max(8, (cardW - 20) * progress), 8, 4);
+        if (progress > 0) g.fillRoundedRect(x - cardW / 2 + 10, y + cardH / 2 - 18, Math.max(8, (cardW - 20) * progress), 7, 4);
         root.add(g);
 
-        root.add(this.add.text(x, y - 48, unlocked ? '📖' : '🔒', { fontSize: '22px' }).setOrigin(0.5));
-        root.add(this.add.text(x, y - 18, `第 ${ch.id} 章`, {
-          fontSize: '15px', fill: unlocked ? '#ffcc44' : '#444460', fontFamily: 'Arial', fontStyle: 'bold',
+        root.add(this.add.text(x, y - 42, unlocked ? '📖' : '🔒', { fontSize: '20px' }).setOrigin(0.5));
+        root.add(this.add.text(x, y - 16, `第 ${ch.id} 章${isCurrent ? ' ●' : ''}`, {
+          fontSize: '14px', fill: unlocked ? '#ffcc44' : '#444460', fontFamily: 'Arial', fontStyle: 'bold',
         }).setOrigin(0.5));
         root.add(this.add.text(x, y + 6, unlocked ? ch.name : '？？？', {
-          fontSize: '13px', fill: unlocked ? '#ffffff' : '#444460', fontFamily: 'Arial', fontStyle: 'bold',
+          fontSize: '12.5px', fill: unlocked ? '#ffffff' : '#444460', fontFamily: 'Arial', fontStyle: 'bold',
         }).setOrigin(0.5));
-        root.add(this.add.text(x, y + 26, unlocked ? ch.sub : '', {
-          fontSize: '9px', fill: unlocked ? accent : '#444460', fontFamily: 'Arial',
+        root.add(this.add.text(x, y + 24, unlocked ? ch.sub : '', {
+          fontSize: '8.5px', fill: unlocked ? accent : '#444460', fontFamily: 'Arial',
         }).setOrigin(0.5));
-        root.add(this.add.text(x, y + cardH / 2 - 36, unlocked ? `${cleared}/${levels.length} 关${isCurrent ? ' ●' : ''}` : '未解锁', {
-          fontSize: '10px', fill: unlocked ? '#aabbcc' : '#383850', fontFamily: 'Arial',
+        root.add(this.add.text(x, y + cardH / 2 - 30, unlocked ? `${cleared}/${levels.length} 关` : '未解锁', {
+          fontSize: '9.5px', fill: unlocked ? '#aabbcc' : '#383850', fontFamily: 'Arial',
         }).setOrigin(0.5));
 
         const zone = this.add.rectangle(x, y, cardW, cardH, 0xffffff, 0)
@@ -679,9 +684,9 @@ export class MenuScene extends Phaser.Scene {
         });
       });
 
-      // 章节翻页箭头
+      // 章节翻页箭头（v9.45：3 行卡片下方；卡片区 168~572）
       if (totalChPages > 1) {
-        const py = 370;
+        const py = 598;
         const mkArrow = (x, label, dir, enabled) => {
           const a = this.add.text(x, py, label, {
             fontSize: '26px', fill: enabled ? '#ffcc44' : '#334', fontFamily: 'Arial', fontStyle: 'bold',
@@ -785,7 +790,7 @@ export class MenuScene extends Phaser.Scene {
   _renderEndlessEntry(root, cx) {
     const unlocked = EndlessComposer.isUnlocked(this.levelManager.save.cleared || {});
     const best = EndlessComposer.getRecord(this.globalUpgrades.save);
-    const y = 440, W = 460, H = 64;
+    const y = 668, W = 460, H = 64; // v9.45：章节区扩到 3 行后下移（原 440）
     const g = this.add.graphics();
     g.fillStyle(0x000000, 0.4); g.fillRoundedRect(cx - W / 2 + 3, y - H / 2 + 4, W, H, 12);
     g.fillStyle(unlocked ? 0x3a1d22 : 0x1a1a26, 0.97); g.fillRoundedRect(cx - W / 2, y - H / 2, W, H, 12);
