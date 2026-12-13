@@ -14,7 +14,7 @@ const USERS_FILE = path.join(__dirname, '..', 'src', 'data', 'users.json');
 const [username, newPassword] = process.argv.slice(2);
 if (!username || !newPassword) {
   console.log('用法: node scripts/resetPassword.js <用户名> <新密码>');
-  console.log('示例: node scripts/resetPassword.js REDACTED REDACTED');
+  console.log('示例: node scripts/resetPassword.js 玩家名 <新密码>');
   process.exit(1);
 }
 if (String(newPassword).length < 4) {

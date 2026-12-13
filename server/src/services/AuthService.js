@@ -63,7 +63,7 @@ export function _verifyToken(token) {
  * AuthService: 注册/登录（单机部署简化版）。
  * - 密码 sha256(salt + password) 哈希存储（非 HTTPS 环境下的合理基线；上 HTTPS 可再升级 bcrypt）
  * - 每用户独立存档槽：saves/<userId>.json（与旧 saves/1.json 兼容：playerId=1 即旧档）
- * - 无预置账号（v9.47c 移除自动补种：此前每次启动发现没有「亮亮」就以固定密码 test 创建——
+ * - 无预置账号（v9.47c 移除自动补种：此前每次启动发现没有某个固定用户名就以固定密码创建——
  *   删号后重启即复活、任何新部署都可被固定密码登录。测试号请用 /api/auth/register 正常注册）
  * - v9.13 登录签发 token（HMAC+7 天过期），客户端持久化；/api/auth/me 校验
  */

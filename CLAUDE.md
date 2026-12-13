@@ -28,7 +28,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 浏览器打开 http://localhost:30000/?debug=1   # 滑杆调伤害/敌血/敌速倍率+清屏跳波按钮
 ```
 
-- **测试账号**：REDACTED / REDACTED（**VIP15 重氪测试号**，含全部测试进度）；REDACTED / REDACTED（第二个号）。**这是本地 `users.json` 里已存在的账号，不是系统预置**——v9.47c 已移除 `_loadUsers` 的自动补种和登录页明文提示：全新数据目录启动后零账号，测试号要用 `/api/auth/register` 正常注册。**调数值别只看亮亮**：小V 只有 VIP5/6，keep=旧 cap 的设计就是为保证小V零变化。
+- **测试账号**：亮亮（**VIP15 重氪测试号**，含全部测试进度）、贝贝（第二个号）。**密码和真实姓名不写在任何入库文件里**（仓库是 public——v9.47c 清除了全部明文，包括登录页提示、自动补种、本文档旧版）。这两个号是本地 `users.json` 里已存在的账号，不是系统预置：全新数据目录启动后零账号，新号用 `/api/auth/register` 正常注册；忘记密码用 `resetPassword.js`。**调数值别只看亮亮**：贝贝只有 VIP5/6，keep=旧 cap 的设计就是为保证小V零变化。
 - **兑换码**：`server/src/data/codes/*.json`（VIP1~12 档 + DIA100/500/6480 钻石码）
 - **鉴权**（v9.38）：存档/充值/VIP 接口全部要求 `Authorization: Bearer <token>`，slotId 必须等于 token 身份 userId。签名密钥 `server/src/data/.token-secret`（已 gitignore，env `LASTLINE_TOKEN_SECRET` 优先）。
 
@@ -119,7 +119,7 @@ console.table(out);
 1. **BOSS 主动攻城**（巨兽挑战：拆城墙技能/10% 血上限伤害）——独立玩法，未立项
 2. **VIP 9 项功能性特权**（快速战斗/扫荡/BOSS 宝箱/尊爵…）只有名字（`VipSystem.js` 展示），实际生效仅洗练折扣/锻造石掉落——每项是独立功能
 3. **DebugPanel**（?debug=1）滑杆不持久化——设计如此
-4. **users.json 密码哈希仍在 git 历史与 origin 远端**（`17b32cd`：REDACTED/REDACTEDer1 早期测试号；`9646cb0`：亮亮/贝贝；仓库 public）。v9.47c 已完成：`git rm --cached`、移除自动补种与登录页明文提示、`server/src/data/` 整目录 gitignore。**待办**：`git filter-repo` 清历史 + force push（用户已同意）；密码保持 test 是用户的决定——清历史后任何已知 `REDACTED/REDACTED` 的人仍可登录，上线前需再评估
+4. **users.json 密码哈希曾进入 git 历史与 origin 远端**（两个早期提交，仓库 public；涉及的两个早期测试账号已于 10-07 删除，另两个为现测试号）。v9.47c 已完成：`git rm --cached`、移除自动补种与登录页明文提示、`server/src/data/` 整目录 gitignore、全仓库清除明文密码、`git filter-repo` 重写历史（删文件 + `--replace-text` 抹掉旧源码/文档里的明文凭据）+ force push。**残余风险**：重写只阻止"未来翻到"，不撤销已公开两个多月的事实——测试账号密码曾在仓库里明文可见，是否更换由用户决定
 5. **GameState 1550 行 / GameScene 1076 行**超合并门禁 300 行（开发流程.md）——待拆，高风险需先补分支测试
 6. **levels.json 大量 brief 仍是占位文本**"第 N 关"（GameScene 用正则兜底显示章节副标题）
 7. 佣兵 attackMult 1:1 对满氪约 +42% DPS（v9.36），**上线前需 `?debug=1` 实测 BOSS 手感**

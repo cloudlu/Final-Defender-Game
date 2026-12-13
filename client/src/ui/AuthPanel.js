@@ -4,7 +4,7 @@ import { AuthClient } from '../repository/AuthClient.js';
 /**
  * AuthPanel: 登录/注册门控（进主菜单前显示）。
  * - 登录成功 → onAuthed(username, slot)（MenuScene 据此加载该用户的存档槽）
- * - 无预置账号（v9.47c：此前登录页底部明文显示「预置账号：REDACTED / REDACTED」）
+ * - 无预置账号（v9.47c：此前登录页底部明文显示测试账号及密码）
  */
 export class AuthPanel {
   constructor(scene, { onAuthed }) {

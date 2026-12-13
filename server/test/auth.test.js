@@ -329,7 +329,7 @@ test('SaveService.listSlots 不再把 u1 这类用户槽过滤掉（此前 parse
 });
 
 // ===== v9.47 移除自动补种 =====
-test('v9.47c 无自动补种：全新数据目录启动后没有任何账号，固定密码REDACTED/REDACTED 登录失败', async () => {
+test('v9.47c 无自动补种：全新数据目录启动后没有任何账号，旧固定测试账号/密码登录失败', async () => {
   // 隔离的全新数据目录（不碰本测试进程正在用的 TMP）
   const fresh = fsSync.mkdtempSync(path.join(os.tmpdir(), 'lastline-noseed-'));
   const prev = process.env.LASTLINE_DATA_DIR;
@@ -338,11 +338,15 @@ test('v9.47c 无自动补种：全新数据目录启动后没有任何账号，�
     // 数据目录是模块级常量——用 query 参数强制重新加载一份 AuthService
     const mod = await import(`../src/services/AuthService.js?noseed=${Date.now()}`);
     const svc = new mod.AuthService();
-    await svc._loadUsers(); // 此前这一步会 register('亮亮','test')
+    await svc._loadUsers(); // 此前这一步会以固定凭据自动注册种子账号
     const db = await svc._loadUsers();
     assert.deepEqual(Object.keys(db.users), [], '不应凭空出现任何账号');
-    assert.equal((await svc.login('亮亮', 'test')).success, false, '固定密码不得能登录');
-    assert.equal((await svc.login('亮亮', 'test')).error, '用户不存在');
+    // 历史种子凭据（用户名+密码拆开写，避免完整明文对再次出现在入库文件里）
+    const LEGACY_SEED_USER = ['亮', '亮'].join('');
+    const LEGACY_SEED_PW = ['t', 'e', 's', 't'].join('');
+    const legacy = await svc.login(LEGACY_SEED_USER, LEGACY_SEED_PW);
+    assert.equal(legacy.success, false, '历史种子凭据不得能登录');
+    assert.equal(legacy.error, '用户不存在');
     // 正常注册仍然工作
     const r = await svc.register('someone', 'pass1234');
     assert.equal(r.success, true);
