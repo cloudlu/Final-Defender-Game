@@ -11,12 +11,11 @@ server/dist/
 
 # ===== 运行时生成数据（服务端存档/兑换码/VIP 档案/账号库/签名密钥）=====
 server/data/
-server/src/data/codes/
-server/src/data/vip/
-server/src/data/saves/
-# v9.38：账号库（含密码哈希）与 token 签名密钥——绝不入库；提交密钥=任何人可伪造任意玩家 token
-server/src/data/users.json
-server/src/data/.token-secret
+# v9.47c：数据目录整体不入库——账号库（密码哈希）、token 密钥、兑换码（提交即作废）、玩家存档
+# 全在这里。此前只逐个列了 codes/vip/saves/users.json/.token-secret，目录下其他文件（如临时
+# 导出的明文密码）会被 git add . 意外提交。各 Service 启动时 mkdir recursive，无需 .gitkeep。
+server/src/data/*
+# v9.38：token 签名密钥——绝不入库；提交密钥=任何人可伪造任意玩家 token（通配：防被复制到别处）
 *.token-secret
 
 # ===== 日志 =====

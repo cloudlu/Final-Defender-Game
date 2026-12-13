@@ -28,7 +28,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 浏览器打开 http://localhost:30000/?debug=1   # 滑杆调伤害/敌血/敌速倍率+清屏跳波按钮
 ```
 
-- **预置账号**：REDACTED / REDACTED（**VIP15 重氪测试号**，含全部测试进度）；贝贝（第二个号）。**调数值别只看亮亮**：小V 只有 VIP5/6，keep=旧 cap 的设计就是为保证小V零变化。
+- **测试账号**：REDACTED / REDACTED（**VIP15 重氪测试号**，含全部测试进度）；REDACTED / REDACTED（第二个号）。**这是本地 `users.json` 里已存在的账号，不是系统预置**——v9.47c 已移除 `_loadUsers` 的自动补种和登录页明文提示：全新数据目录启动后零账号，测试号要用 `/api/auth/register` 正常注册。**调数值别只看亮亮**：小V 只有 VIP5/6，keep=旧 cap 的设计就是为保证小V零变化。
 - **兑换码**：`server/src/data/codes/*.json`（VIP1~12 档 + DIA100/500/6480 钻石码）
 - **鉴权**（v9.38）：存档/充值/VIP 接口全部要求 `Authorization: Bearer <token>`，slotId 必须等于 token 身份 userId。签名密钥 `server/src/data/.token-secret`（已 gitignore，env `LASTLINE_TOKEN_SECRET` 优先）。
 
@@ -47,7 +47,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 | `client/src/ui/EnemyRenderer.js` | 419 | 敌人渲染（28 种造型/BOSS 专属/精英金环/ENEMY_SCALE=1.35）| |
 | `client/src/ui/TavernPanel.js` | 261 | 酒馆（佣兵招募/升级/上阵+枪械研发）| |
 | `client/src/engine/Enemy.js` | 269 | 敌人：12 类被动行为 + 负面状态（slow/stun/dot/frostStacks/shocked，`hasDebuff()` 供"对负面怪"词条判定）| |
-| `server/src/services/AuthService.js` | 189 | 注册/登录/token（HMAC 7 天，密钥持久化）/改密/删号 | 种子账号REDACTED/REDACTED（`_loadUsers` 每次启动自动补种——上线前处理） |
+| `server/src/services/AuthService.js` | 189 | 注册/登录/token（HMAC 7 天，密钥持久化）/改密/删号 | 无预置账号（v9.47c 移除自动补种） |
 | `server/src/middleware/auth.js` | — | Bearer token 校验中间件（v9.38）：save/recharge 全路由 + 改密/删号（v9.47）必经 | |
 | `server/src/middleware/rateLimit.js` | — | 登录失败限流（v9.47）：IP+用户名 1 分钟 5 次 → 429；只对失败计数、时钟可注入 | 单实例内存实现 |
 | `server/src/middleware/validateSave.js` | — | 存档结构白名单（v9.47）：畸形形状/NaN 负数货币 → 400 不落盘 | **校验器不得比引擎更严**（见铁律 13） |
@@ -58,7 +58,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 
 ## 四、当前架构铁律（违反=返工）
 
-1. **进度数据纯远端**：金币/装备/宝石/佣兵/通关记录只在 `saves/<slot>.json`。localStorage 仅剩：`lastline_session`（登录态）、`lastline_globalsave`/`lastline_levelsave`（**已废弃**——v9.3 删除但键可能残留在用户浏览器）、SyncedSaveRepository 内部通道。
+1. **进度数据纯远端**：金币/装备/宝石/佣兵/通关记录只在 `saves/<slot>.json`。localStorage 仅剩：`lastline_session`（登录态）、`lastline_globalsave`/`lastline_levelsave`（**已废弃**——v9.3 删除但键可能残留在用户浏览器）、SyncedSaveRepository 内部通道。**`server/src/data/` 整目录不入库**（v9.47c）：账号库/密钥/兑换码/存档/任何临时导出都在这里，`git add .` 不会捡到。
 2. **登录会话 = token**：HMAC-SHA256 服务端签发，7 天过期，localStorage 持久化（`lastline_session`）。启动时 `AuthClient.restore()` 调 `/api/auth/me` 校验。
 3. **跨 restart 数据走 registry**：MenuScene 的远端数据（`remoteData_<slot>`）、关卡进度（`levelProgress`）、玩家身份（`playerId/playerSlot`）都存 Phaser registry——create() 局部变量不跨 restart 存活。
 4. **子系统引用绑定**：MenuScene 远端数据 Object.assign 后**必须调 `_rebindSystems(cfg)`** 重挂 forgeSystem/gemSystem/mercenarySystem/gachaSystem/dailySystem——否则子系统持有旧空骨架（v9.3d 事故根因）。
@@ -119,7 +119,7 @@ console.table(out);
 1. **BOSS 主动攻城**（巨兽挑战：拆城墙技能/10% 血上限伤害）——独立玩法，未立项
 2. **VIP 9 项功能性特权**（快速战斗/扫荡/BOSS 宝箱/尊爵…）只有名字（`VipSystem.js` 展示），实际生效仅洗练折扣/锻造石掉落——每项是独立功能
 3. **DebugPanel**（?debug=1）滑杆不持久化——设计如此
-4. **users.json 密码哈希仍在 git 历史与 origin 远端**（`17b32cd`/`9646cb0`）：v9.47 已 `git rm --cached`（本地文件保留），但历史未清、种子账号REDACTED/REDACTED 未改密、`AuthService._loadUsers` 每次启动仍自动补种——**上线前必须**：改种子密码（或移除补种逻辑）+ `git filter-repo` 清历史并 force push（或认定泄露、全员重置）
+4. **users.json 密码哈希仍在 git 历史与 origin 远端**（`17b32cd`：REDACTED/REDACTEDer1 早期测试号；`9646cb0`：亮亮/贝贝；仓库 public）。v9.47c 已完成：`git rm --cached`、移除自动补种与登录页明文提示、`server/src/data/` 整目录 gitignore。**待办**：`git filter-repo` 清历史 + force push（用户已同意）；密码保持 test 是用户的决定——清历史后任何已知 `REDACTED/REDACTED` 的人仍可登录，上线前需再评估
 5. **GameState 1550 行 / GameScene 1076 行**超合并门禁 300 行（开发流程.md）——待拆，高风险需先补分支测试
 6. **levels.json 大量 brief 仍是占位文本**"第 N 关"（GameScene 用正则兜底显示章节副标题）
 7. 佣兵 attackMult 1:1 对满氪约 +42% DPS（v9.36），**上线前需 `?debug=1` 实测 BOSS 手感**
