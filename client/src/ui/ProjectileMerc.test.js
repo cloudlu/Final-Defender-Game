@@ -179,6 +179,78 @@ describe('ProjectileRenderer（v9.24 持久化弹道）', () => {
     expect(created.length).toBe(n); // 0 新建
     expect(r.live.get('p3').head.kind).toBe('circle');
   });
+
+  describe('v9.28 巨大化视觉（回归：重构弹道渲染时 p.size 未使用，巨大化被动视觉完全丢失）', () => {
+    const headScale = (r, key) => { const h = r.live.get(key).head; return [h.scaleX, h.scaleY]; };
+
+    it('弹头/光晕/拖尾尺寸由 p.size 驱动：size 2（基准=无巨大化）→ scale 1；size 7（巨大化满级）→ 3.5×', () => {
+      const { scene } = makeScene();
+      const r = new ProjectileRenderer(scene);
+      r.sync([mkProj(1, { size: 2 })]);
+      const [w1, h1] = headScale(r, 'p1');
+      const glow1 = r.live.get('p1').glow.__radius;
+      const trail1 = r.live.get('p1').trailSegs[0].scaleX;
+      r.sync([]);
+      r.sync([mkProj(2, { size: 7 })]);
+      const [w2, h2] = headScale(r, 'p2');
+      expect(w2 / w1).toBeCloseTo(3.5, 2);
+      expect(h2 / h1).toBeCloseTo(3.5, 2);
+      expect(r.live.get('p2').glow.__radius).toBeCloseTo(glow1 * 3.5, 2);
+      expect(r.live.get('p2').trailSegs[0].scaleX / trail1).toBeCloseTo(3.5, 2);
+    });
+
+    it('巨大化弹（sizeScale>1.15）：拖尾和光晕更亮（alpha 显著高于普通弹）', () => {
+      const { scene } = makeScene();
+      const r = new ProjectileRenderer(scene);
+      const normal = mkProj(1, { size: 2 });
+      for (let i = 0; i < 10; i++) { normal.row -= 0.1; r.sync([normal]); }
+      const trailA = r.live.get('p1').trailSegs[0].alpha;
+      const glowA = r.live.get('p1').glow.alpha;
+      r.sync([]);
+      const giant = mkProj(2, { size: 7 });
+      for (let i = 0; i < 10; i++) { giant.row -= 0.1; r.sync([giant]); }
+      expect(r.live.get('p2').trailSegs[0].alpha).toBeGreaterThan(trailA * 1.3);
+      expect(r.live.get('p2').glow.alpha).toBeGreaterThan(glowA * 1.2);
+    });
+
+    it('分裂小弹（style.scale 0.6）与 size 叠乘；size 下限 0.5×', () => {
+      const { scene } = makeScene();
+      const r = new ProjectileRenderer(scene);
+      r.sync([mkProj(1, { splitGen: 1, size: 1.5 })]);
+      const [w] = headScale(r, 'p1');
+      expect(w).toBeCloseTo(PROJ_STYLES.split.scale * 0.75 * PROJ_STYLES.split.stretch, 2); // 0.6 × sizeScale(1.5/2=0.75) × 1.8
+    });
+
+    it('同一弹道 size 变化时实时跟随（不重建对象）', () => {
+      const { scene, created } = makeScene();
+      const r = new ProjectileRenderer(scene);
+      const p = mkProj(1, { size: 2 });
+      r.sync([p]);
+      const n = created.length;
+      p.size = 4;
+      r.sync([p]);
+      expect(created.length).toBe(n);
+      expect(headScale(r, 'p1')[1]).toBeCloseTo(2, 2);
+    });
+
+    it('回归：默认弹（无巨大化 size=2）scale 必须恰好 1——此前基准错定为 3 且 size 公式含 damage，默认弹就满级大小', () => {
+      const { scene } = makeScene();
+      const r = new ProjectileRenderer(scene);
+      r.sync([mkProj(1, { size: 2 })]);
+      expect(headScale(r, 'p1')[0]).toBeCloseTo(PROJ_STYLES.attack.stretch, 3);
+      expect(r.live.get('p1').glow.__radius).toBe(8);
+    });
+
+    it('引擎弹色（巨大化变色）覆盖光晕/拖尾色；白色=不覆盖', () => {
+      const { scene } = makeScene();
+      const r = new ProjectileRenderer(scene);
+      const plain = r._styleFor(mkProj(1, { color: 0xffffff }));
+      expect(plain.glow).toBe(PROJ_STYLES.attack.glow);
+      const giant = r._styleFor(mkProj(1, { color: 0x88ffcc }));
+      expect(giant.glow).toBe(0x88ffcc);
+      expect(giant.trail).toBe(0x88ffcc);
+    });
+  });
 });
 
 describe('MercRenderer（v9.24 佣兵造型）', () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { EnemyRenderer, ENEMY_DEFS } from './EnemyRenderer.js';
 import enemiesData from '../data/enemies.json';
 import bossesData from '../data/boss.json';
@@ -27,6 +27,111 @@ function makeScene() {
   };
   return { scene, tweens, mk };
 }
+
+/** 带 RenderTexture 的 mock：模拟烘焙路径。记录 saveTexture 的 key 与 draw 的对象 */
+function makeBakeScene() {
+  const ctx = makeScene();
+  const saved = new Set();
+  const drawn = [];
+  ctx.scene.add.renderTexture = (x, y, w, h) => {
+    const rt = ctx.mk();
+    rt.width = w; rt.height = h;
+    rt.draw = (obj) => { drawn.push({ w, h, obj }); };
+    rt.saveTexture = (key) => { saved.add(key); };
+    return rt;
+  };
+  ctx.scene.add.image = (x, y, key) => { const o = ctx.mk(); o.x = x; o.y = y; o.textureKey = key; o.tint = null; o.setTint = (c) => { o.tint = c; return o; }; o.clearTint = () => { o.tint = null; return o; }; return o; };
+  return { ...ctx, saved, drawn };
+}
+
+describe('EnemyRenderer v9.27 躯干烘焙', () => {
+  beforeEach(() => { EnemyRenderer._torsoCache.clear(); });
+
+  it('首次创建：躯干图元层被 RenderTexture 快照并 saveTexture；Image 用该 key', () => {
+    const { scene, saved, drawn } = makeBakeScene();
+    const r = new EnemyRenderer(scene);
+    const s = r._create(mkEnemy('enemy_basic'));
+    expect(saved.size).toBe(1);
+    const key = [...saved][0];
+    expect(key).toMatch(/^enemy_torso_zombie_/);
+    expect(s.torsoImg.textureKey).toBe(key);
+    expect(drawn.length).toBe(1);
+    expect(drawn[0].w).toBe(Math.ceil(13 * 3.0));
+    // 躯干层被销毁（图元不再占 draw call）
+    expect(drawn[0].obj.destroyed).toBe(true);
+  });
+
+  it('同配方第二个敌人：命中缓存，不再烘焙（0 次 saveTexture），直接 add.image', () => {
+    const { scene, saved, drawn } = makeBakeScene();
+    const r = new EnemyRenderer(scene);
+    r._create(mkEnemy('enemy_basic'));
+    r._create(mkEnemy('enemy_basic'));
+    r._create(mkEnemy('enemy_basic'));
+    expect(saved.size).toBe(1);
+    expect(drawn.length).toBe(1);
+  });
+
+  it('不同配方分别烘焙；BOSS 与同名小怪不共用', () => {
+    const { scene, saved } = makeBakeScene();
+    const r = new EnemyRenderer(scene);
+    r._create(mkEnemy('enemy_basic'));
+    r._create(mkEnemy('enemy_runner'));
+    r._create(mkEnemy('enemy_bucket')); // gear 不同 → 不同 key
+    r._create(mkEnemy('boss_x', { isBoss: true, bossMeta: { size: 30, color: 0xcc4444 } }));
+    expect(saved.size).toBe(4);
+  });
+
+  it('draw call 统计：烘焙后每个敌人 = 躯干 1 Image + 2 臂 + 2 腿，远低于旧实现 ~15', () => {
+    const { scene } = makeBakeScene();
+    const r = new EnemyRenderer(scene);
+    r._create(mkEnemy('enemy_basic'));
+    const s2 = r._create(mkEnemy('enemy_basic')); // 第二个命中缓存
+    const topLevel = s2.container.list.length;
+    const bodyParts = s2.bodyGroup.list.length;
+    expect(topLevel).toBeLessThanOrEqual(5);  // 影子 + bodyGroup + hpBg + hpBar
+    expect(bodyParts).toBe(5);                 // torso img + 2 leg + 2 arm
+  });
+
+  it('烘焙后 tint 走 Image.setTint / clearTint（不再逐图元 setFillStyle）', () => {
+    const { scene } = makeBakeScene();
+    const r = new EnemyRenderer(scene);
+    const s = r._create(mkEnemy('enemy_basic'));
+    s.tint(0xff0000);
+    expect(s.torsoImg.tint).toBe(0xff0000);
+    s.tint(null);
+    expect(s.torsoImg.tint).toBeNull();
+    // 四肢仍是 Shape：setFillStyle
+    s.tint(0x00ff00);
+    expect(s.armL.fill).toBe(0x00ff00);
+    s.tint(null);
+    expect(s.armL.fill).toBe(ENEMY_DEFS.enemy_basic.skin);
+  });
+
+  it('缓存命中分支仍创建翅膀（flyer）和四肢', () => {
+    const { scene } = makeBakeScene();
+    const r = new EnemyRenderer(scene);
+    r._create(mkEnemy('enemy_flyer'));
+    const s2 = r._create(mkEnemy('enemy_flyer'));
+    // flyer：torso img + 2 翅膀
+    expect(s2.bodyGroup.list.filter(o => o.__isWing || true).length).toBe(3);
+    expect(s2.armL).toBeNull();
+    expect(s2.legL).toBeNull();
+  });
+
+  it('无 renderTexture 能力 → 降级：图元层直接挂进身体组，tint 走 setFillStyle', () => {
+    const { scene } = makeScene(); // 无 renderTexture
+    const r = new EnemyRenderer(scene);
+    const s = r._create(mkEnemy('enemy_basic'));
+    expect(s.torsoImg).toBeNull();
+    // 降级时 bodyGroup 里有一个 container（躯干图元层）
+    expect(s.bodyGroup.list.some(o => o.list && o.list.length > 3)).toBe(true);
+    s.tint(0xff0000);
+    // 躯干图元层内的 tintables 被着色
+    const skinObjs = s.bodyGroup.list.flatMap(o => o.list || []).filter(o => o.__baseColor === ENEMY_DEFS.enemy_basic.skin);
+    expect(skinObjs.length).toBeGreaterThan(0);
+    expect(skinObjs[0].fill).toBe(0xff0000);
+  });
+});
 
 const mkEnemy = (configId, extra = {}) => ({
   id: Math.random(), configId, col: 4, row: 3, hp: 100, maxHp: 100, alive: true,

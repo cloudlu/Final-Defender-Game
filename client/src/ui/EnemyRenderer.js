@@ -55,9 +55,13 @@ export const ENEMY_DEFS = {
  * 只读引擎状态来画，不修改状态。
  */
 export class EnemyRenderer {
+  /** 躯干贴图缓存（静态：texture 存在全局 TextureManager，scene.restart 后仍在，实例属性会重置导致重复烘焙报错） */
+  static _torsoCache = new Set();
+
   constructor(scene) {
     this.scene = scene;
     this.sprites = [];
+    this.textureCache = EnemyRenderer._torsoCache;
   }
 
   sync(enemies, timeNow) {
@@ -159,13 +163,17 @@ export class EnemyRenderer {
       }).setOrigin(0.5));
     }
 
-    // tint：对 bodyGroup 内所有可着色对象统一 setTint（Graphics 不支持 tint → 用 alpha/叠加层近似）
+    // tint：躯干是烘焙 Image（原生 setTint）；四肢是 Shape（setFillStyle 回 __baseColor）
     const tintables = parts.tintables;
+    const torsoImg = parts.torsoImg;
     const state = {
       enemyId: enemy.id, container: c, bodyGroup: parts.bodyGroup, hpBar, isFlyer, isBoss, isElite, aura,
       hpBarW: barW, walkAmp: def.walk, armL: parts.armL, armR: parts.armR, legL: parts.legL, legR: parts.legR,
+      torsoImg,
       tint: (color) => {
+        if (torsoImg) { if (color === null) torsoImg.clearTint(); else torsoImg.setTint(color); }
         for (const t of tintables) {
+          if (t === torsoImg) continue;
           if (color === null) { t.setFillStyle(t.__baseColor); }
           else t.setFillStyle(color);
         }
@@ -175,8 +183,12 @@ export class EnemyRenderer {
   }
 
   /**
-   * 程序化造型。返回 { bodyGroup, armL, armR, legL, legR, tintables, baseColors }
+   * 程序化造型。返回 { bodyGroup, armL, armR, legL, legR, tintables }
    * 坐标系：原点在身体中心，y 向下。敌人"面朝玩家"（朝下），所以眼睛在下半部。
+   *
+   * v9.27 烘焙优化：躯干（身体+头+眼+嘴+装备，约 10 个图元）首次生成时用 RenderTexture 快照成贴图，
+   * 之后同配方敌人直接 add.image 复用——draw call 从 ~15 降到 ~5，且 Image 支持 tint/bloom。
+   * 手臂/腿保持图元（各 1 个矩形，需要独立旋转做行走动画）；flyer 的翅膀保持图元（有扇动 tween）。
    */
   _buildBody(def, isBoss) {
     const g = this.scene.add.container(0, 0);
@@ -200,135 +212,171 @@ export class EnemyRenderer {
       }
     }
 
-    // ===== 身体 =====
+    // ===== 躯干：命中缓存 → 直接用贴图 =====
+    const torsoKey = this._torsoKey(def, isBoss);
+    if (this.textureCache.has(torsoKey)) {
+      const img = this.scene.add.image(0, 0, torsoKey);
+      g.add(img);
+      tintables.push(img); // Image 原生支持 tint
+      this._buildLimbs(g, def, isBoss, mk);
+      this._buildWings(g, def);
+      return { bodyGroup: g, armL: g.__armL, armR: g.__armR, legL, legR, tintables, torsoImg: img };
+    }
+
+    // ===== 身体（首次：画图元，稍后烘焙） =====
+    const torsoLayer = this.scene.add.container(0, 0); // 躯干单独一层便于烘焙
     let body;
     switch (def.shape) {
       case 'brute': {
         body = mk(this.scene.add.ellipse(0, 0, s * 2.0, s * 1.7, skin), skin);
         body.setStrokeStyle(2.5, dark);
-        // 胸肌/肚皮高光
-        g.add(this.scene.add.ellipse(0, s * 0.25, s * 1.0, s * 0.7, 0xffffff, 0.12));
-        // 肩甲
-        for (const dx of [-s * 0.85, s * 0.85]) {
-          const pad = mk(this.scene.add.circle(dx, -s * 0.45, s * 0.4, dark), dark);
-          g.add(pad);
-        }
+        torsoLayer.add(this.scene.add.ellipse(0, s * 0.25, s * 1.0, s * 0.7, 0xffffff, 0.12));
+        for (const dx of [-s * 0.85, s * 0.85]) torsoLayer.add(mk(this.scene.add.circle(dx, -s * 0.45, s * 0.4, dark), dark));
         break;
       }
       case 'runner': {
         body = mk(this.scene.add.ellipse(0, 0, s * 1.2, s * 1.9, skin), skin);
         body.setStrokeStyle(2, dark);
-        body.setAngle(-8); // 前倾
+        body.setAngle(-8);
         break;
       }
       case 'flyer': {
         body = mk(this.scene.add.ellipse(0, 0, s * 1.6, s * 1.2, skin, 0.9), skin);
         body.setStrokeStyle(2, dark);
-        // 翅膀（两侧，扇动）
-        for (const dx of [-1, 1]) {
-          const wing = this.scene.add.ellipse(dx * s * 1.1, -s * 0.2, s * 1.0, s * 0.45, 0xffffff, 0.45).setAngle(dx * 25);
-          g.add(wing);
-          this.scene.tweens.add({ targets: wing, angle: dx * -15, y: -s * 0.35, duration: 180, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-        }
-        // 飘尾
         const tail = this.scene.add.triangle(0, s * 0.75, 0, s * 0.4, -s * 0.35, 0, s * 0.35, 0, skin, 0.7);
         tail.setStrokeStyle(1.5, dark);
-        g.add(tail);
+        torsoLayer.add(tail);
         break;
       }
       case 'crawler': {
         body = mk(this.scene.add.ellipse(0, 0, s * 2.1, s * 1.2, skin), skin);
         body.setStrokeStyle(2, dark);
-        // 背脊
-        for (let i = -2; i <= 2; i++) {
-          g.add(this.scene.add.triangle(i * s * 0.35, -s * 0.55, 0, -s * 0.3, -3, 0, 3, 0, dark));
-        }
+        for (let i = -2; i <= 2; i++) torsoLayer.add(this.scene.add.triangle(i * s * 0.35, -s * 0.55, 0, -s * 0.3, -3, 0, 3, 0, dark));
         break;
       }
       case 'boss': {
         body = mk(this.scene.add.ellipse(0, 0, s * 2.1, s * 1.9, skin), skin);
         body.setStrokeStyle(3, dark);
-        g.add(this.scene.add.ellipse(0, s * 0.25, s * 1.1, s * 0.8, 0xffffff, 0.1));
-        // 双角
+        torsoLayer.add(this.scene.add.ellipse(0, s * 0.25, s * 1.1, s * 0.8, 0xffffff, 0.1));
         for (const dx of [-1, 1]) {
           const horn = this.scene.add.triangle(dx * s * 0.6, -s * 0.95, dx * s * 0.95, -s * 1.5, dx * s * 0.35, -s * 0.8, dx * s * 0.8, -s * 0.75, 0xffdd66);
           horn.setStrokeStyle(2, 0x886600);
-          g.add(horn);
+          torsoLayer.add(horn);
         }
         break;
       }
       default: { // zombie
         body = mk(this.scene.add.ellipse(0, s * 0.1, s * 1.5, s * 1.7, skin), skin);
         body.setStrokeStyle(2, dark);
-        // 破烂衣角
-        for (const dx of [-s * 0.4, 0, s * 0.4]) {
-          g.add(this.scene.add.triangle(dx, s * 0.85, 0, s * 0.3, -3.5, 0, 3.5, 0, dark));
-        }
+        for (const dx of [-s * 0.4, 0, s * 0.4]) torsoLayer.add(this.scene.add.triangle(dx, s * 0.85, 0, s * 0.3, -3.5, 0, 3.5, 0, dark));
         break;
       }
     }
-    g.add(body);
+    torsoLayer.add(body);
 
-    // ===== 手臂（僵尸前伸 / 巨兽垂下） =====
-    let armL = null, armR = null;
-    if (def.shape !== 'flyer' && def.shape !== 'crawler' && def.shape !== 'ghost') {
-      const armW = def.shape === 'brute' || isBoss ? 6 : 4;
-      const armH = def.shape === 'brute' || isBoss ? s * 1.0 : s * 0.9;
-      const armX = def.shape === 'brute' || isBoss ? s * 0.95 : s * 0.75;
-      const reach = def.shape === 'zombie'; // 僵尸经典前伸
-      armL = mk(this.scene.add.rectangle(-armX, -s * 0.1, armW, armH, skin).setOrigin(0.5, 0).setAngle(reach ? 160 : 20), skin);
-      armR = mk(this.scene.add.rectangle(armX, -s * 0.1, armW, armH, skin).setOrigin(0.5, 0).setAngle(reach ? -160 : -20), skin);
-      armL.setStrokeStyle(1.5, dark); armR.setStrokeStyle(1.5, dark);
-      g.add(armL); g.add(armR);
-    }
-
-    // ===== 头 =====
+    // ===== 头/眼/嘴（画进躯干层） =====
     const headY = def.shape === 'brute' || isBoss ? -s * 0.85 : def.shape === 'flyer' ? 0 : -s * 0.55;
     const headR = def.shape === 'brute' || isBoss ? s * 0.55 : def.shape === 'flyer' ? s * 0.5 : s * 0.6;
     if (def.shape !== 'flyer') {
       const head = mk(this.scene.add.circle(0, headY, headR, skin), skin);
       head.setStrokeStyle(2, dark);
-      g.add(head);
+      torsoLayer.add(head);
     }
-
-    // ===== 眼睛 =====
     const eyeY = def.shape === 'flyer' ? -s * 0.15 : headY + headR * 0.15;
     const eyeR = isBoss ? 4 : def.shape === 'brute' ? 3.2 : 2.4;
     const eyeX = isBoss ? 7 : def.shape === 'brute' ? 5 : headR * 0.42;
     for (const dx of [-1, 1]) {
-      g.add(this.scene.add.circle(dx * eyeX, eyeY, eyeR, eye));                  // 眼白/虹膜
-      g.add(this.scene.add.circle(dx * eyeX + (isBoss ? 0.8 : 0.4), eyeY + 0.5, eyeR * 0.5, 0x000000)); // 瞳孔
+      torsoLayer.add(this.scene.add.circle(dx * eyeX, eyeY, eyeR, eye));
+      torsoLayer.add(this.scene.add.circle(dx * eyeX + (isBoss ? 0.8 : 0.4), eyeY + 0.5, eyeR * 0.5, 0x000000));
     }
-    // 精英/BOSS 怒目：斜眉
     if (isBoss || def.shape === 'brute') {
-      for (const dx of [-1, 1]) {
-        g.add(this.scene.add.line(dx * (eyeX - 4), eyeY - eyeR - 2, dx * (eyeX + 4), eyeY - eyeR - 4, dark, 2.5));
-      }
+      for (const dx of [-1, 1]) torsoLayer.add(this.scene.add.line(dx * (eyeX - 4), eyeY - eyeR - 2, dx * (eyeX + 4), eyeY - eyeR - 4, dark, 2.5));
     }
-
-    // ===== 嘴 =====
     const mouthY = def.shape === 'flyer' ? s * 0.2 : headY + headR * 0.55;
     if (isBoss) {
-      // 大嘴 + 獠牙
-      g.add(this.scene.add.ellipse(0, mouthY, 16, 7, 0x330000));
-      for (const dx of [-5, -1.5, 1.5, 5]) {
-        g.add(this.scene.add.triangle(dx, mouthY - 1, 0, 4, -1.5, -2, 1.5, -2, 0xffffee));
-      }
+      torsoLayer.add(this.scene.add.ellipse(0, mouthY, 16, 7, 0x330000));
+      for (const dx of [-5, -1.5, 1.5, 5]) torsoLayer.add(this.scene.add.triangle(dx, mouthY - 1, 0, 4, -1.5, -2, 1.5, -2, 0xffffee));
     } else if (def.shape === 'brute') {
-      g.add(this.scene.add.rectangle(0, mouthY, 9, 2.5, 0x331111));
-      for (const dx of [-3, 3]) g.add(this.scene.add.triangle(dx, mouthY - 1, 0, 3.5, -1.2, -1.5, 1.2, -1.5, 0xffffee));
+      torsoLayer.add(this.scene.add.rectangle(0, mouthY, 9, 2.5, 0x331111));
+      for (const dx of [-3, 3]) torsoLayer.add(this.scene.add.triangle(dx, mouthY - 1, 0, 3.5, -1.2, -1.5, 1.2, -1.5, 0xffffee));
     } else if (def.shape !== 'flyer') {
-      // 咧嘴/歪嘴
-      g.add(this.scene.add.line(0, 0, -3.5, mouthY, 3.5, mouthY + (def.shape === 'runner' ? 1.5 : -1), 0x331111, 1.5));
-      // 牙
-      g.add(this.scene.add.rectangle(-1.2, mouthY + 1.2, 1.6, 2, 0xffffee));
-      g.add(this.scene.add.rectangle(1.4, mouthY + 1, 1.6, 2, 0xffffee));
+      torsoLayer.add(this.scene.add.line(0, 0, -3.5, mouthY, 3.5, mouthY + (def.shape === 'runner' ? 1.5 : -1), 0x331111, 1.5));
+      torsoLayer.add(this.scene.add.rectangle(-1.2, mouthY + 1.2, 1.6, 2, 0xffffee));
+      torsoLayer.add(this.scene.add.rectangle(1.4, mouthY + 1, 1.6, 2, 0xffffee));
+    }
+    // 装备
+    this._addGear(torsoLayer, def, s, headY, headR, dark);
+
+    // ===== 烘焙躯干：RenderTexture 快照 → 贴图缓存 =====
+    const img = this._bakeTorso(torsoKey, torsoLayer, def, isBoss);
+    if (img) {
+      g.add(img);
+      tintables.push(img);
+      // 躯干图元已烘焙成贴图，tintables 里记录的躯干图元要移除（避免对已销毁对象 setFillStyle）
+      for (let i = tintables.length - 1; i >= 0; i--) if (torsoLayer.list.includes(tintables[i])) tintables.splice(i, 1);
+    } else {
+      // 降级：图元层整体挂进身体组，位置归零
+      torsoLayer.setPosition(0, 0);
+      g.add(torsoLayer);
     }
 
-    // ===== 装备（覆盖在头上/身上） =====
-    this._addGear(g, def, s, headY, headR, dark);
+    // ===== 手臂（僵尸前伸 / 巨兽垂下） =====
+    this._buildLimbs(g, def, isBoss, mk);
+    this._buildWings(g, def);
+    return { bodyGroup: g, armL: g.__armL, armR: g.__armR, legL, legR, tintables, torsoImg: img };
+  }
 
-    return { bodyGroup: g, armL, armR, legL, legR, tintables };
+  /** flyer 翅膀（动态扇动，不烘焙） */
+  _buildWings(g, def) {
+    if (def.shape !== 'flyer') return;
+    const s = def.size;
+    for (const dx of [-1, 1]) {
+      const wing = this.scene.add.ellipse(dx * s * 1.1, -s * 0.2, s * 1.0, s * 0.45, 0xffffff, 0.45).setAngle(dx * 25);
+      g.add(wing);
+      this.scene.tweens.add({ targets: wing, angle: dx * -15, y: -s * 0.35, duration: 180, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    }
+  }
+
+  /** 躯干贴图缓存 key：配方相同则复用 */
+  _torsoKey(def, isBoss) {
+    return `enemy_torso_${def.shape}_${def.skin}_${def.dark}_${def.eye}_${def.gear || '-'}_${def.size}_${isBoss ? 'B' : ''}`;
+  }
+
+  /** 把躯干图元层快照成贴图（首次），返回 Image。
+   *  无 RenderTexture 能力（测试 mock / 极端环境）→ 降级：直接把图元层挂进场景，返回 null */
+  _bakeTorso(key, layer, def, isBoss) {
+    const s = def.size;
+    if (typeof this.scene.add.renderTexture !== 'function') {
+      return null; // 调用方会把图元层直接挂进身体组
+    }
+    const W = Math.ceil(s * 3.0), H = Math.ceil(s * 3.6);
+    const rt = this.scene.add.renderTexture(0, 0, W, H).setVisible(false);
+    layer.setPosition(W / 2, H / 2);
+    rt.draw(layer);
+    rt.saveTexture(key);
+    rt.destroy();
+    layer.destroy();
+    this.textureCache.add(key);
+    return this.scene.add.image(0, 0, key);
+  }
+
+  /** 手臂/腿（独立图元，行走时各自旋转）。写入 g.__armL/__armR */
+  _buildLimbs(g, def, isBoss, mk) {
+    const s = def.size;
+    const skin = def.skin, dark = def.dark;
+    if (def.shape !== 'flyer' && def.shape !== 'crawler' && def.shape !== 'ghost') {
+      const armW = def.shape === 'brute' || isBoss ? 6 : 4;
+      const armH = def.shape === 'brute' || isBoss ? s * 1.0 : s * 0.9;
+      const armX = def.shape === 'brute' || isBoss ? s * 0.95 : s * 0.75;
+      const reach = def.shape === 'zombie';
+      const armL = mk(this.scene.add.rectangle(-armX, -s * 0.1, armW, armH, skin).setOrigin(0.5, 0).setAngle(reach ? 160 : 20), skin);
+      const armR = mk(this.scene.add.rectangle(armX, -s * 0.1, armW, armH, skin).setOrigin(0.5, 0).setAngle(reach ? -160 : -20), skin);
+      armL.setStrokeStyle(1.5, dark); armR.setStrokeStyle(1.5, dark);
+      g.add(armL); g.add(armR);
+      g.__armL = armL; g.__armR = armR;
+    } else {
+      g.__armL = null; g.__armR = null;
+    }
   }
 
   /** 装备/特征件 */

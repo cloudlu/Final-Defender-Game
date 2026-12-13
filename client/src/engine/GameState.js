@@ -671,8 +671,11 @@ export class GameState {
           const multiLv = this.player.getPassiveLevel('multishot');
           const giantLv = this.player.getPassiveLevel('giant');
           const gunMult = (1 + (this.gemSpecials?.gunDamage || 0) / 100) * (this.forgeSystem?.getResearchMultiplier() || 1);
-          const size = Math.min(7, (2 + (stats.damage - 1) * 1.5) * (1 + 0.4 * giantLv));
-          const color = stats.damage > 1.5 ? 0x88ffcc : 0xffffff;
+          // v9.28：弹头尺寸/颜色只跟巨大化等级挂钩，与 stats.damage 脱钩。
+          // 原公式 (2 + (damage-1)*1.5) 在 v9.20 攻击力并入 damage 乘区后数值膨胀——默认弹就 5~7（满级大小），
+          // 且所有人弹色都变青色（原是"高伤奖励"）。基准 2，每级 +40%，上限 7。
+          const size = Math.min(7, 2 * (1 + 0.4 * giantLv));
+          const color = giantLv >= 3 ? 0x88ffcc : giantLv >= 1 ? 0xaaddff : 0xffffff;
 
           // v9.7 连射：主弹追踪必中（targetEnemy 跟飞），副弹方向弹扇形散开打偏移目标——
           // v9.6 全方向弹后怪移动即打空，瞄准手感丢失

@@ -7,7 +7,9 @@ export function cssToHex(css) {
 }
 
 /** Phaser BlendModes.ADD（源码核实 NORMAL=0 / ADD=1）。EffectsLayer 不 import Phaser 以便单测 */
-export const BLEND_ADD = 1;
+export { BLEND_ADD }; // 单一定义在 FxHelper（避免循环依赖下常量未初始化）
+
+import { glowCircle, addBloom, BLEND_ADD } from './FxHelper.js';
 
 export const SKILL_COLORS = {
   attack: 0xffffff, thermobaric: 0xff6600, fuelbomb: 0xff4400, empierce: 0xffff00,
@@ -61,7 +63,9 @@ export class EffectsLayer {
   explosion(x, y, radiusPx, color = 0xff8800, power = 1) {
     const S = this.scene;
     // 1. 中心闪光：实心圆快速放大后收缩消失
-    const core = S.add.circle(x, y, radiusPx * 0.35, 0xffffff, 0.95).setDepth(152).setBlendMode(BLEND_ADD);
+    // v9.27 中心闪光：圆贴图 Image + postFX bloom（瞬时对象，≤3 个同屏，开销可控）
+    const core = glowCircle(S, x, y, radiusPx * 0.35, 0xffffff, 0.95).setDepth(152).setBlendMode(BLEND_ADD);
+    addBloom(core, 0xffffff, 0.9, 1.5, 3);
     S.tweens.add({ targets: core, scaleX: 1.6, scaleY: 1.6, alpha: 0, duration: 130, onComplete: () => core.destroy() });
     const glow = S.add.circle(x, y, radiusPx * 0.5, color, 0.6).setDepth(151).setBlendMode(BLEND_ADD);
     S.tweens.add({ targets: glow, scaleX: 1.9, scaleY: 1.9, alpha: 0, duration: 260, onComplete: () => glow.destroy() });

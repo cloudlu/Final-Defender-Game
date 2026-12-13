@@ -1,5 +1,6 @@
 import { gridToPixel } from '../engine/GridConstants.js';
 import { BLEND_ADD } from './EffectsLayer.js';
+import { glowCircle, setCircleRadius } from './FxHelper.js';
 
 /**
  * ProjectileRenderer: 弹道持久化渲染（v9.24）。
@@ -62,7 +63,12 @@ export class ProjectileRenderer {
 
   _styleFor(p) {
     if (p.skillId === 'attack' && (p.splitGen || 0) > 0) return PROJ_STYLES.split; // 分裂小弹
-    if (p.skillId && PROJ_STYLES[p.skillId]) return { ...PROJ_STYLES[p.skillId], colorOverride: p.color };
+    if (p.skillId && PROJ_STYLES[p.skillId]) {
+      const base = PROJ_STYLES[p.skillId];
+      // 引擎给的 color（巨大化变色）覆盖光晕/拖尾色——此前 colorOverride 存了但没用，弹色变化丢失
+      if (p.color && p.color !== 0xffffff) return { ...base, glow: p.color, trail: p.color, colorOverride: p.color };
+      return base;
+    }
     // 佣兵弹 / 其他：用弹道自带颜色
     return { core: 0xffffff, glow: p.color || 0xffffff, trail: p.color || 0xffffff, trailLen: 6, shape: 'orb', stretch: 1.0, trailW: 1.4, glowFromColor: true };
   }
@@ -107,7 +113,11 @@ export class ProjectileRenderer {
     }
 
     const angle = Math.atan2(dir.y, dir.x) * 180 / Math.PI;
+    // v9.28 尺寸：由引擎 p.size 驱动（基准 2 = 无巨大化）。此前重构时 size 参数未使用——巨大化被动视觉完全丢失
+    const sizeScale = Math.max(0.5, (size || 2) / 2);
+    const isGiant = sizeScale > 1.15; // 巨大化弹：专属视觉（更亮更粗）
     // 拖尾段：沿采样点，从近到远渐细渐淡
+    const tw = (style.trailW || 1.2) * sizeScale;
     for (let i = 0; i < e.trailSegs.length; i++) {
       const seg = e.trailSegs[i];
       const pt = pts[i];
@@ -116,15 +126,16 @@ export class ProjectileRenderer {
       const t = (i + 1) / e.trailSegs.length;
       seg.setPosition(pt.x, pt.y);
       seg.setAngle(angle);
-      seg.setScale((style.trailW || 1.2) * (1 - t * 0.7), (style.trailW || 1.2) * (1 - t * 0.7) * 2.2);
-      seg.setAlpha((1 - t) * 0.55);
+      seg.setScale(tw * (1 - t * 0.7), tw * (1 - t * 0.7) * 2.2);
+      seg.setAlpha((1 - t) * (isGiant ? 0.8 : 0.55));
     }
     // 光晕 + 弹头
     e.glow.setPosition(pos.x, pos.y);
-    e.glow.setAlpha(0.35 + 0.15 * Math.sin(this.scene.time.now / 60));
+    e.glow.setAlpha((isGiant ? 0.5 : 0.35) + 0.15 * Math.sin(this.scene.time.now / 60));
+    if (e.glow.__radius !== undefined) setCircleRadius(e.glow, 8 * sizeScale);
     e.head.setPosition(pos.x, pos.y);
     e.head.setAngle(style.shape === 'diamond' ? 45 : angle);
-    const s = style.scale ?? 1;
+    const s = (style.scale ?? 1) * sizeScale;
     e.head.setScale(s * style.stretch, s);
   }
 
@@ -137,8 +148,11 @@ export class ProjectileRenderer {
       seg.setFillStyle(style.trail).setDepth(D - 2).setBlendMode(BLEND_ADD).setVisible(true).setAlpha(1).setScale(1, 1);
       trailSegs.push(seg);
     }
-    const glow = this.pool.glow.pop() || S.circle(0, 0, 8, style.glow, 0.4);
-    glow.setFillStyle(style.glow).setRadius(8).setAlpha(0.4).setDepth(D - 1).setBlendMode(BLEND_ADD).setVisible(true).setScale(1, 1);
+    // 光晕：圆贴图 Image（加法混合）——比 Shape 圆 draw call 更低，且支持 tint/复用
+    let glow = this.pool.glow.pop();
+    if (!glow) glow = glowCircle(this.scene, 0, 0, 8, style.glow, 0.4);
+    if (glow.setTint) glow.setTint(style.glow); else glow.setFillStyle(style.glow);
+    glow.setAlpha(0.4).setDepth(D - 1).setBlendMode(BLEND_ADD).setVisible(true);
     let head;
     const shape = style.shape;
     if (shape === 'diamond') {

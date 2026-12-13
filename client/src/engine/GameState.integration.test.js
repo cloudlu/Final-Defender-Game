@@ -369,6 +369,50 @@ describe('GameState integration with real config data', () => {
     expect(JSON.stringify(forgeSave).length).toBeGreaterThan(10);
   });
 
+  describe('v9.28 巨大化：弹头尺寸只跟被动等级挂钩（回归：默认弹就满级大小）', () => {
+    const firstShotSize = (state) => {
+      state.startWave();
+      for (let i = 0; i < 90; i++) {
+        if (state.pendingLevelUp) state.pendingLevelUp = false;
+        state.update(1 / 30);
+        const p = state.projectiles.find(x => x.skillId === 'attack' && (x.splitGen || 0) === 0);
+        if (p) return p.size;
+      }
+      return null;
+    };
+
+    it('默认（无巨大化）size = 2，与 stats.damage 无关', () => {
+      const naked = new GameState(enemiesData, balanceData, [], null, { rngSeed: 1 });
+      expect(firstShotSize(naked)).toBe(2);
+      // 伤害乘区拉高（模拟攻击力接入后的 damage 膨胀）——size 不应跟着变
+      naked.player.pendingStatMods.push({ id: 'x', stat: 'damage', type: 'mul_pct', value: 5 });
+      expect(naked.getResolvedStats().damage).toBeGreaterThan(2); // 管线 cap 3.0
+      naked.projectiles = [];
+      expect(firstShotSize(naked)).toBe(2);
+    });
+
+    it('巨大化每级 +40%：Lv1=2.8, Lv3=4.4, Lv5=6（2×(1+0.4×lv)）；上限 7', () => {
+      for (const [lv, expectSize] of [[1, 2.8], [3, 4.4], [5, 6]]) {
+        const s = new GameState(enemiesData, balanceData, [], null, { rngSeed: 1 });
+        s.player.unlockSkill('giant');
+        s.player.skills.find(k => k.id === 'giant').level = lv;
+        expect(firstShotSize(s)).toBeCloseTo(expectSize, 5);
+      }
+    });
+
+    it('弹色随巨大化分级：0 级白 / 1~2 级淡蓝 / 3 级以上青', () => {
+      const colorOf = (lv) => {
+        const s = new GameState(enemiesData, balanceData, [], null, { rngSeed: 1 });
+        if (lv > 0) { s.player.unlockSkill('giant'); s.player.skills.find(k => k.id === 'giant').level = lv; }
+        s.startWave();
+        for (let i = 0; i < 90; i++) { s.pendingLevelUp = false; s.update(1 / 30); const p = s.projectiles.find(x => x.skillId === 'attack'); if (p) return p.color; }
+      };
+      expect(colorOf(0)).toBe(0xffffff);
+      expect(colorOf(1)).toBe(0xaaddff);
+      expect(colorOf(3)).toBe(0x88ffcc);
+    });
+  });
+
   describe('v9.22 BOSS 击杀必掉宝石（此前宝石唯一来源是抽卡）', () => {
     it('_onKill BOSS：gemSystem.collection +1，派发 gemDrop 事件，保底 q2', () => {
       const gemSave = { collection: {}, sockets: {}, nextUid: 1 };

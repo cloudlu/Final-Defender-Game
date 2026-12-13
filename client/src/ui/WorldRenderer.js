@@ -2,6 +2,7 @@ import { gridToPixel, GRID, GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConsta
 import { paintBattleBackground } from './BackgroundPainter.js';
 import { AmbientLayer } from './AmbientLayer.js';
 import { BLEND_ADD } from './EffectsLayer.js';
+import { addGlow, glowCircle } from './FxHelper.js';
 
 /**
  * WorldRenderer: 战场静态元素一次性绘制（背景/城墙/英雄造型），并持有英雄的动态部件引用。
@@ -129,18 +130,30 @@ export class WorldRenderer {
     rod.setStrokeStyle(1, 0x5a4020);
     rod.setAngle(-18);
     staff.add(rod);
-    const gem = P.circle(4.5, -14.5, 4, 0x66ccff);
-    gem.setStrokeStyle(1.5, 0xffffff);
+    const gem = glowCircle(this.scene, 4.5, -14.5, 4, 0x66ccff);
+    if (gem.setStrokeStyle) gem.setStrokeStyle(1.5, 0xffffff);
     staff.add(gem);
     const gemGlow = P.circle(4.5, -14.5, 8, 0x66ccff, 0.3).setBlendMode(BLEND_ADD);
     staff.add(gemGlow);
     c.add(staff);
     this.playerStaff = staff;
     this.playerGem = gem;
+    // v9.27 法杖宝石 postFX 发光（轮廓光）——英雄是玩家全程盯着看的焦点
+    addGlow(gem, 0x66ccff, 3, 1);
     this.scene.tweens.add({ targets: gemGlow, scale: 1.4, alpha: 0.08, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
     // 待机呼吸：整体轻微上下
     this.scene.tweens.add({ targets: c, y: pos.y - 1.5, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+
+  /** 宝石闪光：Image 用 setTint（恢复时要重新 tint 回青色，clearTint 会变白——贴图本身是白的），
+   *  降级 Shape 用 setFillStyle（glowCircle 两种返回都要兼容） */
+  _gemFlash(on) {
+    const g = this.playerGem;
+    if (!g?.active) return;
+    const color = on ? 0xffffff : 0x66ccff;
+    if (typeof g.setTint === 'function') g.setTint(color);
+    else g.setFillStyle(color);
   }
 
   updatePlayer() {
@@ -153,10 +166,10 @@ export class WorldRenderer {
     const justFired = cd > total * 0.75;
     if (justFired && !this._wasFiring) {
       this.playerStaff.setX(9.5);
-      this.playerGem.setFillStyle(0xffffff);
+      this._gemFlash(true);
       this.scene.time.delayedCall(70, () => {
         if (this.playerStaff?.active) this.playerStaff.setX(8);
-        if (this.playerGem?.active) this.playerGem.setFillStyle(0x66ccff);
+        this._gemFlash(false);
       });
     }
     this._wasFiring = justFired;
