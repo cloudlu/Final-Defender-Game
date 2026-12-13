@@ -70,6 +70,7 @@ export class EquipmentForgeSystem {
     this.save.gunNotes = this.save.gunNotes || 0; // 枪械图纸（研发消耗）
     this.save.gunResearch = this.save.gunResearch || { level: 0 };
     this.save.equipped = this.save.equipped || {};
+    this.statFilter = null; // v9.34：可选回调 () => Set<stat>，roll 时排除（UI 注入，如暴击满上限）
     this.balance = balance || null;
     this._migrateLegacy();
   }
@@ -278,9 +279,24 @@ export class EquipmentForgeSystem {
    * 避免生成端与洗练端的 roll 规则分裂（v7.3 教训）。
    * 数值 = range 内随机，品质越高越偏高区间（bias 0→1）。
    * @param {object} [fixedPool] 指定词条池项 → 只 roll 数值不抽类型（精炼用）
+   *
+   * v9.34：statFilter（由 UI 注入的回调 → 返回需排除的 stat 集合）。
+   * 典型：暴击率撞 cap（75%）后再 roll 暴击词条 = 浪费——玩家刷了 14 条暴击全是废的，UI 无任何提示。
+   * 引擎层不认识玩家状态，只认注入；未注入时行为不变。精炼（fixedPool）不受影响：锁类型刷数值是玩家主动选择。
    */
   _rollAffix(entry, rand = Math.random, fixedPool = null) {
-    const pick = fixedPool || ROLL_POOL[Math.floor(rand() * ROLL_POOL.length)];
+    let pick;
+    if (fixedPool) {
+      pick = fixedPool;
+    } else {
+      let pool = ROLL_POOL;
+      const excluded = this.statFilter?.();
+      if (excluded?.size) {
+        pool = ROLL_POOL.filter(p => !excluded.has(p.stat));
+        if (!pool.length) pool = ROLL_POOL; // 全被排除时回退，防死循环
+      }
+      pick = pool[Math.floor(rand() * pool.length)];
+    }
     const bias = entry.quality === 'white' ? 0 : QUALITY_ORDER.indexOf(entry.quality) / (QUALITY_ORDER.length - 1);
     const value = this._rollValue(pick, bias, rand);
     return { poolId: pick.id, name: pick.name, stat: pick.stat, type: pick.type, value, pct: !!pick.pct, locked: false };

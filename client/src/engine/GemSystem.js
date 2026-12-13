@@ -21,6 +21,8 @@ export class GemSystem {
 
   /** 百分比折算攻击的单位（12% 全伤害 ≈ 12 攻，与 gemPower 锚点一致） */
   static BASE_POWER_UNIT = 1;
+  /** 1% 暴击折算等效攻击（按暴伤 cap 4.5 的期望边际 = cap-1；旧值 12 对应 1300% 暴伤，严重高估） */
+  static CRIT_POWER_WEIGHT = 3.5;
 
   _allAffixes() {
     return [...this.config.generalAffixes, ...Object.values(this.config.slotAffixes).flat()];
@@ -65,7 +67,9 @@ export class GemSystem {
   }
 
   /**
-   * 单颗宝石战力分（原版语义：战力 = 总攻击力聚合，所有词条折算成"等效攻击力"相加）。
+   * 单颗宝石·战斗战力（原版语义：战力 = 总攻击力聚合，所有"输出向"词条折算成等效攻击力相加）。
+   * v9.36 重构（对齐原版）：**防御属性（血量/格挡）不计入战力**，单开 gemSurvival；
+   *   暴击率权重由 12 下调为 3.5（≈ 暴伤 cap 4.5 的期望边际），不再出现"刷暴击战力虚高"。
    * 折算锚点：攻击力 add 型 1:1；百分比伤害型按"基准攻击 100 × 百分比"折算；
    * 功能型（秒杀/传送/头选/质变）给固定高权重（攻略共识：百分比>穿透>秒杀>传送）。
    * 返回 0 表示当前品质无效果（废宝石，不可合成素材以外用途）。
@@ -77,9 +81,9 @@ export class GemSystem {
     if (v <= 0) return 0;
     const st = affix.stat;
     const BASE_ATK = 100; // 百分比词条折算锚点（中期面板攻击量级）
+    if (st === 'wallHp' || st === 'wallBlock') return 0;     // 防御属性 → 生存评分，不计战力
     if (st === 'baseAttack') return v;                       // add 型 1:1
-    if (st === 'wallHp') return v * 0.1;                     // 200 血 ≈ 20 攻防御价值
-    if (st === 'critRate') return v * 12;                    // 1% 暴击 ≈ 12 攻（期望伤害换算）
+    if (st === 'critRate') return v * GemSystem.CRIT_POWER_WEIGHT; // 1% 暴击 ≈ 3.5 攻（暴伤 cap 4.5 的期望边际）
     if (st === 'damage') return v * BASE_ATK / 100;          // 全伤害百分比
     if (st?.startsWith('element_') || st?.startsWith('skill_')) return v * BASE_ATK / 100 * 1.2; // 系伤/技能伤略高于泛用
     if (st === 'gunDamage') return v * BASE_ATK / 100;
@@ -94,18 +98,41 @@ export class GemSystem {
     if (st === 'teleport') return 100;
     if (st === 'extraPick') return 250;                      // 头选：开局节奏神词条
     if (st === 'debuffExtend') return v * 6;
-    if (st === 'wallBlock') return v * 25;
     if (['airstrikeShock', 'icestormCd', 'thermBounce', 'thermBurnZone', 'cycloneBurn', 'empBurn', 'iceRank'].includes(st)) return 180; // 至尊质变词条
     return v * BASE_ATK / 100; // 未知词条兜底按百分比折算
   }
 
-  /** 全局战力聚合（宝石侧）：已镶 12 孔宝石分数总和 + 套装加成折算 */
+  /** 单颗宝石·生存评分（防御向，独立于战力——原版只有"攻/血"两概念，血量不入战力数字） */
+  gemSurvival(gem) {
+    const affix = this._affix(gem.affixId);
+    if (!affix) return 0;
+    const v = this.gemValue(gem);
+    if (v <= 0) return 0;
+    const st = affix.stat;
+    if (st === 'wallHp') return v * 0.1;   // 200 血 ≈ 20 防御价值
+    if (st === 'wallBlock') return v * 25;
+    return 0;
+  }
+
+  /** 综合评分（排序/换装比较用）：战斗战力 + 生存评分，避免防御宝石在纯战力排序里沉底 */
+  gemScore(gem) {
+    return this.gemPower(gem) + this.gemSurvival(gem);
+  }
+
+  /** 全局战力聚合（宝石侧·战斗）：已镶 12 孔宝石战力总和 + 套装加成折算 */
   getTotalGemPower() {
     let total = 0;
     for (const gem of this.getSocketed()) total += this.gemPower(gem);
     if (this.getSocketedCount() >= this.config.setMaxBonus.count * 2) {
       total += this.config.setMaxBonus.pct * GemSystem.BASE_POWER_UNIT; // 套装 12% 全伤害折算（静态属性须类名限定）
     }
+    return Math.round(total);
+  }
+
+  /** 全局生存评分（宝石侧）：已镶宝石防御词条汇总（不入战力） */
+  getTotalGemSurvival() {
+    let total = 0;
+    for (const gem of this.getSocketed()) total += this.gemSurvival(gem);
     return Math.round(total);
   }
 

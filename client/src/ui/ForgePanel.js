@@ -54,13 +54,14 @@ export class ForgePanel {
   /** 单条洗练价（已含折扣） */
   get _rerollCost() { return this.forge.getRerollCost(this._rerollDiscount); }
 
-  /** 装备战力评分（与 GemSystem.gemPower 同锚点折算 + 品质/品阶/强化权重） */
+  /** 装备战力评分（与 GemSystem.gemPower 同锚点；v9.36 对齐原版：攻击力聚合，防御不计战力） */
   score(entry) {
     let score = 0;
-    const PCT = { wallHp: 0.1, critRate: 12, damage: 1, gunDamage: 1, eliteDamage: 0.8, debuffTargetDamage: 0.7, highHpTargetDamage: 0.7, lowHpWallDamage: 0.7, explodeDamage: 0.8 };
+    const PCT = { critRate: 3.5, damage: 1, gunDamage: 1, eliteDamage: 0.8, debuffTargetDamage: 0.7, highHpTargetDamage: 0.7, lowHpWallDamage: 0.7, explodeDamage: 0.8 };
     for (const a of entry.affixes || []) {
+      if (a.stat === 'wallHp' || a.stat === 'wallBlock') continue; // 防御词条不计战力
       if (a.pct) score += a.value * (PCT[a.stat] ?? 1);
-      else score += a.stat === 'wallHp' ? a.value * 0.1 : a.value;
+      else score += a.value;
     }
     score += QUALITY_ORDER.indexOf(entry.quality) * 12;
     score += (entry.tier || 1) * 3;
@@ -298,21 +299,19 @@ export class ForgePanel {
       return;
     }
 
-    // ===== 宝石孔（弹窗顶部：与部位对齐的视觉；点已镶孔=选中，再点"拆下"才取下）=====
+    // ===== 宝石孔（v9.32 简化）：只展示，点击任一孔 → 进入宝石面板（拆/换/选全在面板内，不再两处操作）=====
     if (this.gems) {
-      this.popupContainer.add(this.scene.add.text(px - pw / 2 + 16, py - ph / 2 + 52, '宝石孔（换装备自动保留）', {
+      this.popupContainer.add(this.scene.add.text(px - pw / 2 + 16, py - ph / 2 + 52, '宝石孔（换装备自动保留）· 点击进入宝石面板', {
         fontSize: '11px', fill: '#88aacc', fontFamily: 'Arial',
       }).setOrigin(0, 0.5));
       const arr = this.gems.save.sockets[slot] || [null, null];
-      const selIdx = this._selectedSocketIdx; // 当前选中的孔（null=无）
       for (let i = 0; i < 2; i++) {
         const hx = px - pw / 2 + 46 + i * 66;
         const uid = arr[i];
         const gem = uid ? this.gems.save.collection[uid] : null;
-        const isSel = selIdx === i && !!uid;
         const hole = this.scene.add.circle(hx, py - ph / 2 + 92, 22, uid ? 0x1e2a40 : 0x14181f)
           .setInteractive({ useHandCursor: true });
-        hole.setStrokeStyle(2, isSel ? 0xffffff : (uid ? 0x66aaff : 0x334455));
+        hole.setStrokeStyle(2, uid ? 0x66aaff : 0x334455);
         this.popupContainer.add(hole);
         if (gem) {
           const affix = this.gems.getAffix(gem.affixId);
@@ -329,66 +328,24 @@ export class ForgePanel {
             fontSize: '16px', fill: '#445',
           }).setOrigin(0.5));
         }
+        // 点孔：进入宝石面板并默认选中该孔
         hole.on('pointerdown', () => {
-          if (uid) {
-            // 已镶：第一次点=选中（白框+展开操作），再点同一孔=拆下
-            if (isSel) {
-              const affix = this.gems.getAffix(gem.affixId);
-              this.gems.unequip(slot, i);
-              this._selectedSocketIdx = null;
-              this.onPersist?.();
-              this._toast(`💎 已拆下${affix?.name || ''}`, '#88ddff');
-            } else {
-              this._selectedSocketIdx = i;
-            }
-            this.refresh();
-          } else {
-            // 空孔 → 打开宝石选择器
-            this._gemPickerOpen = true;
-            this._gemPickerSlotIdx = i;
-            this.refresh();
-          }
-        });
-      }
-      // 选中态操作条：显示完整宝石信息 + 拆下按钮（孔位右侧）
-      if (selIdx !== null && selIdx !== undefined && arr[selIdx]) {
-        const sGem = this.gems.save.collection[arr[selIdx]];
-        const sAffix = this.gems.getAffix(sGem.affixId);
-        const sV = this.gems.gemValue(sGem);
-        const infoY = py - ph / 2 + 92;
-        const ig = this.scene.add.graphics();
-        ig.fillStyle(0x14202c, 0.95);
-        ig.fillRoundedRect(px - pw / 2 + 172, infoY - 17, 240, 34, 6);
-        ig.lineStyle(1, 0x446688, 1);
-        ig.strokeRoundedRect(px - pw / 2 + 172, infoY - 17, 240, 34, 6);
-        this.popupContainer.add(ig);
-        this.popupContainer.add(this.scene.add.text(px - pw / 2 + 182, infoY,
-          `【${GEM_Q[sGem.quality]}】${sAffix?.name || ''} +${sAffix?.pct ? Math.round(sV * 100) / 100 + '%' : sV} ⚡${this.gems.gemPower(sGem)}`, {
-          fontSize: '10px', fill: '#ddeeff', fontFamily: 'Arial',
-        }).setOrigin(0, 0.5));
-        const ub = this.scene.add.rectangle(px + pw / 2 - 46, infoY, 66, 24, 0x884444)
-          .setInteractive({ useHandCursor: true });
-        this.popupContainer.add(ub);
-        this.popupContainer.add(this.scene.add.text(px + pw / 2 - 46, infoY, '✕ 拆下', {
-          fontSize: '11px', fill: '#ffccaa', fontFamily: 'Arial', fontStyle: 'bold',
-        }).setOrigin(0.5));
-        ub.on('pointerdown', () => {
-          this.gems.unequip(slot, selIdx);
-          this._selectedSocketIdx = null;
-          this.onPersist?.();
-          this._toast(`💎 已拆下${sAffix?.name || ''}`, '#88ddff');
+          this._gemPickerOpen = true;
+          this._gemPickerTab = 'list';
+          this._gemPickerSlotIdx = i;
+          this._gemPickerPage = 1;
           this.refresh();
         });
       }
-      // 更换/镶嵌宝石入口（孔位右侧；选中操作条存在时右移避让）
-      const pickBtnX = (selIdx !== null && selIdx !== undefined && arr[selIdx]) ? px + pw / 2 - 20 : px - pw / 2 + 190;
-      const pickBtn = this.scene.add.text(pickBtnX, py - ph / 2 + 130, '🔍 选择宝石 ▸', {
+      const pickBtn = this.scene.add.text(px + pw / 2 - 20, py - ph / 2 + 92, '💎 宝石面板 ▸', {
         fontSize: '12px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(1, 0.5).setInteractive({ useHandCursor: true });
       pickBtn.on('pointerdown', () => {
         this._gemPickerOpen = true;
+        this._gemPickerTab = 'list';
         const cur = this.gems.save.sockets[slot] || [null, null];
         this._gemPickerSlotIdx = cur.findIndex(u => u == null) >= 0 ? cur.findIndex(u => u == null) : 0;
+        this._gemPickerPage = 1;
         this.refresh();
       });
       this.popupContainer.add(pickBtn);
@@ -508,6 +465,9 @@ export class ForgePanel {
     // v9.19：删除 tierMult 显示倍率——原版品阶只影响基础攻击，词条数值与品阶无关；
     // 此前显示按 ×(1+0.1×(阶-1)) 放大但引擎不放大，造成"显示 ≠ 实际生效"
     const shownAffixes = (sel.affixes || []).slice(0, 4);
+    // v9.36 收益递减可视化：该 stat 已达递减区间 → 词条标灰 + ⚠（注入的 statFilter 与 roll 排除同源）
+    let dimSet = new Set();
+    try { dimSet = this.forge.statFilter?.() || new Set(); } catch { dimSet = new Set(); }
     const unit = this._rerollCost;
     const refineUnit = this.forge.getRefineCost(this._rerollDiscount);
     const vipTag = this._rerollDiscount < 1 ? ` · VIP${this.vip.level} 折扣 -${Math.round((1 - this._rerollDiscount) * 100)}%` : '';
@@ -537,8 +497,9 @@ export class ForgePanel {
     });
     shownAffixes.forEach((a, idx) => {
       const ay = dY + 8 + idx * 20;
-      this.popupContainer.add(this.scene.add.text(px - 228, ay, `${affixCn(a.name)} +${fmtVal(a)}${a.locked ? ' 🔒' : ''}`, {
-        fontSize: '11px', fill: '#88ff88', fontFamily: 'Arial',
+      const dimmed = dimSet.has(a.stat);
+      this.popupContainer.add(this.scene.add.text(px - 228, ay, `${affixCn(a.name)} +${fmtVal(a)}${a.locked ? ' 🔒' : ''}${dimmed ? ' ⚠递减' : ''}`, {
+        fontSize: '11px', fill: dimmed ? '#8899aa' : '#88ff88', fontFamily: 'Arial',
       }).setOrigin(0, 0.5));
       const stones = this.forge.save.forgeStones || 0;
       // 🎲 洗练：换词条（类型+数值全重掷）
@@ -666,345 +627,410 @@ export class ForgePanel {
    * 每页 4 颗大 chips（品质色框+词条+数值+战力分），◀▶ 翻页，点选镶入 _gemPickerSlotIdx 孔。
    * 排序：战力降序（废宝石沉底）。
    */
+  /**
+   * 宝石面板（v9.33 重设计：按词条聚合的一屏总览）。
+   * v9.32 是"每颗宝石一张卡"，109 颗 → 27 页翻页，且卡片不显示词条效果说明。
+   * 现在每行 = 一个词条：效果说明 + 持有（最高品质/数量）+ 是否已镶。
+   * 109 颗按 25 个词条聚合 → 2 页，一屏看完全部特效。点行展开该词条的宝石，卡上直接 [镶入孔N]。
+   *
+   * 布局（流式）：标题 → 孔位(60) → 操作(26) → [镶嵌|合成] 标签 → 筛选(22) → 词条行列表(每行 30)
+   */
   _buildGemPicker(px, py, pw, ph, slot) {
-    const gY = py - ph / 2 + 128; // 顶部起点（与装备列表区同位）
+    const top = py - ph / 2;
+    const arr = this.gems.save.sockets[slot] || [null, null];
+    const selIdx = Math.min(this._gemPickerSlotIdx ?? 0, 1);
+    this._gemPickerSlotIdx = selIdx;
+    const currentGem = arr[selIdx] ? this.gems.save.collection[arr[selIdx]] : null;
+    const curPow = currentGem ? this.gems.gemScore(currentGem) : 0;
 
-    this.popupContainer.add(this.scene.add.text(px - 228, gY, `💎 选择宝石 → 镶入${SLOT_NAMES[slot]}孔位${(this._gemPickerSlotIdx ?? 0) + 1}`, {
-      fontSize: '13px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold',
+    // ===== 标题行 =====
+    const titleY = top + 128;
+    this.popupContainer.add(this.scene.add.text(px - 228, titleY, `💎 宝石 · ${SLOT_NAMES[slot]}`, {
+      fontSize: '15px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
-    // 返回
-    const back = this.scene.add.text(px + 228, gY, '✕ 返回', {
+    const back = this.scene.add.text(px + 228, titleY, '✕ 返回装备', {
       fontSize: '12px', fill: '#88aacc', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(1, 0.5).setInteractive({ useHandCursor: true });
-    back.on('pointerdown', () => { this._gemPickerOpen = false; this._gemPickerTab = 'list'; this.refresh(); });
+    back.on('pointerdown', () => { this._gemPickerOpen = false; this.refresh(); });
     this.popupContainer.add(back);
 
-    // 背包宝石（未镶嵌），战力降序
+    // ===== 孔位区 =====
+    const holeY = titleY + 46;
+    const holeX = [px - 70, px + 70];
+    for (let i = 0; i < 2; i++) {
+      const uid = arr[i];
+      const gem = uid ? this.gems.save.collection[uid] : null;
+      const isSel = i === selIdx;
+      const hx = holeX[i];
+      const box = this.scene.add.rectangle(hx, holeY, 124, 60, isSel ? 0x1e2f4a : 0x121a26)
+        .setStrokeStyle(isSel ? 2 : 1, isSel ? 0xffdd66 : 0x334455)
+        .setInteractive({ useHandCursor: true });
+      this.popupContainer.add(box);
+      this.popupContainer.add(this.scene.add.text(hx - 56, holeY - 22, `孔 ${i + 1}`, {
+        fontSize: '9.5px', fill: isSel ? '#ffdd66' : '#667788', fontFamily: 'Arial', fontStyle: 'bold',
+      }).setOrigin(0, 0.5));
+      if (gem) {
+        const affix = this.gems.getAffix(gem.affixId);
+        const v = this.gems.gemValue(gem);
+        const qc = GEM_QC[gem.quality] || '#fff';
+        this.popupContainer.add(this.scene.add.text(hx, holeY - 2, `【${GEM_Q[gem.quality]}】${(affix?.name || '').slice(0, 6)}`, {
+          fontSize: '10px', fill: qc, fontFamily: 'Arial', fontStyle: 'bold',
+        }).setOrigin(0.5));
+        const surv = this.gems.gemSurvival(gem);
+        this.popupContainer.add(this.scene.add.text(hx, holeY + 16, `+${affix?.pct ? Math.round(v * 100) / 100 + '%' : v}  ⚔${this.gems.gemPower(gem)}${surv ? ` 🛡${surv}` : ''}`, {
+          fontSize: '9.5px', fill: '#aabbcc', fontFamily: 'Arial',
+        }).setOrigin(0.5));
+      } else {
+        this.popupContainer.add(this.scene.add.text(hx, holeY - 2, '＋ 空孔', {
+          fontSize: '13px', fill: '#445566', fontFamily: 'Arial', fontStyle: 'bold',
+        }).setOrigin(0.5));
+        this.popupContainer.add(this.scene.add.text(hx, holeY + 16, '点下方宝石镶入', {
+          fontSize: '9px', fill: '#334455', fontFamily: 'Arial',
+        }).setOrigin(0.5));
+      }
+      box.on('pointerdown', () => { this._gemPickerSlotIdx = i; this._gemPickerPage = 1; this.refresh(); });
+    }
+
+    // ===== 操作行 =====
+    const opY = holeY + 50;
+    if (currentGem) {
+      const ub = this.scene.add.rectangle(px - 190, opY, 76, 26, 0x6a3344).setInteractive({ useHandCursor: true });
+      ub.setStrokeStyle(1, 0xff6688, 0.8);
+      this.popupContainer.add(ub);
+      this.popupContainer.add(this.scene.add.text(px - 190, opY, '🔓 拆下', { fontSize: '11.5px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold' }).setOrigin(0.5));
+      ub.on('pointerdown', () => {
+        const affix = this.gems.getAffix(currentGem.affixId);
+        this.gems.unequip(slot, selIdx);
+        this.onPersist?.();
+        this._toast(`🔓 已拆下【${GEM_Q[currentGem.quality]}】${affix?.name || ''}，回背包`, '#88ddff');
+        this.refresh();
+      });
+    }
+    this.popupContainer.add(this.scene.add.text(px + 228, opY, currentGem ? '↓ 点词条行展开，选一颗替换' : '↓ 点词条行展开，选一颗镶入', {
+      fontSize: '10px', fill: '#667788', fontFamily: 'Arial',
+    }).setOrigin(1, 0.5));
+
+    // ===== 背包宝石（未镶嵌）=====
     const socketed = new Set(this.gems.getSocketed().map(g => g.uid));
     const bag = Object.keys(this.gems.save.collection).filter(u => !socketed.has(u));
-    bag.sort((a, b) => this.gems.gemPower(this.gems.save.collection[b]) - this.gems.gemPower(this.gems.save.collection[a]));
 
-    // ===== 双标签页：镶嵌（默认）/ 合成 =====
-    // 可合成组：同词条同品质 ×3（原版规则）
+    let cursorY = opY + 30;
+    if (bag.length === 0) {
+      this.popupContainer.add(this.scene.add.text(px, cursorY + 70, '背包暂无宝石——去 🎰 抽卡获取，或切到 ⚗️ 合成', {
+        fontSize: '12px', fill: '#667788', fontFamily: 'Arial',
+      }).setOrigin(0.5));
+      const cb = this.scene.add.rectangle(px, cursorY + 110, 140, 30, 0x7755aa).setInteractive({ useHandCursor: true });
+      this.popupContainer.add(cb);
+      this.popupContainer.add(this.scene.add.text(px, cursorY + 110, '⚗️ 去合成', { fontSize: '12px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold' }).setOrigin(0.5));
+      cb.on('pointerdown', () => { this._gemPickerTab = 'combine'; this.refresh(); });
+      return;
+    }
+
+    // ===== 标签：镶嵌 | 合成 =====
+    const tabY = cursorY + 8;
     const combos = this.gems.getCombos();
-
-    const tabY = gY + 26;
-    const mkTab = (x, w, label, active, onClick) => {
+    const mkTab = (x, label, active, onClick) => {
       const t = this.scene.add.text(x, tabY, label, {
-        fontSize: '12.5px', fill: active ? '#ffdd66' : '#667788', fontFamily: 'Arial', fontStyle: 'bold',
+        fontSize: '12px', fill: active ? '#ffdd66' : '#667788', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0.5).setInteractive({ useHandCursor: true });
       if (active) {
         const ug = this.scene.add.graphics();
         ug.lineStyle(2, 0xffcc44, 1);
-        ug.lineBetween(x - w / 2, tabY + 11, x + w / 2, tabY + 11);
+        ug.lineBetween(x - 40, tabY + 10, x + 40, tabY + 10);
         this.popupContainer.add(ug);
       }
       t.on('pointerdown', onClick);
       this.popupContainer.add(t);
     };
-    mkTab(px - 100, 90, `💎 镶嵌 (${bag.length})`, (this._gemPickerTab || 'list') === 'list', () => { this._gemPickerTab = 'list'; this.refresh(); });
-    mkTab(px + 40, 90, `⚗️ 合成 (${combos.length})`, this._gemPickerTab === 'combine', () => { this._gemPickerTab = 'combine'; this.refresh(); });
+    mkTab(px - 60, `💎 镶嵌 (${bag.length})`, (this._gemPickerTab || 'list') !== 'combine', () => { this._gemPickerTab = 'list'; this.refresh(); });
+    mkTab(px + 60, `⚗️ 合成 (${combos.length})`, this._gemPickerTab === 'combine', () => { this._gemPickerTab = 'combine'; this.refresh(); });
+    if (this._gemPickerTab === 'combine') { this._buildGemCombine(px, cursorY + 24, combos); return; }
+    cursorY = tabY + 22;
 
-    // ===== 合成标签页：可合成组列表 + 一键合成全部 =====
-    if (this._gemPickerTab === 'combine') {
-      if (combos.length === 0) {
-        this.popupContainer.add(this.scene.add.text(px, tabY + 60, [
-          '暂无可合成组', '',
-          '规则（原版）：3 颗同词条同品质 → 1 颗高一档品质',
-          '宝石来源：BOSS 击杀必掉 · 波次通关概率掉 · 抽卡',
-        ].join('\n'), {
-          fontSize: '11.5px', fill: '#667788', fontFamily: 'Arial', align: 'center', lineSpacing: 4,
-        }).setOrigin(0.5));
-        return;
-      }
-      // 一键合成全部（循环至无可合成组）
-      const allBtn = this.scene.add.rectangle(px + 150, tabY + 6, 156, 30, 0x7755aa)
-        .setInteractive({ useHandCursor: true });
-      this.popupContainer.add(allBtn);
-      this.popupContainer.add(this.scene.add.text(px + 150, tabY + 6, '⚗️ 一键合成全部', {
-        fontSize: '12px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold',
-      }).setOrigin(0.5));
-      allBtn.on('pointerdown', () => {
-        let done = 0, gained = 0;
-        let guard = 0;
-        while (guard < 100) {
-          guard++;
-          const ready = this.gems.getCombos()[0];
-          if (!ready) break;
-          const r = this.gems.combine(ready.pick);
-          if (r.success) { done++; gained += this.gems.gemPower(this.gems.save.collection[r.gem.uid]); }
-          else break;
-        }
-        this.onPersist?.();
-        this.refresh();
-        this._toast(`⚗️ 合成 ${done} 组，战力 +${gained}`, '#ffdd44');
-      });
-
-      // 可合成组列表（每页 4 组）
-      const PERC = 4;
-      const cTotal = Math.max(1, Math.ceil(combos.length / PERC));
-      this._comboPage = Math.max(1, Math.min(this._comboPage || 1, cTotal));
-      const pageCombos = combos.slice((this._comboPage - 1) * PERC, this._comboPage * PERC);
-      pageCombos.forEach((cg, i) => {
-        const affix = this.gems.getAffix(cg.affixId);
-        const qc = GEM_QC[cg.baseQ] || '#fff';
-        const nqc = GEM_QC[cg.baseQ + 1] || '?';
-        // 战力对比：3 颗参与合成现分 vs 1 颗新分
-        const curPow = cg.pick.reduce((s, u) => s + this.gems.gemPower(this.gems.save.collection[u]), 0);
-        const newPow = this.gems.gemPower({ affixId: cg.affixId, quality: cg.baseQ + 1 });
-        const y = tabY + 52 + i * 88;
-
-        const g = this.scene.add.graphics();
-        g.fillStyle(0x000000, 0.3);
-        g.fillRoundedRect(px - 226, y - 34 + 2, 452, 72, 10);
-        g.fillStyle(0x1a2230, 0.98);
-        g.fillRoundedRect(px - 228, y - 34, 452, 72, 10);
-        g.lineStyle(2, 0x7755aa, 1);
-        g.strokeRoundedRect(px - 228, y - 34, 452, 72, 10);
-        this.popupContainer.add(g);
-
-        this.popupContainer.add(this.scene.add.text(px - 204, y - 14,
-          `【${qc}】${affix?.name || cg.affixId} ×${cg.count}  →  【${nqc}】`, {
-          fontSize: '13px', fill: qc, fontFamily: 'Arial', fontStyle: 'bold',
-        }).setOrigin(0, 0.5));
-        this.popupContainer.add(this.scene.add.text(px - 204, y + 10,
-          `战力 ${curPow} → ${newPow}（${newPow >= curPow ? '+' : ''}${newPow - curPow}）`, {
-          fontSize: '10.5px', fill: newPow >= curPow ? '#88ff88' : '#ffcc66', fontFamily: 'Arial',
-        }).setOrigin(0, 0.5));
-
-        const cb = this.scene.add.rectangle(px + 190, y, 76, 34, 0x7755aa)
-          .setInteractive({ useHandCursor: true });
-        this.popupContainer.add(cb);
-        this.popupContainer.add(this.scene.add.text(px + 190, y, '⚗️ 合成', {
-          fontSize: '12px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold',
-        }).setOrigin(0.5));
-        cb.on('pointerdown', () => {
-          const r = this.gems.combine(cg.pick);
-          if (r.success) {
-            this.onPersist?.();
-            this._toast(`💎 合成成功 → ${nqc}【${affix?.name}】，战力 ${curPow}→${newPow}`, '#ffdd44');
-            this.refresh();
-          } else {
-            this._toast(`⚠ 合成失败：${r.reason || '?'}`, '#ffaa66');
-          }
-        });
-      });
-
-      // 合成页翻页
-      if (cTotal > 1) {
-        const pyp = tabY + 52 + PERC * 88 + 4;
-        const mkCBtn = (x, label, enabled, onClick) => {
-          const b = this.scene.add.rectangle(x, pyp, 52, 24, enabled ? 0x334455 : 0x222833)
-            .setInteractive({ useHandCursor: enabled });
-          this.popupContainer.add(b);
-          this.popupContainer.add(this.scene.add.text(x, pyp, label, {
-            fontSize: '13px', fill: enabled ? '#ffdd66' : '#445', fontFamily: 'Arial', fontStyle: 'bold',
-          }).setOrigin(0.5));
-          if (enabled) b.on('pointerdown', onClick);
-        };
-        mkCBtn(px - 70, '◀', this._comboPage > 1, () => { this._comboPage--; this.refresh(); });
-        mkCBtn(px + 70, '▶', this._comboPage < cTotal, () => { this._comboPage++; this.refresh(); });
-        this.popupContainer.add(this.scene.add.text(px, pyp, `${this._comboPage} / ${cTotal}`, {
-          fontSize: '12px', fill: '#aabbcc', fontFamily: 'Arial',
-        }).setOrigin(0.5));
-      }
-      return; // 合成页到此结束
+    // ===== 按词条聚合：affixId → { gems(按品质降序), best, count } =====
+    const groups = new Map();
+    for (const uid of bag) {
+      const gem = this.gems.save.collection[uid];
+      if (!groups.has(gem.affixId)) groups.set(gem.affixId, []);
+      groups.get(gem.affixId).push(uid);
     }
-
-    // 当前孔位已镶宝石（新旧对比基准卡）
-    const curArr = this.gems.save.sockets[slot] || [null, null];
-    const curUid = curArr[this._gemPickerSlotIdx ?? 0];
-    const currentGem = curUid ? this.gems.save.collection[curUid] : null;
-    if (currentGem) {
-      const cAffix = this.gems.getAffix(currentGem.affixId);
-      const cV = this.gems.gemValue(currentGem);
-      const cQc = GEM_QC[currentGem.quality] || '#fff';
-      const cy0 = gY + 34;
-      const cg = this.scene.add.graphics();
-      cg.fillStyle(0x14202c, 0.95);
-      cg.fillRoundedRect(px - 228, cy0 - 20, 452, 40, 8);
-      cg.lineStyle(1, 0x446688, 1);
-      cg.strokeRoundedRect(px - 228, cy0 - 20, 452, 40, 8);
-      this.popupContainer.add(cg);
-      this.popupContainer.add(this.scene.add.text(px - 214, cy0, '当前已镶：', {
-        fontSize: '10.5px', fill: '#88aacc', fontFamily: 'Arial',
-      }).setOrigin(0, 0.5));
-      this.popupContainer.add(this.scene.add.text(px - 130, cy0,
-        `【${GEM_Q[currentGem.quality]}】${cAffix?.name || ''} +${cAffix?.pct ? Math.round(cV * 100) / 100 + '%' : cV}  ⚡${this.gems.gemPower(currentGem)}`, {
-        fontSize: '11px', fill: cQc, fontFamily: 'Arial', fontStyle: 'bold',
-      }).setOrigin(0, 0.5));
-      this.popupContainer.add(this.scene.add.text(px + 214, cy0, '▼ 下方候选（镶嵌按钮显示战力差）', {
-        fontSize: '9.5px', fill: '#667788', fontFamily: 'Arial',
-      }).setOrigin(1, 0.5));
+    for (const list of groups.values()) {
+      list.sort((a, b) => this.gems.gemScore(this.gems.save.collection[b]) - this.gems.gemScore(this.gems.save.collection[a]));
     }
+    // 本部位可用词条全集（通用 + 部位专属），背包没有的也列出作图鉴（灰显）
+    const gemCfg = this.gems.config || {};
+    const allIds = [...(gemCfg.generalAffixes || []).map(a => a.id), ...((gemCfg.slotAffixes || {})[slot] || []).map(a => a.id)];
+    const ownedAffixes = new Set([...socketed].map(u => this.gems.save.collection[u]?.affixId).filter(Boolean));
+    // 排序：已镶词条 → 背包有的（按最高战力）→ 没有的（图鉴）
+    const rows = allIds.map(id => {
+      const affix = this.gems.getAffix(id);
+      const uids = groups.get(id) || [];
+      const best = uids[0] ? this.gems.save.collection[uids[0]] : null;
+      return {
+        id, affix, uids,
+        best,
+        count: uids.length,
+        socketed: ownedAffixes.has(id),
+        bestPow: best ? this.gems.gemScore(best) : -1,
+      };
+    }).sort((a, b) => (Number(b.socketed) - Number(a.socketed)) || (b.bestPow - a.bestPow));
 
-    // ⭐ 最优提示（回答"怎么快速知道是否最优"）：背包第一颗（战力最高）vs 当前已镶
-    if (bag.length > 0) {
-      const best = this.gems.save.collection[bag[0]];
-      const bestPow = this.gems.gemPower(best);
-      const curPow = currentGem ? this.gems.gemPower(currentGem) : 0;
-      const tipY = currentGem ? gY + 62 : gY + 34;
-      if (bestPow > curPow) {
-        const bAffix = this.gems.getAffix(best.affixId);
-        const tip = this.scene.add.text(px, tipY,
-          `⭐ 最优推荐：【${GEM_Q[best.quality]}】${bAffix?.name || ''} ⚡${bestPow}（比当前强 +${bestPow - curPow}，列表第 1 位）`, {
-          fontSize: '11px', fill: '#88ff88', fontFamily: 'Arial', fontStyle: 'bold',
-          backgroundColor: '#000000aa', padding: { x: 8, y: 3 },
-        }).setOrigin(0.5);
-        this.popupContainer.add(tip);
-      } else {
-        const tip = this.scene.add.text(px, tipY, '✓ 已镶宝石就是背包最强，无需更换', {
-          fontSize: '10.5px', fill: '#88aacc', fontFamily: 'Arial',
-          backgroundColor: '#000000aa', padding: { x: 8, y: 3 },
-        }).setOrigin(0.5);
-        this.popupContainer.add(tip);
-      }
-    }
-
-    if (bag.length === 0) {
-      this.popupContainer.add(this.scene.add.text(px, gY + 120, '背包无宝石——去 🎰 抽卡获取', {
-        fontSize: '12px', fill: '#667788', fontFamily: 'Arial',
-      }).setOrigin(0.5));
-      return;
-    }
-
-    // ===== 词条筛选行（v8.27：几十颗宝石时按词条快速过滤，解决 20 多页翻找）=====
-    const filterY = currentGem ? gY + 88 : gY + 56;
-    const affixOptions = [...new Set(bag.map(u => this.gems.save.collection[u].affixId))];
-    const curFilter = this._gemFilter ?? null; // null=全部
-    const mkFilterChip = (x, w, label, active, onClick) => {
-      const c = this.scene.add.rectangle(x, filterY, w, 22, active ? 0x4466aa : 0x1c2836)
-        .setInteractive({ useHandCursor: true });
+    // ===== 筛选：全部 / 持有 / 未持有（单行 3 个大 chip，不再按词条翻页）=====
+    const filterY = cursorY + 11;
+    const curFilter = this._gemFilterMode ?? 'all'; // all | owned | none
+    const mkFC = (x, w, label, mode) => {
+      const active = curFilter === mode;
+      const c = this.scene.add.rectangle(x, filterY, w, 22, active ? 0x4466aa : 0x1c2836).setInteractive({ useHandCursor: true });
       c.setStrokeStyle(1, active ? 0x88bbff : 0x334455);
       this.popupContainer.add(c);
-      this.popupContainer.add(this.scene.add.text(x, filterY, label, {
-        fontSize: '9.5px', fill: active ? '#ffffff' : '#778899', fontFamily: 'Arial',
-      }).setOrigin(0.5));
-      c.on('pointerdown', onClick);
+      this.popupContainer.add(this.scene.add.text(x, filterY, label, { fontSize: '10px', fill: active ? '#fff' : '#778899', fontFamily: 'Arial', fontStyle: 'bold' }).setOrigin(0.5));
+      c.on('pointerdown', () => { this._gemFilterMode = mode; this._gemPickerPage = 1; this.refresh(); });
     };
-    // 全部 chip + 词条 chips（横向排，超宽换行到第二行）
-    let filterRows = 1;
-    {
-      const chips = [{ id: null, label: '全部' }, ...affixOptions.map(id => ({
-        id,
-        label: (this.gems.getAffix(id)?.name || id).slice(0, 4),
-      }))];
-      let fx = px - 228;
-      let row = 0;
-      for (const chip of chips) {
-        const w = chip.label.length * 10 + 20;
-        if (fx + w > px + 228) { fx = px - 228; row++; }
-        if (row >= 2) break; // 最多两行，更多词条用翻页
-        mkFilterChip(fx + w / 2, w, chip.label, curFilter === chip.id, () => {
-          this._gemFilter = chip.id;
-          this._gemPickerPage = 1;
-          this.refresh();
-        });
-        fx += w + 6;
-      }
-      filterRows = row + 1;
+    const shown = curFilter === 'all' ? rows : curFilter === 'owned' ? rows.filter(r => r.count > 0) : rows.filter(r => r.count === 0);
+    mkFC(px - 170, 100, `全部 (${rows.length})`, 'all');
+    mkFC(px - 60, 110, `持有 (${rows.filter(r => r.count > 0).length})`, 'owned');
+    mkFC(px + 60, 110, `未持有 (${rows.filter(r => r.count === 0).length})`, 'none');
+    this.popupContainer.add(this.scene.add.text(px + 228, filterY, '点行展开 ↓', { fontSize: '10px', fill: '#667788', fontFamily: 'Arial' }).setOrigin(1, 0.5));
+    cursorY = filterY + 11 + 6;
+
+    // ===== 词条行列表（展开时动态减行给卡留位；卡过高时只展示前 N 颗，余下注明）=====
+    const bottomLimit = py + ph / 2 - 44; // 留翻页条
+    const ROW_H = 30, CARD_H = 56;
+    const expandedId = this._gemExpandedAffix ?? null;
+    const expandedRow = expandedId ? shown.find(r => r.id === expandedId) : null;
+    // 展开时：卡最多占 (可用高 - 至少 2 行) ；超出只展示前 maxCards 颗
+    const availH = bottomLimit - cursorY - 8;
+    let maxCards = Infinity;
+    let PER = 12;
+    if (expandedRow) {
+      // 卡最多占 (可用高 - 至少 2 行 - "还有N颗"提示 20)；超出只展示前 maxCards 颗
+      maxCards = Math.max(1, Math.floor((availH - 2 * ROW_H - 20) / CARD_H));
+      // 展开的行本身 + 其余行：保证展开行所在页放得下 行数×ROW_H + 实际卡数×CARD_H + 提示
+      const cardsShown = Math.min(expandedRow.count, maxCards);
+      const noteH = expandedRow.count > maxCards ? 20 : 0;
+      PER = Math.max(1, Math.floor((availH - cardsShown * CARD_H - noteH) / ROW_H));
+      PER = Math.min(PER, 12);
     }
-    const listTopBase = filterY + 14 + filterRows * 26;
-
-    const filtered = curFilter ? bag.filter(u => this.gems.save.collection[u].affixId === curFilter) : bag;
-    const PER = 4;
-    const totalPages = Math.max(1, Math.ceil(filtered.length / PER));
+    const totalPages = Math.max(1, Math.ceil(shown.length / PER));
     this._gemPickerPage = Math.max(1, Math.min(this._gemPickerPage || 1, totalPages));
-    const pageGems = filtered.slice((this._gemPickerPage - 1) * PER, this._gemPickerPage * PER);
-    const listTop = listTopBase; // 筛选行下方起列表
+    // 展开的词条若不在当前页，自动翻到它所在页
+    if (expandedRow) {
+      const idx = shown.findIndex(r => r.id === expandedId);
+      if (idx >= 0) this._gemPickerPage = Math.floor(idx / PER) + 1;
+    }
+    const pageRows = shown.slice((this._gemPickerPage - 1) * PER, this._gemPickerPage * PER);
+    const listTop = cursorY + 4;
+    let y = listTop;
+    for (const row of pageRows) {
+      const has = row.count > 0;
+      const isExp = expandedId === row.id;
+      const affix = row.affix;
+      // 行底
+      const rg = this.scene.add.graphics();
+      rg.fillStyle(isExp ? 0x1e2f4a : has ? 0x16202e : 0x0e1319, 0.98);
+      rg.fillRoundedRect(px - 228, y, 456, ROW_H - 4, 6);
+      rg.lineStyle(1, isExp ? 0xffdd66 : row.socketed ? 0x66aaff : 0x22303c, 1);
+      rg.strokeRoundedRect(px - 228, y, 456, ROW_H - 4, 6);
+      this.popupContainer.add(rg);
+      const zone = this.scene.add.rectangle(px, y + (ROW_H - 4) / 2, 456, ROW_H - 4, 0xffffff, 0)
+        .setInteractive({ useHandCursor: has });
+      this.popupContainer.add(zone);
+      // 左：词条名（已镶标记）
+      const nameColor = !has ? '#3a4454' : row.socketed ? '#88c8ff' : '#ffffff';
+      this.popupContainer.add(this.scene.add.text(px - 218, y + (ROW_H - 4) / 2, `${row.socketed ? '◀ ' : ''}${affix?.name || row.id}`, {
+        fontSize: '11.5px', fill: nameColor, fontFamily: 'Arial', fontStyle: 'bold',
+      }).setOrigin(0, 0.5));
+      // 中：效果说明（取最高品质的数值代入 desc；desc 模板自带 %，不再追加）
+      let desc = affix?.desc || '';
+      if (has && row.best) {
+        const v = this.gems.gemValue(row.best);
+        desc = desc.replace('{v}', `${Math.round(v * 100) / 100}`);
+      } else if (affix) {
+        const v0 = affix.values?.[0] ?? 0;
+        desc = desc.replace('{v}', `${v0}`).replace('（蓝色起步）', '').replace('（红起步）', '').replace('（至尊专属）', '').replace('（至尊）', '');
+      }
+      this.popupContainer.add(this.scene.add.text(px - 118, y + (ROW_H - 4) / 2, desc, {
+        fontSize: '9.5px', fill: !has ? '#2a3340' : '#99aabb', fontFamily: 'Arial',
+      }).setOrigin(0, 0.5));
+      // 右：持有（最高品质 + 数量）/ 未持有
+      if (has) {
+        const qc = GEM_QC[row.best.quality] || '#fff';
+        this.popupContainer.add(this.scene.add.text(px + 218, y + (ROW_H - 4) / 2, `【${GEM_Q[row.best.quality]}】×${row.count} ${isExp ? '▲' : '▼'}`, {
+          fontSize: '10px', fill: qc, fontFamily: 'Arial', fontStyle: 'bold',
+        }).setOrigin(1, 0.5));
+      } else {
+        this.popupContainer.add(this.scene.add.text(px + 218, y + (ROW_H - 4) / 2, '未持有', {
+          fontSize: '9.5px', fill: '#2a3340', fontFamily: 'Arial',
+        }).setOrigin(1, 0.5));
+      }
+      y += ROW_H;
+      zone.on('pointerdown', () => {
+        if (!has) return;
+        this._gemExpandedAffix = isExp ? null : row.id;
+        this.refresh();
+      });
+      // 展开：该词条的宝石卡（每颗 56 高，卡上直接镶入）。超过 maxCards 只展示前 N 颗（已按战力降序，最强的在前）
+      if (isExp && has) {
+        const shownUids = row.uids.slice(0, maxCards);
+        for (const uid of shownUids) {
+          const gem = this.gems.save.collection[uid];
+          const v = this.gems.gemValue(gem);
+          const qc = GEM_QC[gem.quality] || '#fff';
+          const power = this.gems.gemPower(gem);
+          const surv = this.gems.gemSurvival(gem);
+          const score = power + surv;
+          const dead = v <= 0;
+          const cy = y + 26;
+          const cg = this.scene.add.graphics();
+          cg.fillStyle(dead ? 0x1a1518 : 0x14202c, 0.98);
+          cg.fillRoundedRect(px - 200, y + 2, 428, 52, 6);
+          cg.lineStyle(1, dead ? 0x553333 : 0x446688, 1);
+          cg.strokeRoundedRect(px - 200, y + 2, 428, 52, 6);
+          this.popupContainer.add(cg);
+          const valStr = `+${affix?.pct ? Math.round(v * 100) / 100 + '%' : v}`;
+          this.popupContainer.add(this.scene.add.text(px - 186, cy, `【${GEM_Q[gem.quality]}】${valStr}`, {
+            fontSize: '12px', fill: qc, fontFamily: 'Arial', fontStyle: 'bold',
+          }).setOrigin(0, 0.5));
+          this.popupContainer.add(this.scene.add.text(px - 80, cy, `⚔${power}${surv ? ` 🛡${surv}` : ''}${dead ? '（品质不足无效果）' : ''}`, {
+            fontSize: '10px', fill: dead ? '#664444' : '#99aabb', fontFamily: 'Arial',
+          }).setOrigin(0, 0.5));
+          if (!dead) {
+            const diff = score - curPow;
+            const eb = this.scene.add.rectangle(px + 186, cy, 84, 30, diff >= 0 ? 0x2266aa : 0x6a5522).setInteractive({ useHandCursor: true });
+            eb.setStrokeStyle(1, 0x66aaff, 0.7);
+            this.popupContainer.add(eb);
+            this.popupContainer.add(this.scene.add.text(px + 186, cy - 6, `💎 镶入孔${selIdx + 1}`, {
+              fontSize: '10.5px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold',
+            }).setOrigin(0.5));
+            if (currentGem) {
+              this.popupContainer.add(this.scene.add.text(px + 186, cy + 9, `${diff >= 0 ? '+' : ''}${diff}⚡`, {
+                fontSize: '9px', fill: diff >= 0 ? '#88ff88' : '#ffcc66', fontFamily: 'Arial', fontStyle: 'bold',
+              }).setOrigin(0.5));
+            }
+            eb.on('pointerdown', () => {
+              const replaced = arr[selIdx];
+              this.gems.equip(slot, selIdx, uid);
+              this.onPersist?.();
+              const oldName = replaced ? this.gems.getAffix(this.gems.save.collection[replaced]?.affixId)?.name || '' : '';
+              const net = score - curPow;
+              this._toast(`💎 已镶入孔${selIdx + 1}${replaced ? `（替换${oldName}）` : ''} · 净增 ${net >= 0 ? '+' : ''}${net}⚡`, '#88ff88');
+              this.refresh();
+            });
+          }
+          y += 56;
+        }
+        const hidden = row.count - shownUids.length;
+        if (hidden > 0) {
+          this.popupContainer.add(this.scene.add.text(px, y + 10, `… 还有 ${hidden} 颗同词条低品质宝石未展示（已按战力降序）`, {
+            fontSize: '9.5px', fill: '#667788', fontFamily: 'Arial',
+          }).setOrigin(0.5));
+          y += 20;
+        }
+      }
+    }
+    // 翻页
+    if (totalPages > 1) {
+      const pyp = bottomLimit + 20;
+      const mkP = (x, label, dir, enabled) => {
+        const a = this.scene.add.text(x, pyp, label, {
+          fontSize: '20px', fill: enabled ? '#ffcc44' : '#334', fontFamily: 'Arial', fontStyle: 'bold',
+        }).setOrigin(0.5).setInteractive({ useHandCursor: enabled });
+        if (enabled) a.on('pointerdown', () => { this._gemPickerPage += dir; this._gemExpandedAffix = null; this.refresh(); });
+        this.popupContainer.add(a);
+      };
+      mkP(px - 140, '◀', -1, this._gemPickerPage > 1);
+      this.popupContainer.add(this.scene.add.text(px, pyp, `${this._gemPickerPage} / ${totalPages}`, {
+        fontSize: '13px', fill: '#aabbcc', fontFamily: 'Arial', fontStyle: 'bold',
+      }).setOrigin(0.5));
+      mkP(px + 140, '▶', 1, this._gemPickerPage < totalPages);
+    }
+  }
 
-    if (filtered.length === 0) {
-      this.popupContainer.add(this.scene.add.text(px, listTop + 60, '该词条下没有背包宝石——切换其他筛选', {
-        fontSize: '11px', fill: '#667788', fontFamily: 'Arial',
+  /** 宝石合成页（从宝石面板的标签进入） */
+  _buildGemCombine(px, top, combos) {
+    if (combos.length === 0) {
+      this.popupContainer.add(this.scene.add.text(px, top + 60, [
+        '暂无可合成组', '',
+        '规则（原版）：3 颗同词条同品质 → 1 颗高一档品质',
+        '宝石来源：BOSS 击杀必掉 · 波次通关概率掉 · 抽卡',
+      ].join('\n'), {
+        fontSize: '11.5px', fill: '#667788', fontFamily: 'Arial', align: 'center', lineSpacing: 4,
       }).setOrigin(0.5));
       return;
     }
-
-    pageGems.forEach((uid, i) => {
-      const gem = this.gems.save.collection[uid];
-      const affix = this.gems.getAffix(gem.affixId);
-      const v = this.gems.gemValue(gem);
-      const qc = GEM_QC[gem.quality] || '#fff';
-      const dead = v <= 0;
-      const y = listTop + i * 92;
-      const power = this.gems.gemPower(gem);
-
-      const g = this.scene.add.graphics();
-      g.fillStyle(0x000000, 0.3);
-      g.fillRoundedRect(px - 226, y - 36 + 2, 452, 76, 10);
-      g.fillStyle(dead ? 0x1a1518 : 0x1a2230, 0.98);
-      g.fillRoundedRect(px - 228, y - 36, 452, 76, 10);
-      g.lineStyle(2, dead ? 0x553333 : 0x66aaff, dead ? 0.6 : 1);
-      g.strokeRoundedRect(px - 228, y - 36, 452, 76, 10);
-      g.fillStyle(dead ? 0x553333 : 0x4488ff, 1);
-      g.fillRoundedRect(px - 228, y - 36, 6, 76, { tl: 8, bl: 8, tr: 0, br: 0 });
-      this.popupContainer.add(g);
-
-      // 左侧品质徽标 + 词条名
-      this.popupContainer.add(this.scene.add.text(px - 204, y - 16, `【${GEM_Q[gem.quality]}】`, {
-        fontSize: '13px', fill: qc, fontFamily: 'Arial', fontStyle: 'bold',
-      }).setOrigin(0, 0.5));
-      this.popupContainer.add(this.scene.add.text(px - 130, y - 16, affix?.name || gem.affixId, {
-        fontSize: '13px', fill: '#ffffff', fontFamily: 'Arial', fontStyle: 'bold',
-      }).setOrigin(0, 0.5));
-      // 第二行：数值 + 战力（desc 是 {v} 模板不直接显示；词条语义由名称+数值自明）
-      const valStr = `${affix?.pct ? Math.round(v * 100) / 100 + '%' : v}`;
-      this.popupContainer.add(this.scene.add.text(px - 204, y + 10,
-        `${valStr}${dead ? '（废·品质不足无效果）' : ''}   ⚡${power}   ${dead ? '' : `当前词条：${affix?.name}+${valStr.replace('%', '%')}`}`, {
-        fontSize: '10px', fill: dead ? '#664444' : '#99aabb', fontFamily: 'Arial',
-        wordWrap: { width: 400 },
-      }).setOrigin(0, 0.5));
-
-      // 镶嵌按钮（右侧）——显示与当前孔位宝石的战力差
-      if (!dead) {
-        const diff = power - (currentGem ? this.gems.gemPower(currentGem) : 0);
-        const eb = this.scene.add.rectangle(px + 190, y, 76, 34, diff >= 0 ? 0x2266aa : 0x6a5522)
-          .setInteractive({ useHandCursor: true });
-        eb.setStrokeStyle(1, 0x66aaff, 0.7);
-        this.popupContainer.add(eb);
-        this.popupContainer.add(this.scene.add.text(px + 190, y - 8, '💎 镶嵌', {
-          fontSize: '12px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold',
-        }).setOrigin(0.5));
-        if (currentGem) {
-          this.popupContainer.add(this.scene.add.text(px + 190, y + 9, `${diff >= 0 ? '+' : ''}${diff}⚡`, {
-            fontSize: '9.5px', fill: diff >= 0 ? '#88ff88' : '#ffcc66', fontFamily: 'Arial', fontStyle: 'bold',
-          }).setOrigin(0.5));
-        }
-        eb.on('pointerdown', () => {
-          const idx = this._gemPickerSlotIdx ?? 0;
-          const cur = this.gems.save.sockets[slot] || [null, null];
-          const replaced = cur[idx];
-          this.gems.equip(slot, idx, uid);
-          this._gemPickerOpen = false;
-          this.onPersist?.();
-          const oldName = replaced ? this.gems.getAffix(this.gems.save.collection[replaced]?.affixId)?.name || '' : '';
-          this._toast(`💎 镶嵌成功${replaced ? `（替换${oldName}）` : ''}，战力 +${power}`, '#88ff88');
-          this.refresh();
-        });
-      } else {
-        this.popupContainer.add(this.scene.add.text(px + 190, y, '留作合成', {
-          fontSize: '10px', fill: '#554448', fontFamily: 'Arial',
-        }).setOrigin(0.5));
+    const allBtn = this.scene.add.rectangle(px + 150, top + 6, 156, 30, 0x7755aa).setInteractive({ useHandCursor: true });
+    this.popupContainer.add(allBtn);
+    this.popupContainer.add(this.scene.add.text(px + 150, top + 6, '⚗️ 一键合成全部', {
+      fontSize: '12px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold',
+    }).setOrigin(0.5));
+    allBtn.on('pointerdown', () => {
+      let done = 0, gained = 0;
+      let guard = 0;
+      while (guard < 100) {
+        guard++;
+        const ready = this.gems.getCombos()[0];
+        if (!ready) break;
+        const beforePow = ready.pick.reduce((s, u) => s + this.gems.gemScore(this.gems.save.collection[u]), 0);
+        const r = this.gems.combine(ready.pick);
+        if (r.success) { done++; gained += this.gems.gemScore(this.gems.save.collection[r.gem.uid]) - beforePow; }
+        else break;
       }
+      this.onPersist?.();
+      this.refresh();
+      if (done === 0) { this._toast('⚠ 没有可合成的宝石组', '#ffaa66'); return; }
+      const sign = gained > 0 ? '+' : '';
+      this._toast(`⚗️ 合成 ${done} 组，宝石战力 ${sign}${Math.round(gained)}（未镶嵌，镶上后生效）`, '#ffdd44');
     });
 
-    // 翻页
-    if (totalPages > 1) {
-      const pyp = listTop + PER * 92;
-      const mkBtn = (x, label, enabled, onClick) => {
-        const b = this.scene.add.rectangle(x, pyp, 52, 24, enabled ? 0x334455 : 0x222833)
-          .setInteractive({ useHandCursor: enabled });
-        this.popupContainer.add(b);
-        this.popupContainer.add(this.scene.add.text(x, pyp, label, {
-          fontSize: '13px', fill: enabled ? '#ffdd66' : '#445', fontFamily: 'Arial', fontStyle: 'bold',
-        }).setOrigin(0.5));
-        if (enabled) b.on('pointerdown', onClick);
+    const PERC = 4;
+    const cTotal = Math.max(1, Math.ceil(combos.length / PERC));
+    this._comboPage = Math.max(1, Math.min(this._comboPage || 1, cTotal));
+    combos.slice((this._comboPage - 1) * PERC, this._comboPage * PERC).forEach((cg, i) => {
+      const affix = this.gems.getAffix(cg.affixId);
+      const qc = GEM_QC[cg.baseQ] || '#fff';
+      const nqc = GEM_QC[cg.baseQ + 1] || '?';
+      const curPow = cg.pick.reduce((s, u) => s + this.gems.gemScore(this.gems.save.collection[u]), 0);
+      const newPow = this.gems.gemScore({ affixId: cg.affixId, quality: cg.baseQ + 1 });
+      const y = top + 52 + i * 88;
+      const g = this.scene.add.graphics();
+      g.fillStyle(0x000000, 0.3); g.fillRoundedRect(px - 226, y - 34 + 2, 452, 72, 10);
+      g.fillStyle(0x1a2230, 0.98); g.fillRoundedRect(px - 228, y - 34, 452, 72, 10);
+      g.lineStyle(2, 0x7755aa, 1); g.strokeRoundedRect(px - 228, y - 34, 452, 72, 10);
+      this.popupContainer.add(g);
+      this.popupContainer.add(this.scene.add.text(px - 204, y - 14, `【${qc}】${affix?.name || cg.affixId} ×${cg.count}  →  【${nqc}】`, {
+        fontSize: '13px', fill: qc, fontFamily: 'Arial', fontStyle: 'bold',
+      }).setOrigin(0, 0.5));
+      this.popupContainer.add(this.scene.add.text(px - 204, y + 10, `宝石战力 ${curPow} → ${newPow}（${newPow >= curPow ? '+' : ''}${newPow - curPow}，未镶嵌）`, {
+        fontSize: '10.5px', fill: newPow >= curPow ? '#88ff88' : '#ffcc66', fontFamily: 'Arial',
+      }).setOrigin(0, 0.5));
+      const cb = this.scene.add.rectangle(px + 190, y, 76, 34, 0x7755aa).setInteractive({ useHandCursor: true });
+      this.popupContainer.add(cb);
+      this.popupContainer.add(this.scene.add.text(px + 190, y, '⚗️ 合成', { fontSize: '12px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold' }).setOrigin(0.5));
+      cb.on('pointerdown', () => {
+        const r = this.gems.combine(cg.pick);
+        if (r.success) {
+          this.onPersist?.();
+          this._toast(`💎 合成成功 → ${nqc}【${affix?.name}】`, '#ffdd44');
+          this.refresh();
+        } else {
+          this._toast(`⚠ 合成失败：${r.reason || '?'}`, '#ffaa66');
+        }
+      });
+    });
+    if (cTotal > 1) {
+      const pyp = top + 52 + PERC * 88 - 20;
+      const mkC = (x, label, dir, enabled) => {
+        const a = this.scene.add.text(x, pyp, label, {
+          fontSize: '20px', fill: enabled ? '#ffcc44' : '#334', fontFamily: 'Arial', fontStyle: 'bold',
+        }).setOrigin(0.5).setInteractive({ useHandCursor: enabled });
+        if (enabled) a.on('pointerdown', () => { this._comboPage += dir; this.refresh(); });
+        this.popupContainer.add(a);
       };
-      mkBtn(px - 70, '◀', this._gemPickerPage > 1, () => { this._gemPickerPage--; this.refresh(); });
-      mkBtn(px + 70, '▶', this._gemPickerPage < totalPages, () => { this._gemPickerPage++; this.refresh(); });
-      this.popupContainer.add(this.scene.add.text(px, pyp, `${this._gemPickerPage} / ${totalPages}`, {
-        fontSize: '12px', fill: '#aabbcc', fontFamily: 'Arial',
+      mkC(px - 140, '◀', -1, this._comboPage > 1);
+      this.popupContainer.add(this.scene.add.text(px, pyp, `${this._comboPage} / ${cTotal}`, {
+        fontSize: '13px', fill: '#aabbcc', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0.5));
+      mkC(px + 140, '▶', 1, this._comboPage < cTotal);
     }
   }
 

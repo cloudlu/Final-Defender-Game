@@ -327,6 +327,15 @@ export class MenuScene extends Phaser.Scene {
     // v9.17：vipSystem 也必须重挂——Object.assign 替换 globalSave.vip 后，旧实例仍指向空骨架的 {vipLevel:0}
     // （v9.3d 修了 forge/gem/merc/gacha/daily 却漏了 vip，表现为"服务端 VIP15 主页仍显示 VIP0"）
     if (this.vipSystem) this.vipSystem.setInfo(globalSave.vip);
+    // v9.34：洗练/升品/掉落 roll 词条时排除已撞上限的 stat（如暴击 ≥75% 后再出暴击=浪费）
+    // lazy：只有真正 roll 时才建轻量 GameState 算面板（避免每次 _rebindSystems 都算一遍）
+    this.forgeSystem.statFilter = () => {
+      const light = new GameState(cfg.enemies, cfg.balance, cfg.equipment, null, {
+        globalUpgrades: this.globalUpgrades, forgeSystem: this.forgeSystem,
+        equippedMap: globalSave.equipped || {}, mercenarySystem: this.mercenarySystem, gemSystem: this.gemSystem,
+      });
+      return light.getCappedStats();
+    };
   }
 
   /** 主页 VIP 按钮文字随等级刷新（异步 VIP 到达 / 远端档应用后调用）

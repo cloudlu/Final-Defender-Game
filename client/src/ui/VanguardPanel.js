@@ -39,20 +39,22 @@ export class VanguardPanel {
     this.container.add(this.scene.add.text(cx + 210, pY, `${this.data.power}`, {
       fontSize: '30px', fill: '#ffdd44', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(1, 0.5));
-    this.container.add(this.scene.add.text(cx, pY + 19, '装备 · 宝石 · 佣兵 · 强化的全部折算', {
+    this.container.add(this.scene.add.text(cx, pY + 19, `装备 · 宝石 · 佣兵 · 强化的全部折算${this.data.stats.survivor > 0 ? `　🛡 生存 +${this.data.stats.survivor}` : ''}`, {
       fontSize: '9px', fill: '#667788', fontFamily: 'Arial',
     }).setOrigin(0.5));
 
-    // ===== 核心属性 2×3 网格（图标+中文名+直观值）=====
+    // ===== 核心属性 2×3 网格（图标+中文名+直观值 + 边际收益标签）=====
     const s = this.data.stats;
+    const tags = s.tags || {};
     const cells = [
-      { icon: '⚔️', name: '伤害', value: `×${s.damageMult.toFixed(2)}`, sub: '基础 1.00' },
-      { icon: '🌀', name: '攻速', value: `${s.msPerShot}ms/发`, sub: `×${s.attackSpeed.toFixed(2)}` },
-      { icon: '🎯', name: '暴击', value: `${Math.round(s.critRate * 100)}%`, sub: `暴伤 ×${s.critDamage.toFixed(2)}` },
-      { icon: '🔫', name: '枪械', value: s.gunMult > 1.01 ? `×${s.gunMult.toFixed(2)}` : '—', sub: '研发+宝石' },
-      { icon: '💰', name: '金币', value: `×${s.goldBonus.toFixed(2)}`, sub: '关卡收益' },
-      { icon: '⭐', name: '经验', value: `×${s.xpBonus.toFixed(2)}`, sub: '升级速度' },
+      { key: 'damage', icon: '⚔️', name: '伤害', value: `×${s.damageMult.toFixed(2)}`, sub: '基础 1.00' },
+      { key: 'attackSpeed', icon: '🌀', name: '攻速', value: `${s.msPerShot}ms/发`, sub: `×${s.attackSpeed.toFixed(2)}` },
+      { key: 'critRate', icon: '🎯', name: '暴击', value: `${Math.round(s.critRate * 100)}%`, sub: `暴伤 ×${s.critDamage.toFixed(2)}` },
+      { key: null, icon: '🔫', name: '枪械', value: s.gunMult > 1.01 ? `×${s.gunMult.toFixed(2)}` : '—', sub: '研发+宝石' },
+      { key: 'goldBonus', icon: '💰', name: '金币', value: `×${s.goldBonus.toFixed(2)}`, sub: '关卡收益' },
+      { key: 'xpBonus', icon: '⭐', name: '经验', value: `×${s.xpBonus.toFixed(2)}`, sub: '升级速度' },
     ];
+    const tagColor = (t) => (t === '已满' ? '#ff6666' : t.includes('刀刀烈火') ? '#ff9944' : '#ffcc44');
     const gridY = 168;
     const cellW = 150, cellH = 66;
     cells.forEach((c, i) => {
@@ -74,6 +76,12 @@ export class VanguardPanel {
       this.container.add(this.scene.add.text(x - cellW / 2 + 12, y + cellH / 2 - 13, c.sub, {
         fontSize: '9px', fill: '#667788', fontFamily: 'Arial',
       }).setOrigin(0, 0.5));
+      const tag = c.key ? tags[c.key] : '';
+      if (tag) {
+        this.container.add(this.scene.add.text(x + cellW / 2 - 8, y - cellH / 2 + 13, tag, {
+          fontSize: '9px', fill: tagColor(tag), fontFamily: 'Arial', fontStyle: 'bold',
+        }).setOrigin(1, 0.5));
+      }
     });
 
     // ===== 加成来源摘要（v8.28 行距 20、行高 20 压缩）=====

@@ -444,12 +444,22 @@ describe('GameState integration with real config data', () => {
   });
 
   describe('v9.19 回归：掉落装备品阶按全局关卡序号（此前全是 1 阶）', () => {
-    it('_dropTier：S1-35（stage 35）→ 4 阶；精英 +3 → 7 阶', () => {
+    it('_dropTier：S1-35（stage 35）→ 4 阶；精英 +eliteTierBonus(1) → 5 阶', () => {
       const rt = { levelId: 'S1-35', stage: 35, enemyWaves: [['enemy_basic']], difficulty: 1, elite: false, wallHp: 20, totalWaves: 1 };
       const s = new GameState(enemiesData, balanceData, [], rt, { rngSeed: 1 });
       expect(s._dropTier()).toBe(4);
       s.levelRuntime.elite = true;
-      expect(s._dropTier()).toBe(7);
+      expect(s._dropTier()).toBe(5);
+      expect(balanceData.eliteTierBonus).toBe(1);
+    });
+
+    it('v9.31 回归：精英品阶不得跳跃式领先——S2-15 精英（曾 10 阶 = 普通第 100 关）现为 8 阶', () => {
+      const rt = { levelId: 'S2-15', stage: 65, enemyWaves: [['enemy_basic']], difficulty: 1, elite: true, wallHp: 20, totalWaves: 1 };
+      const s = new GameState(enemiesData, balanceData, [], rt, { rngSeed: 1 });
+      expect(s._dropTier()).toBe(8); // 7 + 1
+      // 精英品阶 ≤ 普通模式 +10 关的品阶（不跳级）
+      const normal75 = new GameState(enemiesData, balanceData, [], { ...rt, elite: false, stage: 75 }, { rngSeed: 1 });
+      expect(s._dropTier()).toBeLessThanOrEqual(normal75._dropTier());
     });
 
     it('无 stage 的旧 runtime / endless：回退 currentWave 公式（兼容）', () => {

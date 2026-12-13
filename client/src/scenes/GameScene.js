@@ -95,6 +95,8 @@ export class GameScene extends Phaser.Scene {
     this.xpOrbRenderer = new XpOrbRenderer(this);
     this.projectileRenderer = new ProjectileRenderer(this);
     this.mercRenderer = new MercRenderer(this);
+    // v9.34：掉落 roll 词条时排除已撞上限的 stat（暴击 ≥75% 后再出暴击=浪费）
+    this.forgeSystem.statFilter = () => this.state.getCappedStats();
     // v9.21 章节系统：20 章 × 10 关，每章独立背景主题
     this.chapterManager = new ChapterManager();
     // 无尽：背景固定用第 6 章（隧道入口，敌占区氛围）；剧情：按关卡所在章节

@@ -39,7 +39,7 @@ export class GameState {
     this.equipmentManager = new EquipmentManager(equipmentData);
 
     this.player = new Player();
-    this.modifiers = new ModifierPipeline(balanceConfig.modifierCap);
+    this.modifiers = new ModifierPipeline(balanceConfig.modifierCap, balanceConfig.modifierCapKeep); // v9.35：keep=旧 cap 区间内原样
     this.xpOrbs = new XpOrbSystem(this.player);
     this.groundZones = new GroundZoneSystem();
     this.gemSystem = gemSystem;           // GemSystem 实例（可空，v4.9）
@@ -358,11 +358,13 @@ export class GameState {
       this.gemSpecials = null;
     }
     // 装备附加属性已并入 getEquippedModifiers（v7.2 属性容器重构）
-    // 佣兵被动攻击加成（拥有即生效，原版核心）：以 add 注入枪械伤害基数
+    // 佣兵被动攻击加成（拥有即生效，原版核心）：以 add 注入**攻击力底盘（baseAttack）**，
+    // 走 attackMult 独立乘区——不受 damage 软上限封顶。此前映射成 damage add(mercAtk/10)，
+    // 一个满星佣兵就能把 damage 顶穿 keep（亮亮佣兵战力 2090 → damage 直接撞 4.5），氪佬升级无感（v9.36 解耦）。
     if (this.mercenarySystem) {
       const mercAtk = this.mercenarySystem.getTotalPassiveAttack();
       if (mercAtk > 0) {
-        mods.push({ id: 'merc_passive_atk', source: 'mercenary', stat: 'damage', type: 'add', value: mercAtk / 10 }); // 攻击力/10 → 技能伤害加成映射
+        mods.push({ id: 'merc_passive_atk', source: 'mercenary', stat: 'baseAttack', type: 'add', value: mercAtk });
       }
     }
     const baseDamage = 1, baseCritRate = 0.05, baseCritDamage = 1.25;
@@ -375,17 +377,53 @@ export class GameState {
     // 相对优势约 2 倍；naive 加法底盘 (20+atk) 会给满氪 ×69（BOSS 0.3s 秒杀）——已否决。
     const attackPower = this.modifiers.resolve(0, 'baseAttack', mods);
     const atkToDamage = this.balance?.attackPower?.toDamage ?? 0.002;
+    // v9.35 暴击率复合收益递减（对齐原版，设计文档 §3.1）：
+    //   critRate = base + (1-base) × Σ附加，渐近 100%，cap 95%。旧硬上限 75% 让亮亮 22.6% 暴击词条归零。
+    //   附加 = 所有 critRate modifier 的 add 之和（mul_pct 极少，按 base 计入附加）
+    const crit = this.getCritRate(mods);
     return {
       damage: this.modifiers.resolve(baseDamage, 'damage', mods),
       attackMult: 1 + attackPower * atkToDamage, // 攻击力独立乘区（不受 damage cap）
       attackSpeed,
       range: this.modifiers.resolve(0, 'range', mods),
-      critRate: this.modifiers.resolve(baseCritRate, 'critRate', mods),
+      critRate: crit.rate,
       // 原版暴击伤害成长曲线（玩家等级分段递增），基础倍率 125%
       critDamage: this.modifiers.resolve(baseCritDamage + this._critDamageGrowth(), 'critDamage', mods),
       goldBonus: this.modifiers.resolve(1, 'goldBonus', mods),
       attackPower, // 面板用：已结算的攻击力
+      critBonus: crit.bonus, // 面板用：暴击附加总和（边际收益提示）
     };
+  }
+
+  /**
+   * 暴击率复合算法（v9.35）：rate = base + (1-base) × bonus，再 cap 95%。
+   * bonus = Σ add（mul_pct 按 base 折算计入）。永不丢词条：bonus 越大边际越小但恒为正。
+   * @returns {{ rate: number, bonus: number }}
+   */
+  getCritRate(mods = null) {
+    const BASE = 0.05;
+    const m = mods || this._collectMods();
+    let bonus = 0;
+    for (const x of m) {
+      if (x.stat !== 'critRate') continue;
+      if (x.type === 'add') bonus += x.value;
+      else if (x.type === 'mul_pct') bonus += BASE * x.value;
+    }
+    const cap = this.modifiers.caps?.critRate ?? 0.95;
+    const rate = Math.min(cap, BASE + (1 - BASE) * Math.max(0, bonus));
+    return { rate: Math.round(rate * 10000) / 10000, bonus };
+  }
+
+  /** 收集全部 modifier（getResolvedStats 同源，供需要原始值的场景用） */
+  _collectMods() {
+    const mods = [
+      ...this.equipmentManager.getAllModifiers(),
+      ...(this.forgeSystem ? this.forgeSystem.getEquippedModifiers(this.equippedMap || {}) : []),
+      ...(this.player.pendingStatMods || []),
+      ...(this.globalUpgrades ? this.globalUpgrades.getAllModifiers() : []),
+    ];
+    if (this.gemSystem) mods.push(...this.gemSystem.getAllModifiers().mods);
+    return mods;
   }
 
   _createProjectile(skillId, fromCol, fromRow, toCol, toRow, opts) {
@@ -1073,15 +1111,16 @@ export class GameState {
     if (this.forgeSystem) {
       const equipped = this.equippedMap || {};
       const QUALITY_IDX = { white: 0, green: 1, blue: 2, purple: 3, orange: 4, red: 5, rainbow: 6 };
-      // 词条折算：与 GemSystem.gemPower 同锚点（百分比 × 100 基准攻）
-      const FULL = { wallHp: 0.1, critRate: 12, damage: 1, gunDamage: 1, eliteDamage: 0.8, debuffTargetDamage: 0.7, highHpTargetDamage: 0.7, lowHpWallDamage: 0.7, explodeDamage: 0.8 };
+      // 词条折算：与 GemSystem.gemPower 同锚点（v9.36 对齐原版：战力=攻击力聚合，防御不计入）
+      // 暴击 1% ≈ 3.5 攻（暴伤 cap 4.5 的期望边际，替代旧值 12）；血量/格挡 → 生存评分
+      const FULL = { critRate: 3.5, damage: 1, gunDamage: 1, eliteDamage: 0.8, debuffTargetDamage: 0.7, highHpTargetDamage: 0.7, lowHpWallDamage: 0.7, explodeDamage: 0.8 };
       for (const [slot, uid] of Object.entries(equipped)) {
         const entry = this.forgeSystem.save.inventory.find(i => i.uid === uid);
         if (!entry) continue;
         equipmentPower += this.forgeSystem.getBaseAttack(entry); // 基础攻击 1:1
         for (const a of entry.affixes || []) {
+          if (a.stat === 'wallHp' || a.stat === 'wallBlock') continue;    // 防御词条不计战力
           if (a.pct) equipmentPower += a.value * (FULL[a.stat] ?? 1);      // 百分比词条 × 基准攻
-          else if (a.stat === 'wallHp') equipmentPower += a.value * 0.1;
           else if (a.stat !== 'baseAttack') equipmentPower += a.value;     // add 型攻击 1:1（baseAttack 在底盘里）
         }
         equipmentPower += this.forgeSystem.getSlotLevel(slot) * this.forgeSystem.forgeAtkPerLevel; // 部位强化（与战斗管线同锚点）
@@ -1121,7 +1160,7 @@ export class GameState {
     if (this.mercenarySystem) {
       const mercAtk = this.mercenarySystem.getTotalPassiveAttack();
       if (mercAtk > 0) {
-        mods.push({ id: 'merc_passive_atk', source: 'mercenary', stat: 'damage', type: 'add', value: mercAtk / 10 });
+        mods.push({ id: 'merc_passive_atk', source: 'mercenary', stat: 'baseAttack', type: 'add', value: mercAtk });
       }
     }
     if (this.gemSystem) {
@@ -1159,6 +1198,8 @@ export class GameState {
         goldBonus: stats.goldBonus,
         xpBonus: this.getXpMultiplier(),
         gunMult: (1 + (this.gemSpecials?.gunDamage || 0) / 100) * (this.forgeSystem?.getResearchMultiplier() || 1),
+        survivor: this.gemSystem ? this.gemSystem.getTotalGemSurvival() : 0, // 宝石侧生存评分（与战力分离）
+        tags: this.getStatTags(), // 面板边际收益标签
       },
       sources,
     };
@@ -1180,7 +1221,10 @@ export class GameState {
   _dropTier() {
     const stage = this.waveManager?.isEndless ? this.waveManager.stage : this.levelRuntime?.stage;
     let tier = stage ? LevelManager.tierForStage(stage) : Math.max(1, Math.ceil(this.waveManager.currentWave / 10));
-    if (this.levelRuntime?.elite) tier += 3;
+    // 精英难度品阶加成（balance.eliteTierBonus，默认 1）。
+    // 原版 +3 对齐的是"寰球救援"独立副本（有自己的进度门槛）；我们的精英只是同关难度开关，
+    // +3 会让 S2-15 精英掉 10 阶（= 普通第 100 关），跳 35 关进度，品阶成长失去意义（v9.31 玩家反馈）
+    if (this.levelRuntime?.elite) tier += this.balance.eliteTierBonus ?? 1;
     return tier;
   }
 
@@ -1207,6 +1251,54 @@ export class GameState {
     this.enemies.push(boss);
     this.bossManager.register(boss);
     this.events.push({ type: 'bossSpawn', bossId: boss.id, name: cfg.name });
+  }
+
+  /**
+   * 已进入"收益递减区间"的 stat 集合（v9.35，替代旧 getCappedStats 的"撞硬上限"语义）。
+   * 洗练/升品/掉落 roll 时排除（EquipmentForgeSystem.statFilter 注入）。
+   * - critRate：复合算法下 bonus ≥ 1.0（实际 ≥95%，cap 已满）→ 排除
+   * - 倍率类（damage 等）：软上限后 ≥ 85% cap → 排除（再堆几乎无感）
+   * 仍返回 Set<stat>，statFilter 接口不变。
+   */
+  getCappedStats() {
+    return this.getDiminishingStats();
+  }
+
+  getDiminishingStats() {
+    const dims = new Set();
+    const crit = this.getCritRate();
+    if (crit.bonus >= 1.0) dims.add('critRate');
+    const st = this.getResolvedStats();
+    const cap = this.modifiers.caps || {};
+    const ratioOf = (stat, base, val) => (cap[stat] > 0 ? (val / base) / cap[stat] : 0);
+    if (ratioOf('damage', 1, st.damage) >= 0.85) dims.add('damage');
+    if (ratioOf('critDamage', 1.25 + this._critDamageGrowth(), st.critDamage) >= 0.85) dims.add('critDamage');
+    return dims;
+  }
+
+  /**
+   * 面板"边际收益"标签（v9.36 收益递减可视化，设计文档 §3.1 原则三）：
+   *  - 暴击：≥50% 🔥刀刀烈火（质变点）· ≥80% ⚠收益递减 · ≥95% 已满
+   *  - 倍率类（伤害/攻速/金币/经验/暴伤）：软上限 ≥75% cap → ⚠收益递减
+   * @returns {Object<string,string>} stat → 标签文案（无则空字符串）
+   */
+  getStatTags() {
+    const st = this.getResolvedStats();
+    const cap = this.modifiers.caps || {};
+    const tags = {};
+    // 暴击率：复合算法阈值
+    if (st.critRate >= 0.95) tags.critRate = '已满';
+    else if (st.critRate >= 0.80) tags.critRate = '⚠收益递减';
+    else if (st.critRate >= 0.50) tags.critRate = '🔥刀刀烈火';
+    else tags.critRate = '';
+    const mark = (stat, ratio) => (cap[stat] > 0 && ratio >= 0.75 ? '⚠收益递减' : '');
+    tags.damage = mark('damage', st.damage / cap.damage);
+    tags.attackSpeed = mark('attackSpeed', st.attackSpeed / cap.attackSpeed);
+    tags.goldBonus = mark('goldBonus', st.goldBonus / cap.goldBonus);
+    tags.xpBonus = mark('xpBonus', this.getXpMultiplier() / cap.xpBonus);
+    const cdBase = 1.25 + this._critDamageGrowth();
+    tags.critDamage = mark('critDamage', (st.critDamage / cdBase) / cap.critDamage);
+    return tags;
   }
 
   /**

@@ -5,12 +5,19 @@
   "difficultyScalePerWave": 0.12,
   "bossInterval": 5,
   "modifierCap": {
+    "damage": 4.5,
+    "attackSpeed": 3,
+    "range": 5,
+    "critRate": 0.95,
+    "critDamage": 4.5,
+    "slowPct": 0.8,
+    "goldBonus": 3,
+    "xpBonus": 3
+  },
+  "modifierCapKeep": {
     "damage": 3,
     "attackSpeed": 2,
-    "range": 5,
-    "critRate": 0.75,
     "critDamage": 3,
-    "slowPct": 0.8,
     "goldBonus": 2,
     "xpBonus": 2
   },
@@ -24,6 +31,7 @@
     "toDamage": 0.002,
     "forgeAtkPerLevel": 5
   },
+  "eliteTierBonus": 1,
   "waveDrops": {
     "stoneBase": [1, 2],
     "stoneBonusChance": 0.35,

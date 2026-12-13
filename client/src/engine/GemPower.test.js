@@ -34,6 +34,19 @@ describe('GemSystem 战力评分', () => {
     expect(ik).toBeGreaterThan(tp);
   });
 
+  it('v9.36 战力=攻击力聚合：暴击权重下调(3.5/1%)、防御(血量)不计战力而计入生存评分', () => {
+    const g = mk();
+    const crit = g.gemPower({ affixId: 'crit', quality: 6 });        // 7% 暴击
+    const dmg = g.gemPower({ affixId: 'alldmg', quality: 6 });       // 14% 全伤
+    expect(crit).toBeCloseTo(7 * GemSystem.CRIT_POWER_WEIGHT, 6);    // 24.5（旧值 84）
+    expect(dmg).toBe(14);
+    expect(crit).toBeLessThan(dmg * 2);                              // 不再 6 倍虚高
+    // 血量：战力 0，生存评分独立
+    expect(g.gemPower({ affixId: 'wallhp', quality: 6 })).toBe(0);
+    expect(g.gemSurvival({ affixId: 'wallhp', quality: 6 })).toBeCloseTo(140, 6);
+    expect(g.gemScore({ affixId: 'wallhp', quality: 6 })).toBeCloseTo(140, 6);
+  });
+
   it('镶嵌宝石提升全局战力（镶→卸 可逆）', () => {
     const g = mk();
     const uid = 'gT1';
