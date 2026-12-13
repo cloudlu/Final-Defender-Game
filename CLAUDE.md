@@ -1,7 +1,7 @@
 # 新会话快速上手指南（CLAUDE.md / AGENTS.md 等效文件）
 
 > **目的**：新会话（new session）开始时先读本文，10 分钟内获得全部上下文，避免重踩已修复的坑。
-> 最后更新：v9.14（2026-10-01）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
+> 最后更新：v9.40（2026-12-13）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
 
 ---
 
@@ -14,10 +14,11 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm test             # = cd client && npm test（vitest，218 用例，约 1.5s）
+npm test             # = cd client && npm test（vitest，536 用例，约 4s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
+cd server && npm test                                # 服务端 node:test（14 例，起真实 HTTP；数据目录隔离到临时目录）
 cd server && node scripts/resetPassword.js 亮亮 新密码  # 管理员重置密码
 node client/tools/balance-report.cjs                  # 平衡演算报告（改数值后必跑）
 
@@ -25,24 +26,28 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 浏览器打开 http://localhost:30000/?debug=1   # 滑杆调伤害/敌血/敌速倍率+清屏跳波按钮
 ```
 
-- **预置账号**：REDACTED / REDACTED（玩家主账号，含全部测试进度）；贝贝（第二个号）
+- **预置账号**：REDACTED / REDACTED（**VIP15 重氪测试号**，含全部测试进度）；贝贝（第二个号）。**调数值别只看亮亮**：小V 只有 VIP5/6，keep=旧 cap 的设计就是为保证小V零变化。
 - **兑换码**：`server/src/data/codes/*.json`（VIP1~12 档 + DIA100/500/6480 钻石码）
+- **鉴权**（v9.38）：存档/充值/VIP 接口全部要求 `Authorization: Bearer <token>`，slotId 必须等于 token 身份 userId。签名密钥 `server/src/data/.token-secret`（已 gitignore，env `LASTLINE_TOKEN_SECRET` 优先）。
 
 ## 三、目录地图（按修改频率排序）
 
 | 文件 | 行数 | 职责 | 备注 |
 |---|---|---|---|
-| `client/src/engine/GameState.js` | **1243** | 战斗核心：update 主循环/弹道/技能结算/伤害/BOSS/存档读取 | **最大最复杂，改前必读上下文** |
-| `client/src/ui/ForgePanel.js` | **1021** | 装备·宝石面板（主页 6 部位卡+部位弹窗+宝石选择器）| 迭代最多，DOM 无 |
-| `client/src/scenes/GameScene.js` | 862 | 战斗场景：update 驱动/事件路由/UI 面板调度 | |
-| `client/src/scenes/MenuScene.js` | 677 | 主菜单：两级选关/底部栅格/登录门控/_persistGlobalMenuSave | **_bootAuth/_createAfterAuth 拆分结构勿动** |
-| `client/src/engine/Player.js` | 382 | 技能表（单一数据源）/升级成长/三选一选项池 | **技能平衡只改这里+重跑 balance-report** |
-| `client/src/ui/EnemyRenderer.js` | 355 | 敌人渲染（28 种造型/BOSS 专属/精英金环/ENEMY_SCALE=1.35）| |
-| `client/src/ui/TavernPanel.js` | 285 | 酒馆（佣兵招募/升级/上阵+枪械研发）| |
-| `client/src/ui/GemPanel.js` | 207 | 宝石面板（独立面板已退役并入 ForgePanel？**否——GemPanel 已删，入口在 ForgePanel**）| |
-| `server/src/services/AuthService.js` | ~150 | 注册/登录/token（HMAC 7 天）/改密/删号 | 种子账号REDACTED/REDACTED |
-| `server/src/services/CodeService.js` | 57 | 兑换码核销（codes/*.json）| |
-| `server/src/routes/*.js` | — | save / recharge / auth 三组路由 | save 槽 id 支持 `u1/u2` 用户隔离 |
+| `client/src/engine/GameState.js` | **1387** | 战斗核心：update 主循环/弹道/技能结算/伤害/BOSS/存档读取 | **最大最复杂，改前必读上下文**。伤害统一入口 `_damageEnemy`（弹道）/`_hitEnemy`（结算尾段：闪避/秒杀/传送/质变） |
+| `client/src/ui/GemPanel.js` | **427** | 独立宝石面板（v9.40）：6 部位 12 孔总览+按词条聚合列表+合成+洗练 | 主菜单 💎宝石 直达 |
+| `client/src/ui/ForgePanel.js` | **648** | 装备面板（主页 6 部位卡+部位弹窗）| 宝石已拆出（v9.40），弹窗内只保留跳转 |
+| `client/src/scenes/GameScene.js` | 984 | 战斗场景：update 驱动/事件路由/UI 面板调度 | |
+| `client/src/scenes/MenuScene.js` | 860 | 主菜单：两级选关/底部栅格/登录门控/_persistGlobalMenuSave | **_bootAuth/_createAfterAuth 拆分结构勿动** |
+| `client/src/engine/GemSystem.js` | 303 | 宝石引擎：生成/镶嵌/合成/洗练 `rerollAffix`/gemPower·gemSurvival/gemSpecials 聚合 | 新增特殊词条**必须在 getAllModifiers 聚合 + GameState 消费两处都加**（v9.39 发现 3 个漏聚合） |
+| `client/src/engine/Player.js` | 369 | 技能表（单一数据源）/升级成长/三选一选项池 | **技能平衡只改这里+重跑 balance-report** |
+| `client/src/ui/EnemyRenderer.js` | 450 | 敌人渲染（28 种造型/BOSS 专属/精英金环/ENEMY_SCALE=1.35）| |
+| `client/src/ui/TavernPanel.js` | 280 | 酒馆（佣兵招募/升级/上阵+枪械研发）| |
+| `client/src/engine/Enemy.js` | 311 | 敌人：12 类被动行为 + 负面状态（slow/stun/dot/frostStacks/shocked，`hasDebuff()` 供"对负面怪"词条判定）| |
+| `server/src/services/AuthService.js` | 180 | 注册/登录/token（HMAC 7 天，密钥持久化）/改密/删号 | 种子账号REDACTED/REDACTED |
+| `server/src/middleware/auth.js` | — | Bearer token 校验中间件（v9.38）：save/recharge 全路由必经 | |
+| `server/src/services/CodeService.js` | 81 | 兑换码核销（codes/*.json，maxUses 生效）| |
+| `server/src/routes/*.js` | — | save / recharge / auth 三组路由 | save 槽 id = token 身份 userId，他人槽 403 |
 
 其余：GemSystem（宝石数据+战力评分 gemPower）、BossManager（BOSS 技能调度+狂暴）、GachaSystem（抽卡，pull 内扣费）、EquipmentForgeSystem（装备生成/洗练/合成）、Enemy（被动行为 12 类）、ModifierPipeline（add/mul_pct/mul 三段公式）。
 
@@ -56,6 +61,9 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 6. **中文项目禁用 shell 管道替换**（PowerShell Set-Content/-replace）：会毁 UTF-8 中文。**已三犯**。只用 Edit/Write 工具。
 7. **UI 文件每次编辑后 `node --check`**：语法错误（重复声明/悬空引用）白屏级故障，v8.17/18/19 三连事故。
 8. **面板 onClose 不要 scene.restart()**：纯远端架构下数据在内存已同步，重启导致签到循环弹（v9.3c）。
+9. **所有存档/充值/VIP 请求必须带 token**（v9.38）：客户端统一走 `repository/authHeaders.js`；服务端 `save/recharge` 路由已挂 `requireAuth`，slotId 必须 = token 的 userId。新增服务端接口**先加中间件再写逻辑**——v9.38 盘点时存档接口零鉴权已存在一个月。
+10. **新增宝石特殊词条两处都要加**：`GemSystem.getAllModifiers` 聚合（specials 初值 + 分支）**和** `GameState` 消费（`_rollDamageWithCrit`/`_onHitProcs`/`_hitEnemy`）——只加一处 = 有评分无效果（v9.39 一次发现 22 个死词条、3 个漏聚合）。
+11. **伤害结算只走 `_damageEnemy`（弹道）/ `_hitEnemy`（结算尾段）**，不要手写 `takeDamage + events.push`——v9.39 发现弹道路径 4 处各自结算，导致弹道类技能不吃任何宝石增伤。
 
 ## 五、高频坑（全部踩过，别再踩）
 
@@ -90,19 +98,23 @@ console.table(out);
 
 - **技能**：16 主动（枪械 0.3s CD 是 DPS 基准 66.7，技能合理带 8%~50%）+ 6 被动（连射=发射期扇形/分裂=命中后溅射 40% 小弹/穿透/弹射/巨大化/连锁爆炸）。等级成长 ×1.25 伤 ×0.90 CD；控场技能（icestorm 冻结+0.2s、drone 减速+0.1s、cyclone 击退+0.3）升级涨控不涨伤。
 - **敌人**：28 种 12 类被动行为（explode/fly/dash/heal_aura/burrow/revive3/enrage/vampire/bandage_heal/dodge/免疫系/抗性系）。**精英怪**：累计波次≥8 起每只 8% 概率，血×4 赏金×3 金环。
-- **BOSS**：10 个（boss.json），技能 summon/speedBurst/roar/rangedAttack + **狂暴**（6 分钟或血 20% 触发，无敌+4 速 15s，每场一次）+ **环境效果**（leviathan=darkFog 弹速×0.55、flame_lord=solarFlare 墙灼烧、pioneer=empField CD×1.3，死亡解除）+ 免疫/弱点表全配。
-- **宝石**：7 品质（白→至尊）数值定档无随机；通用 20 词条+部位专属 13 词条（minQuality 门槛）；3 同词条同品质→升档合成；战力评分 gemPower（add 1:1/百分比×100 基准攻/秒杀 200/头选 250）。
+- **BOSS**：10 个（boss.json），技能 summon/speedBurst/roar/rangedAttack + **狂暴**（v9.18：存活 6 分钟触发，**血量触发已禁用**（hpTriggerPct=null），无敌+×2 速 10s，每场一次）+ **环境效果 9/10**（v9.40：darkFog 弹速×0.55~0.7 / solarFlare 墙灼烧 / empField CD×1.2~1.3，死亡解除；gluttony 无环境=首个 BOSS 新手梯度）+ 免疫/弱点表全配。
+- **宝石**：7 品质（白→至尊）数值定档无随机；通用 20 词条+部位专属 13 词条（minQuality 门槛）；3 同词条同品质→升档合成；**洗练**（v9.40：仅红/至尊，`rerollAffix` 等权池含专属、排除当前词条，锻造石 20）；战力=攻击力聚合 `gemPower`（攻击 1:1/伤害%×1/暴击 1%≈3.5/秒杀 200/头选 250；**防御不计战力**，单开 `gemSurvival`）。
 - **装备**：6 部位×7 品质×品阶；词条洗练（锻造石 20/次）；合成 3 同部位同品质→升档；部位强化 Lv10 槽位继承。
-- **佣兵**：6 个（flame/shotgun/mg/sniper/arrow/chrono），被动攻击拥有即生效，出战 2 位有独立弹道+专属色+狂暴前 aoe 型弹道。
-- **关卡**：4 章（S1-S4）×50 关，两级选关（章节卡→章内翻页+滑动），unlockAfter 链式解锁，精英难度开关。
+- **佣兵**：6 个（flame/shotgun/mg/sniper/arrow/chrono），被动攻击拥有即生效——**v9.36 起 1:1 注入 baseAttack 走 attackMult 独立乘区**（不再灌进 damage 顶穿软上限），出战 2 位有独立弹道+专属色。
+- **关卡**：4 章（S1-S4）×50 关 = 200 关（chapters.json 的 20 章是背景主题，非进度章），两级选关（章节卡→章内翻页+滑动），unlockAfter 链式解锁，精英难度开关（品阶 +eliteTierBonus=1）。
 
 ## 八、已知未实现 / 后续项
 
-1. **宝石洗练**（原版有：只洗红/至尊）——我们只有装备洗练
-2. **BOSS 战场环境扩展**：修道士"黑暗迷雾"变体、法老王"太阳耀斑"变体（机制已实现：leviathan/flame_lord/pioneer 三试点）
-3. **BOSS 主动攻城**（巨兽挑战：拆城墙技能/10% 血上限伤害）——独立玩法
-4. **DebugPanel**（?debug=1）滑杆不持久化——如需记忆用户偏好再议
-5. **TOKEN_SECRET 进程级**：服务端重启全员重登——多实例部署需改持久密钥文件
+> v9.38~v9.40 已清掉：~~宝石洗练~~、~~BOSS 环境扩展~~、~~TOKEN_SECRET 进程级~~、~~22 类死词条~~。
+
+1. **BOSS 主动攻城**（巨兽挑战：拆城墙技能/10% 血上限伤害）——独立玩法，未立项
+2. **VIP 9 项功能性特权**（快速战斗/扫荡/BOSS 宝箱/尊爵…）只有名字（`VipSystem.js` 展示），实际生效仅洗练折扣/锻造石掉落——每项是独立功能
+3. **DebugPanel**（?debug=1）滑杆不持久化——设计如此
+4. **users.json 已被 git 跟踪**（含 2 个种子账号的密码哈希+盐）——**上线前必须 `git rm --cached` 并改种子账号密码**
+5. **GameState 1387 行 / GameScene 984 行**超合并门禁 300 行（开发流程.md）——待拆，高风险需先补分支测试
+6. **levels.json 大量 brief 仍是占位文本**"第 N 关"（GameScene 用正则兜底显示章节副标题）
+7. 佣兵 attackMult 1:1 对满氪约 +42% DPS（v9.36），**上线前需 `?debug=1` 实测 BOSS 手感**
 
 ## 九、提交纪律（血泪教训）
 
