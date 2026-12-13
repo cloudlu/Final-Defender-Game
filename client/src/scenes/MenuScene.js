@@ -20,6 +20,7 @@ import { AccountPanel } from '../ui/AccountPanel.js';
 import { GachaPanel } from '../ui/GachaPanel.js';
 import { ForgePanel } from '../ui/ForgePanel.js';
 import { GemPanel } from '../ui/GemPanel.js';
+import { PowerFx } from '../ui/PowerFx.js';
 import { TavernPanel } from '../ui/TavernPanel.js';
 import { DailyPanel } from '../ui/DailyPanel.js';
 import { VipPanel } from '../ui/VipPanel.js';
@@ -86,7 +87,9 @@ export class MenuScene extends Phaser.Scene {
     this._dailyPanel = this._storyPanel = this._vanguardPanel = this._vipPanel = null;
     this._upgradeContainer = null;
     this.vipBtn = this.vipBtnText = null;
-    this.menuPowerText = null;
+    this.menuPowerText = null; this.menuPowerBg = null;
+    this.powerFx?.destroy(); this.powerFx = null;
+    this._powerAnchor = null;
 
 
     // 菜单背景：复用战场背景图（有夜空/城市剪影/月亮），加深色遮罩保证文字可读
@@ -201,14 +204,6 @@ export class MenuScene extends Phaser.Scene {
     // --- 资源行：💰/💎/⚡ 一行三段 ---
     this.menuGold = this.globalUpgrades.save.gold || 0; // v9.3：save 局部变量已随 localStorage 移除，直接读全局档
     {
-      const lightState = new GameState(cfg.enemies, cfg.balance, cfg.equipment, null, {
-        globalUpgrades: this.globalUpgrades,
-        forgeSystem: this.forgeSystem,
-        equippedMap: this.globalUpgrades.save.equipped || {},
-        mercenarySystem: this.mercenarySystem,
-        gemSystem: this.gemSystem,
-        vipSystem: this.vipSystem,
-      });
       const segX = [cx - 180, cx, cx + 180];
       this.add.text(segX[0], resY, `💰 ${this.globalUpgrades.save.gold || 0}`, {
         fontSize: '14px', fill: '#ffd700', fontFamily: 'Arial', fontStyle: 'bold',
@@ -216,9 +211,13 @@ export class MenuScene extends Phaser.Scene {
       this.add.text(segX[1], resY, `💎 ${this.globalUpgrades.save.diamond || 0}`, {
         fontSize: '13px', fill: '#88ccff', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0.5);
-      this.menuPowerText = this.add.text(segX[2], resY, `⚡ 战力 ${lightState.getTotalPower()}`, {
+      // v9.42：战力数字提到面板之上（depth 800 > 面板 700）+ 半透明底色——面板开着时也能看到它实时跳动
+      this.menuPowerBg = this.add.rectangle(segX[2], resY, 150, 24, 0x000000, 0.45).setDepth(801);
+      this.menuPowerText = this.add.text(segX[2], resY, `⚡ 战力 ${this._powerNow()}`, {
         fontSize: '13px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold',
-      }).setOrigin(0.5);
+        stroke: '#000000', strokeThickness: 2,
+      }).setOrigin(0.5).setDepth(802);
+      this.powerFx = new PowerFx(this);
     }
 
     // --- 主行按钮 ×5（v9.40：宝石从"装备·宝石"拆出为独立入口，主菜单一次点击直达；
@@ -442,6 +441,49 @@ export class MenuScene extends Phaser.Scene {
     this.registry.set('remoteData_' + (this.playerSlot || 1), this.globalUpgrades.save);
     this.registry.set('levelProgress', this.levelManager?.save || null);
     this.saveRepo.save(this.playerSlot || 1, save);
+    // v9.42：所有面板操作都经此持久化——在这里统一对比战力锚点，变化即弹反馈
+    this._reportPower();
+  }
+
+  /** 当前总战力（轻量 GameState，无战斗 runtime）。主菜单三处重复构造的统一入口 */
+  _powerNow() {
+    const cfg = loadGameConfigs();
+    const light = new GameState(cfg.enemies, cfg.balance, cfg.equipment, null, {
+      globalUpgrades: this.globalUpgrades, forgeSystem: this.forgeSystem,
+      equippedMap: this.globalUpgrades.save.equipped || {}, mercenarySystem: this.mercenarySystem, gemSystem: this.gemSystem,
+    });
+    return light.getTotalPower();
+  }
+
+  /**
+   * v9.42 战力变化反馈：与上次锚点对比，Δ≠0 → 主菜单数字实时跳 + PowerFx 大字飘出。
+   * 锚点 = 上次反馈后的值；面板打开/VIP 异步到达等不改变战力的 persist Δ=0 静默。
+   * 用整数比较（战力四舍五入，避免浮点尾数误报 ±1）。
+   */
+  _reportPower() {
+    if (!this.globalUpgrades) return;
+    const now = Math.round(this._powerNow());
+    const anchor = this._powerAnchor;
+    this._powerAnchor = now;
+    this._setPowerText(now);
+    if (anchor === null || anchor === undefined || anchor === now) return;
+    this.powerFx?.show(anchor, now);
+  }
+
+  _setPowerText(v) {
+    this.menuPowerText?.setText(`⚡ 战力 ${v}`);
+    // 数字跳一下（面板开着时也能从右上角看到"动了"）
+    if (this.menuPowerText && this.menuPowerBg) {
+      this.tweens.add({ targets: [this.menuPowerText, this.menuPowerBg], scale: 1.25, duration: 90, yoyo: true, ease: 'Quad.easeOut' });
+    }
+  }
+
+  /** 主菜单 ⚡战力 数字刷新（面板关闭时调用；战力变化的弹字已由 _reportPower 在 persist 时处理） */
+  _refreshPowerText() {
+    if (!this.globalUpgrades) return;
+    const now = Math.round(this._powerNow());
+    this._powerAnchor = now; // 面板关闭：重置锚点，下次操作从当前值起算
+    this._setPowerText(now);
   }
 
   /** 🔧 装备面板（v9.40：宝石已拆出为独立 GemPanel；装备弹窗内保留"💎 宝石面板 ▸"跳转） */
@@ -452,7 +494,7 @@ export class MenuScene extends Phaser.Scene {
       vipSystem: this.vipSystem, // VIP 洗练折扣
       onClose: () => { this._forgePanel = null; this._refreshPowerText(); },
       onPersist: () => this._persistGlobalMenuSave(),
-      onOpenGems: (slot, tab) => this._openGemPanel(slot, tab),
+      onOpenGems: (slot) => this._openGemPanel(slot),
       initialSlot,
     });
   }
@@ -468,17 +510,6 @@ export class MenuScene extends Phaser.Scene {
       onClose: () => { this._gemPanel = null; this._refreshPowerText(); },
       onPersist: () => this._persistGlobalMenuSave(),
     });
-  }
-
-  /** 主菜单 ⚡战力 数字刷新（v9.40：面板关掉后重算——纯远端架构下不 restart，但数字不能陈旧） */
-  _refreshPowerText() {
-    if (!this.menuPowerText || !this.globalUpgrades) return;
-    const cfg = loadGameConfigs();
-    const light = new GameState(cfg.enemies, cfg.balance, cfg.equipment, null, {
-      globalUpgrades: this.globalUpgrades, forgeSystem: this.forgeSystem,
-      equippedMap: this.globalUpgrades.save.equipped || {}, mercenarySystem: this.mercenarySystem, gemSystem: this.gemSystem,
-    });
-    this.menuPowerText.setText(`⚡ 战力 ${light.getTotalPower()}`);
   }
 
   /** 📊 先锋官属性明细面板（组装各系统 breakdown） */

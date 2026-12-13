@@ -120,10 +120,11 @@ export class ForgePanel {
       this._toast(`💎-${SHOP.diamond} → ⚒️+${SHOP.stones}（持有 ${fsave.forgeStones}）`, '#88ddff');
     });
 
-    // ===== 快捷操作行（v8.23：一键合成×2 + 一键穿戴；y=96 在资源行与部位卡之间）=====
+    // ===== 快捷操作行（y=96 在资源行与部位卡之间）=====
+    // v9.41：宝石独立为 GemPanel 后，装备面板不再放任何宝石操作——"一键合成宝石"已迁到宝石面板常驻。
+    // 两按钮等宽 164，间距 12：总宽 2×164+12=340，居中
     const mkQuick = (idx, label, color, onClick) => {
-      // 三按钮等宽 164，间距 12：总宽 3×164+2×12=516 ≤ 540
-      const x = cx - (3 * 164 + 2 * 12) / 2 + 164 / 2 + idx * (164 + 12);
+      const x = cx - (2 * 164 + 12) / 2 + 164 / 2 + idx * (164 + 12);
       const b = this.scene.add.rectangle(x, 96, 164, 28, color).setInteractive({ useHandCursor: true });
       this.container.add(b);
       this.container.add(this.scene.add.text(x, 96, label, {
@@ -132,8 +133,7 @@ export class ForgePanel {
       b.on('pointerdown', onClick);
     };
     mkQuick(0, '⚗️ 一键合成装备', 0x7755aa, () => this._combineAllEquipment());
-    mkQuick(1, '⚗️ 一键合成宝石', 0x5566cc, () => this._openGems('weapon', 'combine')); // v9.41：直达宝石面板合成页
-    mkQuick(2, '⬆️ 一键穿戴最强', 0x228866, () => this._equipBestAll());
+    mkQuick(1, '⬆️ 一键穿戴最强', 0x228866, () => this._equipBestAll());
 
     this.pageContainer = this.scene.add.container(0, 0);
     this.container.add(this.pageContainer);
@@ -589,12 +589,12 @@ export class ForgePanel {
     }
   }
 
-  /** 跳转独立宝石面板（v9.40）：关闭本面板后由 MenuScene 打开 GemPanel；未注入回调时静默。tab 可指定初始标签 */
-  _openGems(slot, tab = 'list') {
+  /** 跳转独立宝石面板（v9.40）：关闭本面板后由 MenuScene 打开 GemPanel；未注入回调时静默 */
+  _openGems(slot) {
     if (!this.onOpenGems) return;
     this.destroy();
     this.onClose?.();
-    this.onOpenGems(slot, tab);
+    this.onOpenGems(slot);
   }
 
   /** 一键穿戴最强（原版换装心智）：每部位装备池按战力分排序，穿最高件；部位强化自动继承无需顾虑 */
