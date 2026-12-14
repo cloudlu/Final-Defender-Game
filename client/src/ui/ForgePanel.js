@@ -1,5 +1,6 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 import { affixCn } from './statNames.js';
+import { fx } from './FxSettings.js';
 import { QUALITY_ORDER, QUALITY_NAMES, QUALITY_SKILL_BONUS, EQUIPMENT_SETS, SET_MIN_TIER, SLOT_NAMES, SLOT_ORDER, QUALITY_COLORS } from '../engine/EquipmentForgeSystem.js';
 import { GEM_QUALITY_COLORS } from '../engine/GemSystem.js';
 
@@ -647,7 +648,7 @@ export class ForgePanel {
     if (changed > 0) {
       this.onPersist?.();
       this.refresh();
-      this.scene.cameras.main.flash(200, 100, 255, 150);
+      fx.flash(this.scene, 200, 100, 255, 150);
       this._toast(`⬆️ 已更新 ${changed} 个部位（${details.join(' ')}）`, '#88ff88');
     } else {
       this._toast('✓ 六个部位都已是背包最强，无需更换', '#88ddff');
@@ -690,7 +691,7 @@ export class ForgePanel {
       this.selectedUid = null;
       this.onPersist?.();
       this.refresh();
-      this.scene.cameras.main.flash(250, 170, 120, 255);
+      fx.flash(this.scene, 250, 170, 120, 255);
       const skipNote = Object.keys(skipped).length ? ` · 跳过 ${Object.keys(skipped).length} 组` : '';
       this._toast(`⚗️ 一键合成完成：${done} 组（升品 +${done} 件）${skipNote}`, '#ffdd44');
     } else if (Object.keys(skipped).length) {

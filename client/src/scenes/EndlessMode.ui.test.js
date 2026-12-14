@@ -186,7 +186,8 @@ describe('GameScene 无尽接线', () => {
       cameras: { main: { width: 540, height: 960 } },
       add: {
         text: mkText,
-        circle: () => ({ setDepth() { return this; }, setStrokeStyle() { return this; }, setInteractive() { return this; }, on() {} }),
+        // v9.54：HudView 构造时刷新特效档位按钮底色（_refreshFxBtn → setFillStyle）
+        circle: () => ({ setDepth() { return this; }, setStrokeStyle() { return this; }, setFillStyle() { return this; }, setInteractive() { return this; }, on() {} }),
         rectangle: () => ({ setDepth() { return this; }, setStrokeStyle() { return this; }, setOrigin() { return this; }, setSize() {}, setFillStyle() {} }),
         graphics: () => new Proxy({}, { get: () => () => undefined }),
       },

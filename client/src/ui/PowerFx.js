@@ -1,4 +1,5 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
+import { fx } from './FxSettings.js';
 
 /**
  * PowerFx: 战力变化飘字（v9.42，主菜单专用）。
@@ -58,7 +59,7 @@ export class PowerFx {
     S.tweens.add({ targets: text, scale: 1, duration: 120, delay: 140 });
     S.tweens.add({ targets: text, y: PowerFx.ORIGIN_Y - (90 + tier * 20), duration: 1100 + tier * 150, ease: 'Cubic.easeOut' });
     S.tweens.add({ targets: text, alpha: 0, delay: 700 + tier * 150, duration: 450, onComplete: () => this._remove(item) });
-    if (up && tier >= 2) S.cameras.main.flash(tier === 3 ? 220 : 120, 255, 220, 110);
+    if (up && tier >= 2) fx.flash(S, tier === 3 ? 220 : 120, 255, 220, 110);
   }
 
   _label(delta) {

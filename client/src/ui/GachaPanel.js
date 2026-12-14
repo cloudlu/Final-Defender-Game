@@ -1,5 +1,6 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 import { SKILL_RARITY_COLORS } from './SkillRarity.js';
+import { fx } from './FxSettings.js';
 
 /**
  * GachaPanel: 抽卡弹层（主菜单入口）。
@@ -102,13 +103,13 @@ export class GachaPanel {
     const pool = this.gacha.getPool(poolId);
     const cost = this.gacha.getCost(poolId, count);
     if ((this.save[pool.currency] || 0) < cost) {
-      this.scene.cameras.main.flash(150, 255, 60, 60);
+      fx.flash(this.scene, 150, 255, 60, 60); // 余额不足红闪
       return;
     }
     // 扣费（GachaSystem 校验+执行抽取）
     const rng = { next: () => Math.random() };
     const r = this.gacha.pull(poolId, count, this.save, rng);
-    if (!r) { this.scene.cameras.main.flash(150, 255, 60, 60); return; }
+    if (!r) { fx.flash(this.scene, 150, 255, 60, 60); return; }
     this._refreshBalance();
     this.onPersist?.();
     this._showResults(r.results, r.pityTriggered);

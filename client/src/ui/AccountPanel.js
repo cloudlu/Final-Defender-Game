@@ -1,5 +1,6 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 import { AuthClient } from '../repository/AuthClient.js';
+import { fx, FX_LEVEL_NAMES } from './FxSettings.js';
 
 /**
  * AccountPanel: 账号设置（修改密码 / 删除账号 / 退出登录）。
@@ -84,6 +85,22 @@ export class AccountPanel {
       this.onLogout?.();
     });
     this.container.add(logoutBtn);
+
+    // ===== 显示：特效档位（v9.54）=====
+    // 纯客户端显示偏好（localStorage），不进存档；战斗内 HUD 的 ✨ 按钮同步受控于同一 FxSettings
+    const fxY = height / 2 + 258;
+    const fxRow = this.scene.add.text(cx, fxY, `✨ 特效强度：${FX_LEVEL_NAMES[fx.level]}`, {
+      fontSize: '12px', fill: '#ccee88', fontFamily: 'Arial', fontStyle: 'bold',
+    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    fxRow.on('pointerdown', () => {
+      fx.cycle();
+      fxRow.setText(`✨ 特效强度：${FX_LEVEL_NAMES[fx.level]}`);
+    });
+    this.container.add(fxRow);
+    const fxHint = this.scene.add.text(cx, fxY + 16, '精简/关闭：减弱震屏与闪光，普通命中不飘字', {
+      fontSize: '10px', fill: '#8899aa', fontFamily: 'Arial',
+    }).setOrigin(0.5);
+    this.container.add(fxHint);
   }
 
   _makeDomInput(gx, gy, placeholder, isPassword = false) {

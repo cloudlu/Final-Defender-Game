@@ -1,4 +1,5 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
+import { fx } from './FxSettings.js';
 
 /**
  * DailyPanel: 7 日签到弹层。未领取时自动弹出（主菜单进入时判断）。
@@ -41,7 +42,7 @@ export class DailyPanel {
       const r = this.daily.claim(this.save);
       if (!r.success) return;
       this.onPersist?.();
-      this.scene.cameras.main.flash(300, 150, 255, 200);
+      fx.flash(this.scene, 300, 150, 255, 200);
       const icon = { gold: '💰', diamond: '💎', stone: '⚒️', notes: '📜' }[r.reward.type] || '🎁';
       const popup = this.scene.add.text(cx, height / 2, `${icon} +${r.reward.amount}`, {
         fontSize: '26px', fill: '#ffdd44', fontFamily: 'Arial', fontStyle: 'bold',

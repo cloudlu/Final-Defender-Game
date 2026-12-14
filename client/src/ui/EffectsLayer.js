@@ -10,6 +10,7 @@ export function cssToHex(css) {
 export { BLEND_ADD }; // 单一定义在 FxHelper（避免循环依赖下常量未初始化）
 
 import { glowCircle, addBloom, BLEND_ADD } from './FxHelper.js';
+import { fx } from './FxSettings.js';
 import { FONT_ROUND } from './FontKit.js';
 
 export const SKILL_COLORS = {
@@ -32,7 +33,7 @@ export class EffectsLayer {
   /** 命中火花。skillId 取技能色；也可直接传 colorOverride。count 可调 */
   hitSparks(x, y, skillId, colorOverride = null, count = 3) {
     const color = colorOverride ?? (SKILL_COLORS[skillId] || 0xffffff);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < fx.particles(count); i++) {
       const a = Math.random() * Math.PI * 2, d = 5 + Math.random() * 9;
       const s = this.scene.add.circle(x, y, 1.5 + Math.random(), color).setDepth(150);
       this.scene.tweens.add({ targets: s, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, alpha: 0, duration: 120 + Math.random() * 80, onComplete: () => s.destroy() });
@@ -77,7 +78,7 @@ export class EffectsLayer {
       S.tweens.add({ targets: ring, radius: radiusPx, alpha: 0, delay, duration: dur, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
     }
     // 3. 放射碎屑（火色 + 暗色碎石混合）
-    const n = Math.round(14 * power);
+    const n = fx.particles(Math.round(14 * power));
     for (let i = 0; i < n; i++) {
       const ang = (i / n) * Math.PI * 2 + Math.random() * 0.5;
       const dist = radiusPx * (0.6 + Math.random() * 0.7);
@@ -90,13 +91,13 @@ export class EffectsLayer {
       });
     }
     // 4. 上升烟团（延迟出现，让爆炸"有余韵"）
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < fx.particles(4); i++) {
       const sx = x + (Math.random() - 0.5) * radiusPx * 0.8, sy = y + (Math.random() - 0.5) * radiusPx * 0.4;
       const smoke = S.add.circle(sx, sy, 6 + Math.random() * 6, 0x333333, 0).setDepth(149);
       S.tweens.add({ targets: smoke, y: sy - 22 - Math.random() * 14, alpha: { from: 0.35, to: 0 }, scaleX: 2.2, scaleY: 2.2, delay: 80 + i * 40, duration: 520, onComplete: () => smoke.destroy() });
     }
     // 5. 震屏（强度随威力）
-    S.cameras.main.shake(140 + 80 * power, 0.004 + 0.004 * power);
+    fx.shake(S, 140 + 80 * power, 0.004 + 0.004 * power);
   }
 
   /** 冰系爆发（干冰弹/冰暴落地）：冰晶放射 + 白色闪光 + 蓝色冲击环 */
@@ -107,12 +108,12 @@ export class EffectsLayer {
     const ring = S.add.circle(x, y, radiusPx * 0.2, color, 0).setDepth(153);
     ring.setStrokeStyle(4, color, 0.9);
     S.tweens.add({ targets: ring, radius: radiusPx, alpha: 0, duration: 360, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < fx.particles(12); i++) {
       const a = (i / 12) * Math.PI * 2 + Math.random() * 0.4, d = radiusPx * (0.5 + Math.random() * 0.6);
       const star = S.add.star(x, y, 4, 2, 5, 0xffffff, 0.95).setDepth(154).setBlendMode(BLEND_ADD);
       S.tweens.add({ targets: star, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, angle: 120, alpha: 0, duration: 320 + Math.random() * 200, onComplete: () => star.destroy() });
     }
-    S.cameras.main.shake(80, 0.003);
+    fx.shake(S, 80, 0.003, { highFreq: true });
   }
 
   /** 命中冲击（普通弹/技能命中）：小型闪光 + 3~4 颗飞溅 + 微震动（暴击时增强） */
@@ -124,7 +125,7 @@ export class EffectsLayer {
       const ring = S.add.circle(x, y, 4, color, 0).setDepth(153);
       ring.setStrokeStyle(3, 0xffff00, 0.9);
       S.tweens.add({ targets: ring, radius: 30, alpha: 0, duration: 220, onComplete: () => ring.destroy() });
-      S.cameras.main.shake(90, 0.005);
+      fx.shake(S, 90, 0.005, { highFreq: true }); // 高攻速下每次暴击都抖 = "一直在晃"的主因，reduced 起关闭
     }
     this.hitSparks(x, y, null, color, crit ? 6 : 3);
   }
@@ -198,13 +199,13 @@ export class EffectsLayer {
       S.tweens.add({ targets: g, alpha: 0, duration: pass === 0 ? 260 : 160, onComplete: () => g.destroy() });
     }
     // 沿线火花
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < fx.particles(8); i++) {
       const t = 0.15 + Math.random() * 0.85;
       const sx = x + ux * length * t + (Math.random() - 0.5) * 20, sy = y + uy * length * t + (Math.random() - 0.5) * 20;
       const s = S.add.circle(sx, sy, 2, 0xffffff, 1).setDepth(158).setBlendMode(BLEND_ADD);
       S.tweens.add({ targets: s, x: sx + (Math.random() - 0.5) * 30, y: sy + (Math.random() - 0.5) * 30, alpha: 0, duration: 200 + Math.random() * 150, onComplete: () => s.destroy() });
     }
-    S.cameras.main.shake(70, 0.003);
+    fx.shake(S, 70, 0.003, { highFreq: true });
   }
 
   /** 落点预警圈（空投/远程技能落下前）：红圈收缩 + 旋转刻度，durationMs 后触发 cb */
@@ -331,7 +332,7 @@ export class EffectsLayer {
 
   /** 城墙受击：碎屑 + 红光 + 震屏 */
   wallHit(x, wallY, damage) {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < fx.particles(6); i++) {
       const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
       const d = 12 + Math.random() * 18;
       const p = this.scene.add.circle(x, wallY, 2 + Math.random() * 2, 0x9a7752).setDepth(150);
@@ -342,7 +343,7 @@ export class EffectsLayer {
     }
     const flash = this.scene.add.circle(x, wallY, 18, 0xff2222, 0.45).setDepth(149);
     this.scene.tweens.add({ targets: flash, scaleX: 2.2, scaleY: 2.2, alpha: 0, duration: 280, onComplete: () => flash.destroy() });
-    this.scene.cameras.main.shake(120, 0.006);
+    fx.shake(this.scene, 120, 0.006);
   }
 
   /** 镭射：从英雄到屏幕顶部的垂直贯穿光束 */

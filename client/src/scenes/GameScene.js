@@ -31,6 +31,7 @@ import { ChapterManager } from '../engine/ChapterManager.js';
 import { EndlessComposer } from '../engine/EndlessComposer.js';
 import { SyncedSaveRepository } from '../repository/SyncedSaveRepository.js';
 import { STAT_NAMES_SHORT } from '../data/statNames.js';
+import { fx } from '../ui/FxSettings.js';
 
 // v9.3 纯远端：本地存储已移除（原 LEVEL_SAVE_KEY/GLOBAL_SAVE_KEY 常量删除）
 
@@ -714,7 +715,7 @@ export class GameScene extends Phaser.Scene {
     c.setAlpha(0);
     this.tweens.add({ targets: c, alpha: 1, duration: 200 });
     this.tweens.add({ targets: c, alpha: 0, delay: 1600, duration: 400, onComplete: () => c.destroy() });
-    if (skipped) this.cameras.main.flash(200, 255, 230, 120);
+    if (skipped) fx.flash(this, 200, 255, 230, 120);
   }
 
   /** 引擎事件 → 特效路由 */
@@ -736,22 +737,27 @@ export class GameScene extends Phaser.Scene {
           const isKill = !!ev.killed;
           const isCrit = !!ev.isCrit;
           const big = isKill || isCrit;
-          // 普通：白 16px | 暴击：黄 22px 弹跳 停 0.9s | 致死：红 26px 弹跳 停 1s 飞出
-          // 秒杀：数字与"☠ 秒杀!"标签（pos.y-22）错开，数字放上方
-          const yOffset = ev.instakill ? -40 : -16;
-          this.effects.floatingText(
-            pos.x, pos.y + yOffset, `${dmgShown}`,
-            isKill ? QC.dmgKill : isCrit ? QC.dmgCrit : QC.dmgNormal,
-            isKill ? 26 : isCrit ? 22 : 16,
-            {
-              jitter: 10, pop: big, popScale: isKill ? 2.4 : 1.9, badge: true,
-              badgeColor: isKill ? 0x3a0a0a : isCrit ? 0x3a2a00 : 0x1a1020,
-              duration: isKill ? 1.0 : isCrit ? 0.9 : 0.6,
-              rise: isKill ? 70 : isCrit ? 45 : 28,
-            }
-          );
+          // v9.54 特效档位：精简/关闭档下普通命中不飘字（满屏怪时每帧十几个数字 = 视觉噪音），
+          // 暴击/击杀/秒杀仍飘——它们是"有意义"的数字
+          if (big || ev.instakill || fx.showPlainDamageNumber()) {
+            // 普通：白 16px | 暴击：黄 22px 弹跳 停 0.9s | 致死：红 26px 弹跳 停 1s 飞出
+            // 秒杀：数字与"☠ 秒杀!"标签（pos.y-22）错开，数字放上方
+            const yOffset = ev.instakill ? -40 : -16;
+            this.effects.floatingText(
+              pos.x, pos.y + yOffset, `${dmgShown}`,
+              isKill ? QC.dmgKill : isCrit ? QC.dmgCrit : QC.dmgNormal,
+              isKill ? 26 : isCrit ? 22 : 16,
+              {
+                jitter: 10, pop: big, popScale: isKill ? 2.4 : 1.9, badge: true,
+                badgeColor: isKill ? 0x3a0a0a : isCrit ? 0x3a2a00 : 0x1a1020,
+                duration: isKill ? 1.0 : isCrit ? 0.9 : 0.6,
+                rise: isKill ? 70 : isCrit ? 45 : 28,
+              }
+            );
+          }
           // v9.23：命中冲击（闪光 + 飞溅 + 暴击冲击波/震屏）替代单一火花
-          this.effects.hitImpact(pos.x, pos.y, SKILL_COLORS[ev.skill] || 0xffffff, isCrit || (isKill && !ev.instakill));
+          // v9.54：精简档下普通命中不播冲击特效（粒子减半仍嫌密），暴击/击杀照常
+          if (big || !fx.reduced) this.effects.hitImpact(pos.x, pos.y, SKILL_COLORS[ev.skill] || 0xffffff, isCrit || (isKill && !ev.instakill));
           if (ev.instakill) break; // 秒杀有自己的 ☠ 标签 + deathPoof + explode 音（见 instantKill 分支）
           if (isCrit || isKill) audio.crit();
           else audio.hit();
@@ -759,8 +765,8 @@ export class GameScene extends Phaser.Scene {
         }
         case 'rage': {
           // v9.9 BOSS 狂暴：全屏红光 + 警示字 + 咆哮音
-          this.cameras.main.flash(500, 255, 60, 60);
-          this.cameras.main.shake(400, 0.008);
+          fx.flash(this, 500, 255, 60, 60);
+          fx.shake(this, 400, 0.008);
           const wt = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 60, `💀 ${ev.name} 进入狂暴！`, {
             fontSize: '24px', fill: '#ff4444', fontFamily: 'Arial', fontStyle: 'bold',
             stroke: '#000000', strokeThickness: 4,
@@ -797,8 +803,8 @@ export class GameScene extends Phaser.Scene {
         }
         case 'roar': {
           this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 60, '🙉 沉默!', '#ffee44', 22);
-          this.cameras.main.shake(300, 0.006);
-          this.cameras.main.flash(200, 255, 230, 120);
+          fx.shake(this, 300, 0.006);
+          fx.flash(this, 200, 255, 230, 120);
           break;
         }
         case 'mercFire': {
@@ -848,7 +854,7 @@ export class GameScene extends Phaser.Scene {
         }
         case 'beamEffect': {
           this.effects.laserBeam(this.state.player.x, this.state.player.y, ev.col);
-          this.cameras.main.shake(120, 0.004);
+          fx.shake(this, 120, 0.004, { highFreq: true }); // 技能 CD 短，高攻速下频繁触发
           break;
         }
         case 'zoneEffect': {
@@ -890,7 +896,7 @@ export class GameScene extends Phaser.Scene {
             const dust = this.add.circle(from.x, from.y, 2.5, 0xd8f0e0, 0.7).setDepth(154);
             this.tweens.add({ targets: dust, x: from.x + Math.cos(ang) * d, y: from.y + Math.sin(ang) * d, alpha: 0, scaleX: 2, scaleY: 2, duration: 420 + Math.random() * 200, onComplete: () => dust.destroy() });
           }
-          this.cameras.main.shake(150, 0.003);
+          fx.shake(this, 150, 0.003, { highFreq: true }); // 击杀传送尘土：随击杀触发，高杀怪率下很频繁
           audio.cyclone();
           break;
         }
@@ -913,7 +919,7 @@ export class GameScene extends Phaser.Scene {
           const colX = GRID.OFFSET_X + ev.col * GRID.CELL_SIZE + GRID.CELL_SIZE / 2;
           const band = this.add.rectangle(colX, GRID.OFFSET_Y + (this.state.wallRow * GRID.CELL_SIZE) / 2, 30, this.state.wallRow * GRID.CELL_SIZE, 0xccaa66, 0.3).setDepth(155);
           this.tweens.add({ targets: band, alpha: 0, duration: 450, onComplete: () => band.destroy() });
-          this.cameras.main.shake(200, 0.005);
+          fx.shake(this, 200, 0.005);
           audio.vehicle();
           break;
         }
@@ -975,8 +981,8 @@ export class GameScene extends Phaser.Scene {
           const boss = this.state.enemies.find(e => e.isBoss);
           if (boss) this.bossHpBar.show(boss);
           this.effects.warnBanner(`☠️ ${ev.name} 来袭！`, '#ff4444', 1800);
-          this.cameras.main.shake(400, 0.008);
-          this.cameras.main.flash(300, 255, 40, 40);
+          fx.shake(this, 400, 0.008);
+          fx.flash(this, 300, 255, 40, 40);
           audio.bossRoar();
           audio.setBgmBoss(true); // v9.25 BGM 叠鼓点层 + 提速
           break;
@@ -987,7 +993,7 @@ export class GameScene extends Phaser.Scene {
         case 'arena': {
           // v9.11 环境效果激活警示
           const arenaName = { darkFog: '🌫️ 黑暗迷雾：弹速大幅降低！', solarFlare: '☀️ 太阳耀斑：城墙持续灼烧！', empField: '⚡ 电磁场：技能冷却延长！' }[ev.arena] || '环境变化!';
-          this.cameras.main.flash(600, 120, 60, 160);
+          fx.flash(this, 600, 120, 60, 160);
           const at = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 90, `${ev.name} 释放 ${arenaName}`, {
             fontSize: '17px', fill: '#ff88ff', fontFamily: 'Arial', fontStyle: 'bold',
             stroke: '#000000', strokeThickness: 4,
@@ -1011,7 +1017,7 @@ export class GameScene extends Phaser.Scene {
           }
           const honor = this.state.isHonor;
           this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 40, honor ? '🏆 BOSS 击杀!（荣誉挑战 · 无奖励）' : `🏆 BOSS 击杀! +${ev.gold}G +${ev.diamond}💎`, '#ffdd44', honor ? 16 : 20);
-          this.cameras.main.flash(400, 255, 220, 100);
+          fx.flash(this, 400, 255, 220, 100);
           if (ev.gem && this.gemSystem) {
             const affix = this.gemSystem.getAffix(ev.gem.affixId);
             this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 15, `💎 宝石【${affix?.name || ev.gem.affixId}】`, '#dd88ff', 14);
@@ -1091,7 +1097,7 @@ export class GameScene extends Phaser.Scene {
       this._go = false;
       this.state.applyRevive(params);
       this.effects.floatingText(cx, cy, '⚡ 复活！', '#ff88ff', 24);
-      this.cameras.main.flash(400, 255, 150, 255);
+      fx.flash(this, 400, 255, 150, 255);
     });
 
     const giveUp = this.add.rectangle(cx, cy + 68, 220, 40, 0x444466)
@@ -1135,7 +1141,7 @@ export class GameScene extends Phaser.Scene {
       // 新纪录高亮；否则显示距纪录差多少
       const msg = record.isNew ? '🏆 新纪录！' : `历史最高 ${record.best} 波${record.best - this.state.waveManager.currentWave > 0 ? `（差 ${record.best - this.state.waveManager.currentWave} 波）` : ''}`;
       this.add.text(cx, cy - 15, msg, { fontSize: record.isNew ? '18px' : '13px', fill: record.isNew ? '#ffdd44' : '#aabbcc', fontFamily: 'Arial', fontStyle: 'bold' }).setOrigin(0.5).setDepth(301);
-      if (record.isNew) this.cameras.main.flash(400, 255, 220, 100);
+      if (record.isNew) fx.flash(this, 400, 255, 220, 100);
     } else {
       this.add.text(cx, cy - 15, `金币 +${consolation}（30% 存入强化）`, { fontSize: '13px', fill: '#ffd700', fontFamily: 'Arial' }).setOrigin(0.5).setDepth(301);
     }
@@ -1158,7 +1164,7 @@ export class GameScene extends Phaser.Scene {
       if (granted.length > 0) {
         line('🏅 里程碑奖励（已入账）', 14, '#88ddff', true);
         for (const g of granted) line(`第 ${g.wave} 波：${EndlessComposer.describeMilestone(g)}`, 13, '#ffffff');
-        this.cameras.main.flash(600, 120, 255, 200);
+        fx.flash(this, 600, 120, 255, 200);
       } else {
         const next = EndlessComposer.unclaimedMilestones(this.globalUpgradeSystem.save)[0];
         if (next) line(`下一档里程碑：第 ${next.wave} 波 · ${EndlessComposer.describeMilestone(next)}`, 12, '#aabbcc');

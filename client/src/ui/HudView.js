@@ -2,6 +2,10 @@ import { GRID, GAME_WIDTH } from '../engine/GridConstants.js';
 import { audio as audioSystem } from './AudioSystem.js';
 import { UiSkin } from './UiSkin.js';
 import { FONT_ROUND } from './FontKit.js';
+import { fx } from './FxSettings.js';
+
+/** 特效档位按钮图标：完整 ✨ / 精简 ✦ / 关闭 ✧（三档视觉可区分，不需要文字） */
+const FX_ICON = { full: '✨', reduced: '✦', off: '✧' };
 
 /**
  * HudView: 顶部资源条 + 墙血条 + 暂停/倍速按钮 + 出波倒计时。
@@ -24,11 +28,12 @@ export class HudView {
     this.waveText = this.scene.add.text(200, 8, '', { fontSize: '14px', fill: '#00ccff', fontFamily: FONT_ROUND, fontStyle: 'bold' }).setDepth(101);
     this.scoreText = this.scene.add.text(290, 8, '', { fontSize: '14px', fill: '#88ff88', fontFamily: FONT_ROUND, fontStyle: 'bold' }).setDepth(101);
 
-    // 控制按钮组（顶栏内，右侧紧凑排列）：⏸ 倍速 🔊
+    // 控制按钮组（顶栏内，右侧等距 32px 排列）：⏸ ✨ 倍速 🔊（v9.54 加入特效档位后重排）
     const ctrlY = 16;
-    this.pauseBtn = this.scene.add.circle(GAME_WIDTH - 92, ctrlY, 13, 0x2a3a5a).setDepth(101);
+    const BX = { pause: GAME_WIDTH - 128, fx: GAME_WIDTH - 96, speed: GAME_WIDTH - 64, sound: GAME_WIDTH - 32 };
+    this.pauseBtn = this.scene.add.circle(BX.pause, ctrlY, 13, 0x2a3a5a).setDepth(101);
     this.pauseBtn.setStrokeStyle(1, 0x556688);
-    this.pauseBtnText = this.scene.add.text(GAME_WIDTH - 92, ctrlY, '⏸', { fontSize: '11px' }).setOrigin(0.5).setDepth(102);
+    this.pauseBtnText = this.scene.add.text(BX.pause, ctrlY, '⏸', { fontSize: '11px' }).setOrigin(0.5).setDepth(102);
     this.pauseBtn.setInteractive({ useHandCursor: true });
     this.pauseBtn.on('pointerdown', (p) => {
       p.event.stopPropagation();
@@ -37,9 +42,9 @@ export class HudView {
       this.pauseBtn.setFillStyle(paused ? 0x886600 : 0x2a3a5a);
     });
 
-    this.speedBtn = this.scene.add.circle(GAME_WIDTH - 58, ctrlY, 13, 0x2a3a5a).setDepth(101);
+    this.speedBtn = this.scene.add.circle(BX.speed, ctrlY, 13, 0x2a3a5a).setDepth(101);
     this.speedBtn.setStrokeStyle(1, 0x556688);
-    this.speedBtnText = this.scene.add.text(GAME_WIDTH - 58, ctrlY, '1x', { fontSize: '9px', fill: '#ffffff', fontFamily: FONT_ROUND }).setOrigin(0.5).setDepth(102);
+    this.speedBtnText = this.scene.add.text(BX.speed, ctrlY, '1x', { fontSize: '9px', fill: '#ffffff', fontFamily: FONT_ROUND }).setOrigin(0.5).setDepth(102);
     this.speedBtn.setInteractive({ useHandCursor: true });
     this.speedBtn.on('pointerdown', (p) => {
       p.event.stopPropagation();
@@ -48,11 +53,28 @@ export class HudView {
       this.speedBtn.setFillStyle(speed > 1 ? 0x884400 : 0x2a3a5a);
     });
 
+    // v9.54 特效档位按钮：完整 → 精简 → 关闭震屏/闪光 循环，持久化
+    this.fxBtn = this.scene.add.circle(BX.fx, ctrlY, 13, 0x2a3a5a).setDepth(101);
+    this.fxBtn.setStrokeStyle(1, 0x556688);
+    this.fxBtnText = this.scene.add.text(BX.fx, ctrlY, '', { fontSize: '9px', fill: '#ffffff', fontFamily: FONT_ROUND }).setOrigin(0.5).setDepth(102);
+    this.fxBtn.setInteractive({ useHandCursor: true });
+    this.fxBtn.on('pointerdown', (p) => {
+      p.event.stopPropagation();
+      fx.cycle();
+      this._refreshFxBtn();
+    });
+    this._refreshFxBtn = () => {
+      const lv = fx.level;
+      this.fxBtnText.setText(FX_ICON[lv]);
+      this.fxBtn.setFillStyle(lv === 'full' ? 0x2a3a5a : 0x335577);
+    };
+    this._refreshFxBtn();
+
     // 音效+BGM 开关
     this.soundOn = true;
-    this.soundBtn = this.scene.add.circle(GAME_WIDTH - 26, ctrlY, 13, 0x336655).setDepth(101);
+    this.soundBtn = this.scene.add.circle(BX.sound, ctrlY, 13, 0x336655).setDepth(101);
     this.soundBtn.setStrokeStyle(1, 0x558877);
-    this.soundBtnText = this.scene.add.text(GAME_WIDTH - 26, ctrlY, '🔊', { fontSize: '10px' }).setOrigin(0.5).setDepth(102);
+    this.soundBtnText = this.scene.add.text(BX.sound, ctrlY, '🔊', { fontSize: '10px' }).setOrigin(0.5).setDepth(102);
     this.soundBtn.setInteractive({ useHandCursor: true });
     this.soundBtn.on('pointerdown', (p) => {
       p.event.stopPropagation();
