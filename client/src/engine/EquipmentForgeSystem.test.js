@@ -414,6 +414,59 @@ describe('EquipmentForgeSystem (v7.2 属性容器重构)', () => {
   });
 });
 
+describe('v9.53b 装备战力评分：底盘攻击 1:1 计入（用户：16 阶武器分数反而更低）', () => {
+  const S = () => new EquipmentForgeSystem(equipmentData, freshSave());
+  const mk = (s, tier, quality, affixes) => {
+    const e = s.generate({ slot: 'weapon', tier, quality, rngLike: rng01, setId: false });
+    e.affixes = affixes.map(a => ({ ...a }));
+    return e;
+  };
+  const A = (stat, value, pct = false) => ({ id: stat, name: stat, stat, type: pct ? 'mul_pct' : 'add', value, pct });
+
+  it('用户场景：16 阶白板 vs 5 阶紫装带暴击/攻击词条 → 16 阶必须更高（底盘 160 vs 50 = +110，词条最多追回 ~35）', () => {
+    const s = S();
+    const hi = mk(s, 16, 'green', []);                                   // 底盘 160+5
+    const lo = mk(s, 5, 'purple', [A('critRate', 5, true), A('baseAttack', 12), A('damage', 8, true)]); // 底盘 50+15
+    const hiScore = s.scoreEntry(hi), loScore = s.scoreEntry(lo);
+    expect(hiScore).toBeGreaterThan(loScore);
+    // 修复前：hi = 0 + 12 + 48 = 60；lo = 17.5+12+8 + 36+15 = 88.5 → 显示"换上 +28"但实战攻击力掉 103
+    expect(hiScore - loScore).toBeGreaterThan(50);
+  });
+
+  it('底盘按 1:1 进评分：同词条同品质，tier 每 +1 = +10 分（与攻击力词条同口径）', () => {
+    const s = S();
+    const t1 = mk(s, 1, 'blue', [A('baseAttack', 10)]);
+    const t2 = mk(s, 2, 'blue', [A('baseAttack', 10)]);
+    const t11 = mk(s, 11, 'blue', [A('baseAttack', 10)]);
+    expect(s.scoreEntry(t2) - s.scoreEntry(t1)).toBe(13);   // 底盘 +10 + 品阶固定分 +3
+    expect(s.scoreEntry(t11) - s.scoreEntry(t1)).toBe(130);
+  });
+
+  it('攻击力词条与底盘攻击等价：+10 词条 = +1 阶底盘（都是 +10 分）', () => {
+    const s = S();
+    const viaAffix = mk(s, 3, 'blue', [A('baseAttack', 10)]);
+    const viaTier = mk(s, 4, 'blue', []);
+    expect(s.scoreEntry(viaAffix)).toBe(s.scoreEntry(viaTier) - 3); // 只差品阶固定分
+  });
+
+  it('防御词条仍不计战力；品质固定分 +12/档保留', () => {
+    const s = S();
+    const wall = mk(s, 3, 'blue', [A('wallHp', 999)]);
+    const plain = mk(s, 3, 'blue', []);
+    expect(s.scoreEntry(wall)).toBe(s.scoreEntry(plain));
+    const q1 = mk(s, 3, 'green', []), q2 = mk(s, 3, 'blue', []);
+    expect(s.scoreEntry(q2) - s.scoreEntry(q1)).toBe(17); // 底盘 +5 + 品质 +12
+  });
+
+  it('scoreEntry 与实战 attackPower 同向：16 阶白板换 5 阶紫，评分差 ≈ 底盘差 × 1 + 词条差', () => {
+    const s = S();
+    const hi = mk(s, 16, 'green', []);
+    const lo = mk(s, 5, 'purple', [A('critRate', 5, true), A('baseAttack', 12), A('damage', 8, true)]);
+    // 实战底盘差 = (160+5) − (50+15) = 100；评分差 = 100 − 词条分(17.5+12+8) + 品阶分差(33) − 品质分差(green→purple 2 档 = 24)
+    expect(s.scoreEntry(hi) - s.scoreEntry(lo)).toBe(71);
+  });
+});
+
 describe('锻造石双写修复（absorbOrphanMaterials）', () => {
   it('顶层孤儿字段并入 equipment（取和），并清除顶层', () => {
     const g = { forgeStones: 52, gunNotes: 22, equipment: { forgeStones: 3, gunNotes: 1 } };

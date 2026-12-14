@@ -183,6 +183,9 @@ export class EquipmentForgeSystem {
   /**
    * 装备战力评分（v9.46 从 ForgePanel.score 下沉为引擎方法，供结算页批量比较复用——单一数据源）。
    * 与 GemSystem.gemPower 同锚点；v9.36 对齐原版：攻击力聚合，防御词条不计战力。
+   * v9.53b：底盘攻击力（tier×10 + 品质×5）按 1:1 计入——v9.20 起底盘走 attackMult 真实乘区，
+   * 此前评分只给品阶 ×3/品质 ×12（v9.20 前底盘零实战效果时的权重），导致"16 阶白板比 5 阶带词条的
+   * 分数低 → 换上后实战攻击力掉了 110，评分却显示 +20"。品阶/品质的固定分保留（品质含技能伤害加成）。
    * @param {object} entry 仓库条目
    * @param {number} [slotLevel] 部位强化等级（同部位所有装备相同，比较时可省略）
    */
@@ -194,6 +197,7 @@ export class EquipmentForgeSystem {
       if (a.pct) score += a.value * (PCT[a.stat] ?? 1);
       else score += a.value;
     }
+    score += this.getBaseAttack(entry); // v9.53b 底盘攻击 1:1（与攻击力词条同口径）
     score += QUALITY_ORDER.indexOf(entry.quality) * 12;
     score += (entry.tier || 1) * 3;
     score += slotLevel * 4;
