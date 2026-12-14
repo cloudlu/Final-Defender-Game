@@ -138,4 +138,74 @@ describe('Enemy', () => {
     expect(e.getSplitConfig()).not.toBeNull();
     expect(e.getSplitConfig().count).toBe(2);
   });
+
+  // ---- v9.50 出场动画（钻地/侧飞/空降/召唤） ----
+  it('默认无出场动画：spawnDone=true，isTargetable=true', () => {
+    const e = new Enemy(basicConfig, 5, 0, 1.0);
+    expect(e.spawnAnim).toBeNull();
+    expect(e.spawnDone).toBe(true);
+    expect(e.isTargetable()).toBe(true);
+  });
+
+  it('出场动画期间：不移动、不可攻击、不撞墙；结束后恢复', () => {
+    const e = new Enemy(basicConfig, 5, 11.9, 1.0); // 紧贴城墙
+    e.beginSpawnAnim('burrow');
+    expect(e.isTargetable()).toBe(false);
+    const r0 = e.row;
+    e.update(0.3); // 半程
+    expect(e.row).toBe(r0); // 不走 AI/移动
+    expect(e.reachedEnd).toBe(false); // 不撞墙
+    expect(e.spawnAnim.progress).toBeCloseTo(0.3 / 0.55, 3);
+    e.update(0.3); // 结束
+    expect(e.spawnAnim).toBeNull();
+    expect(e.spawnDone).toBe(true);
+    expect(e.isTargetable()).toBe(true);
+    // 结束后正常移动
+    e.update(0.1);
+    expect(e.row).toBeGreaterThan(r0);
+  });
+
+  it('side：从屏幕外列飞到目标列（easeOutCubic）；row 不变', () => {
+    const e = new Enemy(basicConfig, 5, 2, 1.0);
+    e.beginSpawnAnim('side', { fromCol: -1.5 });
+    expect(e.col).toBe(-1.5); // 起始在屏幕外
+    expect(e.spawnAnim.targetCol).toBe(5);
+    e.update(0.35); // 半程（duration 0.7）
+    expect(e.col).toBeGreaterThan(0); // 已飞入屏幕
+    expect(e.col).toBeLessThan(5);
+    expect(e.row).toBe(2);
+    e.update(0.35);
+    expect(e.col).toBe(5);
+    expect(e.spawnAnim).toBeNull();
+  });
+
+  it('side：默认起始侧按目标列推断（目标在左半 → 从左飞入）', () => {
+    const e = new Enemy(basicConfig, 1, 2, 1.0);
+    e.beginSpawnAnim('side');
+    expect(e.col).toBe(-1.5);
+    const e2 = new Enemy(basicConfig, 6, 2, 1.0);
+    e2.beginSpawnAnim('side');
+    expect(e2.col).toBeGreaterThan(7); // GRID.COLS + 0.5 = 8.5
+  });
+
+  it('airdrop：从目标行上方 2.2 格飘下，落地后 row 精确等于目标行', () => {
+    const e = new Enemy(basicConfig, 5, 4, 1.0);
+    e.beginSpawnAnim('airdrop');
+    expect(e.row).toBeCloseTo(4 - 2.2, 5);
+    e.update(0.45); // 半程
+    expect(e.row).toBeGreaterThan(1.8);
+    expect(e.row).toBeLessThan(4);
+    e.update(0.45);
+    expect(e.row).toBe(4);
+    expect(e.spawnAnim).toBeNull();
+  });
+
+  it('自定义 duration 优先于默认表', () => {
+    const e = new Enemy(basicConfig, 5, 0, 1.0);
+    e.beginSpawnAnim('summon', { duration: 0.2 });
+    e.update(0.1);
+    expect(e.spawnAnim.progress).toBeCloseTo(0.5, 3);
+    e.update(0.1);
+    expect(e.spawnAnim).toBeNull();
+  });
 });

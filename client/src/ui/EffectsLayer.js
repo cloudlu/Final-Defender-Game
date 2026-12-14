@@ -10,6 +10,7 @@ export function cssToHex(css) {
 export { BLEND_ADD }; // 单一定义在 FxHelper（避免循环依赖下常量未初始化）
 
 import { glowCircle, addBloom, BLEND_ADD } from './FxHelper.js';
+import { FONT_ROUND } from './FontKit.js';
 
 export const SKILL_COLORS = {
   attack: 0xffffff, thermobaric: 0xff6600, fuelbomb: 0xff4400, empierce: 0xffff00,
@@ -285,6 +286,49 @@ export class EffectsLayer {
     }
   }
 
+  /**
+   * v9.50 出场预警（在敌人真正出现前/期间显示）。
+   * - burrow：棕色裂纹圈，从 0 扩到满 + 内圈抖动
+   * - summon：红色脉冲圈（3 次脉冲），中心 ⚠ 字
+   * - airdrop：落点白色虚线圆（用细圆环代替），随时间收缩
+   * - side：屏幕左/右边缘的箭头 + 竖向光带，提示"从这边来"
+   * @param {number} ms 持续毫秒（=出场动画时长）
+   */
+  spawnWarn(x, y, kind, ms = 600, fromLeft = true) {
+    const S = this.scene;
+    const W = GAME_WIDTH, H = GAME_HEIGHT;
+    if (kind === 'side') {
+      const ex = fromLeft ? 8 : W - 8;
+      const band = S.add.rectangle(fromLeft ? 6 : W - 6, y, 12, 60, 0xffdd66, 0.35).setDepth(150);
+      const arrow = S.add.text(ex + (fromLeft ? 12 : -12), y, fromLeft ? '▶' : '◀', {
+        fontSize: '18px', fill: '#ffdd66', fontFamily: FONT_ROUND, stroke: '#000', strokeThickness: 3,
+      }).setOrigin(0.5).setDepth(151);
+      S.tweens.add({ targets: [band, arrow], alpha: 0, x: fromLeft ? ex + 20 : ex - 20, duration: ms, onComplete: () => { band.destroy(); arrow.destroy(); } });
+      return;
+    }
+    const color = kind === 'summon' ? 0xff3344 : kind === 'airdrop' ? 0xffffff : 0x8a6a3a;
+    const ring = S.add.circle(x, y, 4).setStrokeStyle(3, color, 0.9).setDepth(150);
+    ring.setFillStyle(); // 空心圈（默认白色实心会把地面盖住）
+    // Phaser 的 Arc 改 radius 属性不会重绘几何体，必须用 setRadius（tween 一个代理值 + onUpdate）
+    const proxy = { r: 4 };
+    S.tweens.add({ targets: proxy, r: 26, duration: ms, ease: 'Cubic.Out',
+      onUpdate: () => ring.setRadius(proxy.r), onComplete: () => ring.destroy() });
+    if (kind === 'summon') {
+      const icon = S.add.text(x, y - 2, '⚠', { fontSize: '16px', fill: '#ff5566', fontFamily: FONT_ROUND, stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(151);
+      S.tweens.add({ targets: icon, scale: 1.3, duration: 160, yoyo: true, repeat: 2, onComplete: () => icon.destroy() });
+      // 第二圈延迟脉冲
+      const ring2 = S.add.circle(x, y, 4).setStrokeStyle(2, color, 0.6).setDepth(150);
+      ring2.setFillStyle();
+      const proxy2 = { r: 4 };
+      S.tweens.add({ targets: proxy2, r: 34, alpha: 0, duration: ms * 0.9, delay: ms * 0.3,
+        onUpdate: () => ring2.setRadius(proxy2.r), onComplete: () => ring2.destroy() });
+    } else if (kind === 'burrow') {
+      // 土堆：中心小土包随圈扩大
+      const mound = S.add.ellipse(x, y + 6, 8, 4, 0x6a4a2a, 0.8).setDepth(149);
+      S.tweens.add({ targets: mound, scaleX: 2.2, scaleY: 1.6, alpha: 0, duration: ms, onComplete: () => mound.destroy() });
+    }
+  }
+
   /** 城墙受击：碎屑 + 红光 + 震屏 */
   wallHit(x, wallY, damage) {
     for (let i = 0; i < 6; i++) {
@@ -322,37 +366,50 @@ export class EffectsLayer {
   // ==================== 飘字 ====================
 
   /**
-   * 飘字。v9.48 打击感增强：
-   * - 伤害数字默认字号 10→13，暴击 14→18（540 画布上 10px 在手机上几乎看不清）
+   * 飘字。v9.48 打击感增强 → v9.49 Q 版强反馈：
+   * - 圆润字体（FONT_ROUND）
+   * - opts.badge：数字后面垫一个半透明深色胶囊底，任何背景上都看得清
+   * - opts.pop：出场从 popScale 倍弹回 1 倍（暴击/致死用），比静态大字更抓眼
    * - opts.jitter：水平随机偏移，避免高攻速时同一敌人的数字完全重叠成一坨
-   * - opts.pop：出场从 1.8 倍弹回 1 倍（暴击/致死用），比静态大字更抓眼
    * - opts.duration：停留时长（默认 0.6s，暴击 0.9s）
+   * - opts.rise：上飘速度 px/s（默认 28；致死用 60 飞得更明显）
    * 前 4 个参数与旧调用完全兼容（opts 可省略）。
-   * @param {object} [opts] { jitter?: number, pop?: boolean, duration?: number }
+   * @param {object} [opts] { jitter?, pop?, popScale?, duration?, rise?, badge?, badgeColor? }
    */
   floatingText(x, y, text, color = '#ffffff', fontSize = 10, opts = {}) {
-    const { jitter = 0, pop = false, duration = 0.6 } = opts;
+    const { jitter = 0, pop = false, popScale = 1.8, duration = 0.6, rise = 28, badge = false, badgeColor = 0x1a1020 } = opts;
+    const S = this.scene;
     const jx = jitter ? (Math.random() * 2 - 1) * jitter : 0;
     const jy = jitter ? (Math.random() * 2 - 1) * jitter * 0.5 : 0;
-    const t = this.scene.add.text(x + jx, y + jy, text, {
-      fontSize: `${fontSize}px`, fill: color, fontFamily: 'Arial', fontStyle: 'bold',
-      stroke: '#000000', strokeThickness: pop ? 3 : 2,
-    }).setOrigin(0.5).setDepth(200);
-    if (pop && this.scene.tweens?.add) {
-      // 弹跳：先放大再回落到 1 倍（Back.Out 自带过冲，数字有"砸下来"的感觉）
-      t.setScale(1.8);
-      this.scene.tweens.add({ targets: t, scaleX: 1, scaleY: 1, duration: 260, ease: 'Back.Out' });
+    const t = S.add.text(0, 0, text, {
+      fontSize: `${fontSize}px`, fill: color, fontFamily: FONT_ROUND, fontStyle: 'bold',
+      stroke: '#000000', strokeThickness: pop ? 4 : 2,
+    }).setOrigin(0.5);
+    // 有 badge 时用 container 打包（底+字一起动）；否则单文本直接挂场景
+    let root, bg = null;
+    if (badge) {
+      const w = (t.width || fontSize * text.length * 0.7) + 12;
+      bg = S.add.rectangle(0, 0, w, fontSize + 10, badgeColor, 0.75).setOrigin(0.5).setStrokeStyle(1.5, color, 0.9);
+      root = S.add.container(0, 0, [bg, t]);
+    } else {
+      root = t;
     }
-    this.floatingTexts.push({ text: t, timer: duration, startY: y + jy, duration });
+    root.setPosition(x + jx, y + jy).setDepth(200);
+    if (pop && S.tweens?.add) {
+      // 弹跳：先放大再回落到 1 倍（Back.Out 自带过冲，数字有"砸下来"的感觉）
+      root.setScale(popScale);
+      S.tweens.add({ targets: root, scaleX: 1, scaleY: 1, duration: 260, ease: 'Back.Out' });
+    }
+    this.floatingTexts.push({ text: root, bg, timer: duration, startY: y + jy, duration, rise });
   }
 
   update(dt) {
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const f = this.floatingTexts[i];
-      f.timer -= dt; f.startY -= 28 * dt;
+      f.timer -= dt; f.startY -= f.rise * dt;
       f.text.setPosition(f.text.x, f.startY);
       f.text.setAlpha(Math.max(0, f.timer / f.duration));
-      if (f.timer <= 0) { f.text.destroy(); this.floatingTexts.splice(i, 1); }
+      if (f.timer <= 0) { f.text.destroy(); this.floatingTexts.splice(i, 1); } // container.destroy 会连带销毁 bg
     }
   }
 }

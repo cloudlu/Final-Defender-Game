@@ -1,4 +1,5 @@
 import { GAME_WIDTH } from '../engine/GridConstants.js';
+import { FONT_ROUND } from './FontKit.js';
 
 /**
  * BossHpBar: 顶部 BOSS 血条 + 名牌。BOSS 死亡/清场后隐藏。
@@ -9,7 +10,7 @@ export class BossHpBar {
     this.container = scene.add.container(0, 0).setDepth(210).setVisible(false);
     const w = GAME_WIDTH - 80;
     this.nameText = scene.add.text(GAME_WIDTH / 2, 58, '', {
-      fontSize: '13px', fill: '#ff8888', fontFamily: 'Arial', fontStyle: 'bold',
+      fontSize: '13px', fill: '#ff8888', fontFamily: FONT_ROUND, fontStyle: 'bold',
       stroke: '#000000', strokeThickness: 2,
     }).setOrigin(0.5);
     this.bg = scene.add.rectangle(GAME_WIDTH / 2, 76, w, 10, 0x220000).setStrokeStyle(1, 0x663333);

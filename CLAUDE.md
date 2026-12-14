@@ -1,7 +1,7 @@
 # 新会话快速上手指南（CLAUDE.md / AGENTS.md 等效文件）
 
 > **目的**：新会话（new session）开始时先读本文，10 分钟内获得全部上下文，避免重踩已修复的坑。
-> 最后更新：v9.48（2026-12-14）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
+> 最后更新：v9.50（2026-12-14）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
 
 ---
 
@@ -44,7 +44,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 | `client/src/engine/EquipmentForgeSystem.js` | 530 | 装备引擎：生成/洗练/精炼/合成/升品；`getEquippedModifiers`（管线词条）+ `getSpecials`（special 聚合，v9.47 接入战斗）| **special 词条一律不进管线**，由 GameState `_mergeEquipSpecials` 并入 gemSpecials |
 | `client/src/engine/GemSystem.js` | 303 | 宝石引擎：生成/镶嵌/合成/洗练 `rerollAffix`/gemPower·gemSurvival/gemSpecials 聚合 | 新增特殊词条**必须在 getAllModifiers 聚合 + GameState 消费两处都加**（v9.39 发现 3 个漏聚合） |
 | `client/src/engine/Player.js` | 349 | 技能表（单一数据源）/升级成长/三选一选项池 | **技能平衡只改这里+重跑 balance-report** |
-| `client/src/ui/EnemyRenderer.js` | 419 | 敌人渲染（28 种造型/BOSS 专属/精英金环/ENEMY_SCALE=1.35）| |
+| `client/src/ui/EnemyRenderer.js` | 419 | 敌人渲染（28 种造型/BOSS 专属/精英金环/ENEMY_SCALE=1.35；v9.49 Q 版大头；v9.50 出场动画视觉 `_applySpawnVisual`）| |
 | `client/src/ui/TavernPanel.js` | 261 | 酒馆（佣兵招募/升级/上阵+枪械研发）| |
 | `client/src/engine/Enemy.js` | 269 | 敌人：12 类被动行为 + 负面状态（slow/stun/dot/frostStacks/shocked，`hasDebuff()` 供"对负面怪"词条判定）| |
 | `server/src/services/AuthService.js` | 189 | 注册/登录/token（HMAC 7 天，密钥持久化）/改密/删号 | 无预置账号（v9.47c 移除自动补种） |
@@ -71,6 +71,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 11. **伤害结算只走 `_damageEnemy`（弹道）/ `_hitEnemy`（结算尾段）**，不要手写 `takeDamage + events.push`——v9.39 发现弹道路径 4 处各自结算，导致弹道类技能不吃任何宝石增伤。
 12. **测试里的临时用户名 ≤ 20 字符**（服务端注册上限）：`'prefix_' + Date.now()` 是 13 位——前缀超过 7 字符就会注册失败，且 `registerAndLogin` 会静默退回 login 分支（v9.47 踩到）。
 13. **服务端校验器不得比引擎更严**：用**真实存档**跑一遍新校验再上线——v9.47 的存档白名单第一版会拒绝所有老玩家的档（`forgeLevels.accessory` 是旧 3 槽时代的惰性遗留键，引擎不读它但一直带着）。校验只断言"骨架形状"，未知键放行（向前兼容）。
+14. **敌人选目标一律用 `e.isTargetable()`，不用 `e.alive`**（v9.50）：出场动画中（钻地/空降/召唤/侧飞）的敌人 `alive=true` 但 `spawnDone=false`，不可被攻击、不可被弹道 `hitIds` 标记（否则穿透弹落地后打不到）。`_hitEnemy`/`_damageEnemy` 入口有 `spawnDone` 守卫兜底，但 `.filter(e => e.alive)` 的目标池若不改为 `isTargetable()`，会把出场中的敌人当锚点/目标。**alive 计数和清理（`this.enemies.filter(e => e.alive)` 回收）仍用 `alive`**。
 
 ## 五、高频坑（全部踩过，别再踩）
 
@@ -82,7 +83,10 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 - **构造器传参错位 JS 不报错**：GachaSystem 曾 7 实参塞 6 形参。
 - **可选链 `?.call` 是 bug 遮蔽器**：方法不存在时静默跳过。
 - **伤害飘字必须看 `applied` 不看 `damage`**（v9.48）：`hit` 事件里 `damage` 是理论伤害，`applied` 是经抗性/护甲后 `Enemy.takeDamage` 真实扣的血（`enemy.lastDamageTaken`，致死时 clamp 到剩余血量）。**致死一击也要飘字**——以前 `!ev.target.alive` 直接 break，一击秒杀的敌人永远看不到数字。
-- **实验性：布局 bug 盲调三次不如实测一次**——`window.game` 已暴露，控制台遍历 scene 树打印坐标（v9.31 方法论）。
+- **EnemyRenderer.sync 里多处写同一属性会互相覆盖**（v9.50）：`bodyGroup.setY` 被出场动画（+14 升起）和濒死颤动（±0.8）先后写，后者赢。出场动画分支现在 `continue` 跳过后续——新增任何"每帧写 bodyGroup 变换"的逻辑都要放在该分支**之后**，或者明确互斥。
+- **Phaser Arc/Circle 改 `radius` 属性不重绘**：必须 `setRadius()`；tween 时用一个 proxy 对象 `{r}` 做 targets + `onUpdate: () => shape.setRadius(proxy.r)`。`add.circle` 默认白色实心，画空心圈要 `setFillStyle()` 清填充。
+- **出场预警事件的坐标要用落点不是当前位置**：空降敌人在 `beginSpawnAnim` 时 `row` 已被改到上方 2.2 格，`spawnWarn` 若取 `enemy.row` 会画在空中——取 `enemy.spawnAnim.targetRow`。
+- **实验性：布局 bug 盲调三次不如实测一次**——`window.game` 已暴露，控制台遍历 scene 树打印坐标（v9.31 方法论）。`client/tools/visual-check.mjs`（v9.49）用 Playwright 直达 GameScene 截图 + 收集 console error：`cd client && node tools/visual-check.mjs`（需 dev server 在 :30000）。
 
 ## 六、控制台调试（玩家可配合输出）
 
@@ -105,7 +109,8 @@ console.table(out);
 ## 七、游戏系统速查
 
 - **技能**：16 主动（枪械 0.3s CD 是 DPS 基准 66.7，技能合理带 8%~50%）+ 6 被动（连射=发射期扇形/分裂=命中后溅射 40% 小弹/穿透/弹射/巨大化/连锁爆炸）。等级成长 ×1.25 伤 ×0.90 CD；控场技能（icestorm 冻结+0.2s、drone 减速+0.1s、cyclone 击退+0.3）升级涨控不涨伤。
-- **敌人**：28 种 12 类被动行为（explode/fly/dash/heal_aura/burrow/revive3/enrage/vampire/bandage_heal/dodge/免疫系/抗性系）。**精英怪**：累计波次≥8 起每只 8% 概率，血×4 赏金×3 金环。
+- **敌人**：28 种 12 类被动行为（explode/fly/dash/heal_aura/burrow/revive3/enrage/vampire/bandage_heal/dodge/免疫系/抗性系）。**精英怪**：累计波次≥8 起每只 8% 概率，血×4 赏金×3 金环。**出场方式**（v9.50，`GameState._applySpawnStyle` 随机分流）：飞行系 80% 侧飞/20% 顶部；精英固定预警圈召唤；地面怪 顶部 45%/钻地 30%（row 1~3）/空降 25%（带伞，落点 row 1~2.5）。**出发行 ≤3 是行程平衡约束**（普通僵尸到墙 ≥6s vs 顶部 8s，有直达测试锁定）。出场中 `isTargetable()=false`，推 `spawnWarn` 事件给 `EffectsLayer.spawnWarn` 画地面预警圈/边缘箭头。
+- **布局**（v9.50）：`GRID.OFFSET_Y=96`（原 160），敌人区 y=96~768，城墙 y=768，玩家 row 12.7。顶部只留 60px HUD；简报面板在 y=118（临时 2.8s）。
 - **BOSS**：10 个（boss.json），技能 summon/speedBurst/roar/rangedAttack + **狂暴**（v9.18：存活 6 分钟触发，**血量触发已禁用**（hpTriggerPct=null），无敌+×2 速 10s，每场一次）+ **环境效果 9/10**（v9.40：darkFog 弹速×0.55~0.7 / solarFlare 墙灼烧 / empField CD×1.2~1.3，死亡解除；gluttony 无环境=首个 BOSS 新手梯度）+ 免疫/弱点表全配。
 - **宝石**：7 品质（白→至尊）数值定档无随机；通用 20 词条+部位专属 13 词条（minQuality 门槛）；3 同词条同品质→升档合成；**洗练**（v9.40：仅红/至尊，`rerollAffix` 等权池含专属、排除当前词条，锻造石 20）；战力=攻击力聚合 `gemPower`（攻击 1:1/伤害%×1/暴击 1%≈3.5/秒杀 200/头选 250；**防御不计战力**，单开 `gemSurvival`）。
 - **装备**：6 部位×7 品质×品阶；词条洗练（锻造石 10/次）；合成 3 同部位同品质→升档；部位强化 Lv10 槽位继承。词条池 14 条：7 条管线词条（攻击/暴击/暴伤/所有伤害/防线血量）+ 7 条 special（六系元素/枪械/对负面怪/对高血怪，v9.47 起经 `getSpecials` 并入 `gemSpecials` 生效）。

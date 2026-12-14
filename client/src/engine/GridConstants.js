@@ -3,7 +3,9 @@ export const GRID = {
   ROWS: 12, // 敌人活动区 12 行；城墙在 row 12（GRID.ROWS）
   CELL_SIZE: 56,
   OFFSET_X: 46,
-  OFFSET_Y: 160,
+  // v9.50：160→96。原顶部留 160px 给 HUD+简报，但简报 2.8s 就淡出，常驻只有 60px HUD。
+  // 下移后城墙从 y=832 → 768，底部玩家/技能栏区域多出 64px。
+  OFFSET_Y: 96,
 };
 
 export const GAME_WIDTH = 540;

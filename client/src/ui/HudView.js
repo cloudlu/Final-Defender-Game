@@ -1,6 +1,7 @@
 import { GRID, GAME_WIDTH } from '../engine/GridConstants.js';
 import { audio as audioSystem } from './AudioSystem.js';
 import { UiSkin } from './UiSkin.js';
+import { FONT_ROUND } from './FontKit.js';
 
 /**
  * HudView: 顶部资源条 + 墙血条 + 暂停/倍速按钮 + 出波倒计时。
@@ -18,10 +19,10 @@ export class HudView {
 
     // 顶部资源条（皮肤化：圆角+描边+高光）
     UiSkin.panel(this.scene, GAME_WIDTH / 2, 16, GAME_WIDTH - 12, 32, { fill: 0x131a2c, border: 0x3d5a8a });
-    this.goldText = this.scene.add.text(14, 8, '', { fontSize: '14px', fill: '#ffd700', fontFamily: 'Arial', fontStyle: 'bold' }).setDepth(101);
-    this.livesText = this.scene.add.text(110, 8, '', { fontSize: '14px', fill: '#ff4444', fontFamily: 'Arial', fontStyle: 'bold' }).setDepth(101);
-    this.waveText = this.scene.add.text(200, 8, '', { fontSize: '14px', fill: '#00ccff', fontFamily: 'Arial', fontStyle: 'bold' }).setDepth(101);
-    this.scoreText = this.scene.add.text(290, 8, '', { fontSize: '14px', fill: '#88ff88', fontFamily: 'Arial', fontStyle: 'bold' }).setDepth(101);
+    this.goldText = this.scene.add.text(14, 8, '', { fontSize: '14px', fill: '#ffd700', fontFamily: FONT_ROUND, fontStyle: 'bold' }).setDepth(101);
+    this.livesText = this.scene.add.text(110, 8, '', { fontSize: '14px', fill: '#ff4444', fontFamily: FONT_ROUND, fontStyle: 'bold' }).setDepth(101);
+    this.waveText = this.scene.add.text(200, 8, '', { fontSize: '14px', fill: '#00ccff', fontFamily: FONT_ROUND, fontStyle: 'bold' }).setDepth(101);
+    this.scoreText = this.scene.add.text(290, 8, '', { fontSize: '14px', fill: '#88ff88', fontFamily: FONT_ROUND, fontStyle: 'bold' }).setDepth(101);
 
     // 控制按钮组（顶栏内，右侧紧凑排列）：⏸ 倍速 🔊
     const ctrlY = 16;
@@ -38,7 +39,7 @@ export class HudView {
 
     this.speedBtn = this.scene.add.circle(GAME_WIDTH - 58, ctrlY, 13, 0x2a3a5a).setDepth(101);
     this.speedBtn.setStrokeStyle(1, 0x556688);
-    this.speedBtnText = this.scene.add.text(GAME_WIDTH - 58, ctrlY, '1x', { fontSize: '9px', fill: '#ffffff', fontFamily: 'Arial' }).setOrigin(0.5).setDepth(102);
+    this.speedBtnText = this.scene.add.text(GAME_WIDTH - 58, ctrlY, '1x', { fontSize: '9px', fill: '#ffffff', fontFamily: FONT_ROUND }).setOrigin(0.5).setDepth(102);
     this.speedBtn.setInteractive({ useHandCursor: true });
     this.speedBtn.on('pointerdown', (p) => {
       p.event.stopPropagation();
@@ -72,7 +73,7 @@ export class HudView {
 
     // 出波倒计时（顶栏下方独立位置，不与技能栏抢右上）
     this.waveCountdownText = this.scene.add.text(GAME_WIDTH / 2, 44, '', {
-      fontSize: '16px', fill: '#ffaa00', fontFamily: 'Arial', fontStyle: 'bold',
+      fontSize: '16px', fill: '#ffaa00', fontFamily: FONT_ROUND, fontStyle: 'bold',
       stroke: '#000000', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(102);
 

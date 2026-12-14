@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EffectsLayer, cssToHex, BLEND_ADD } from './EffectsLayer.js';
+import { FONT_ROUND } from './FontKit.js';
 
 /** 最小 mock scene：记录 add 的对象与 tween/time 事件；支持手动触发 tween onComplete 和 delayedCall */
 function makeScene() {
@@ -29,7 +30,10 @@ function makeScene() {
   };
   const scene = {
     add: {
-      circle: mk, ellipse: mk, rectangle: mk, triangle: mk, line: mk, container: mk, star: mk,
+      circle: mk, ellipse: mk, rectangle: mk, triangle: mk, line: mk, arc: mk,
+      // container 支持可选 children 数组（v9.49 badge 打包用法：add.container(0, 0, [bg, text])）
+      container: (x, y, children) => { const o = mk(); o.x = x; o.y = y; if (Array.isArray(children)) for (const c of children) o.add(c); return o; },
+      star: mk,
       text: (x, y, str, style) => { const o = mk(); o.x = x; o.y = y; o.text = str; o.style = style; return o; },
       graphics: mkGraphics,
     },
@@ -134,6 +138,73 @@ describe('EffectsLayer v9.23 打击感强化', () => {
     expect(objs[0].destroyed).toBe(false);
     fx.update(0.45);
     expect(objs[0].destroyed).toBe(true);
+  });
+
+  // ---- v9.49 Q 版强反馈 ----
+  it('floatingText badge：用 container 打包（底+字），root 位置正确，字体为 FONT_ROUND', () => {
+    const { scene, objs } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.floatingText(100, 200, '999', '#ff5a5a', 26, { badge: true, pop: true, popScale: 2.4 });
+    const root = fx.floatingTexts[0].text;
+    expect(root.list.length).toBe(2); // bg + text
+    expect(root.x).toBe(100); expect(root.y).toBe(200);
+    expect(root.scaleX).toBe(2.4);
+    const txt = root.list[1];
+    expect(txt.style.fontFamily).toBe(FONT_ROUND);
+    expect(txt.style.strokeThickness).toBe(4); // pop 时描边加粗
+    // 子对象坐标归零（相对 container）
+    expect(txt.x).toBe(0); expect(root.list[0].x).toBe(0);
+  });
+
+  it('floatingText 无 badge：单文本直接挂场景，仍是 FONT_ROUND（旧调用也吃到圆润字体）', () => {
+    const { scene, objs } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.floatingText(100, 200, '123', '#fff', 10);
+    expect(objs.length).toBe(1);
+    expect(fx.floatingTexts[0].text).toBe(objs[0]);
+    expect(objs[0].style.fontFamily).toBe(FONT_ROUND);
+  });
+
+  it('floatingText rise：自定义上飘速度（致死 70 比默认 28 快）', () => {
+    const a = makeScene(); const fa = new EffectsLayer(a.scene);
+    fa.floatingText(100, 200, '5', '#fff', 16);
+    const b = makeScene(); const fb = new EffectsLayer(b.scene);
+    fb.floatingText(100, 200, '5', '#fff', 26, { rise: 70 });
+    fa.update(0.1); fb.update(0.1);
+    expect(200 - fa.floatingTexts[0].text.y).toBeCloseTo(2.8, 3);
+    expect(200 - fb.floatingTexts[0].text.y).toBeCloseTo(7, 3);
+  });
+
+  // ---- v9.50 出场预警 ----
+  it('spawnWarn burrow/summon/airdrop：各建一个扩圈 tween（radius 4→26），summon 额外有 ⚠ 图标 + 第二圈', () => {
+    for (const kind of ['burrow', 'summon', 'airdrop']) {
+      const { scene, tweens, objs } = makeScene();
+      const fx = new EffectsLayer(scene);
+      fx.spawnWarn(100, 200, kind, 600);
+      const ringTweens = tweens.filter(t => t.r === 26);
+      expect(ringTweens.length, kind).toBe(1);
+      expect(ringTweens[0].duration).toBe(600);
+      expect(ringTweens[0].targets.r).toBe(4); // 从 4 起扩（proxy 对象，真机用 setRadius 重绘）
+      if (kind === 'summon') {
+        expect(tweens.length).toBe(3); // 主圈 + ⚠ 脉冲 + 第二圈
+        expect(objs.some(o => o.text === '⚠')).toBe(true);
+      } else if (kind === 'burrow') {
+        expect(tweens.length).toBe(2); // 扩圈 + 中心土包
+      } else {
+        expect(tweens.length).toBe(1); // airdrop 只有落点圈
+      }
+    }
+  });
+
+  it('spawnWarn side：不建圈，建边缘光带 + 箭头（文字），随 tween 淡出', () => {
+    const { scene, tweens, objs } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.spawnWarn(100, 200, 'side', 700, true);
+    expect(tweens.some(t => t.r)).toBe(false);
+    const arrow = objs.find(o => o.text === '▶');
+    expect(arrow).toBeTruthy();
+    expect(tweens[0].targets).toContain(arrow);
+    expect(tweens[0].duration).toBe(700);
   });
 
   it('fireZone：持续生成火苗，stop() 后停止并清理', () => {

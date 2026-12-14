@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { EnemyRenderer, ENEMY_DEFS } from './EnemyRenderer.js';
+import { QC } from './FontKit.js';
 import enemiesData from '../data/enemies.json';
 import bossesData from '../data/boss.json';
 
@@ -8,7 +9,7 @@ function makeScene() {
   const tweens = [];
   const mk = () => {
     const o = { x: 0, y: 0, angle: 0, alpha: 1, visible: true, scaleX: 1, scaleY: 1, list: [], __strokes: [] };
-    for (const m of ['setOrigin', 'setDepth', 'setAlpha', 'setAngle', 'setScale', 'setPosition', 'setX', 'setY', 'setSize', 'setVisible', 'setTint']) o[m] = (...a) => { if (m === 'setX') o.x = a[0]; if (m === 'setY') o.y = a[0]; if (m === 'setAngle') o.angle = a[0]; if (m === 'setScale') { o.scaleX = a[0]; o.scaleY = a[1] ?? a[0]; } if (m === 'setSize') { o.width = a[0]; o.height = a[1]; } if (m === 'setVisible') o.visible = a[0]; return o; };
+    for (const m of ['setOrigin', 'setDepth', 'setAlpha', 'setAngle', 'setScale', 'setPosition', 'setX', 'setY', 'setSize', 'setVisible', 'setTint']) o[m] = (...a) => { if (m === 'setX') o.x = a[0]; if (m === 'setY') o.y = a[0]; if (m === 'setAngle') o.angle = a[0]; if (m === 'setAlpha') o.alpha = a[0]; if (m === 'setScale') { o.scaleX = a[0]; o.scaleY = a[1] ?? a[0]; } if (m === 'setSize') { o.width = a[0]; o.height = a[1]; } if (m === 'setVisible') o.visible = a[0]; return o; };
     o.setFillStyle = (c) => { o.fill = c; return o; };
     o.setStrokeStyle = (...a) => { o.__strokes.push(a); return o; };
     o.add = (c) => { o.list.push(c); return o; };
@@ -19,8 +20,10 @@ function makeScene() {
     add: {
       circle: mk, ellipse: mk, rectangle: (x, y, w, h, ...rest) => { const o = mk(); o.x = x; o.y = y; o.width = w; o.height = h; return o; },
       triangle: mk, line: mk, container: () => mk(), arc: mk,
+      // graphics：需要 lineStyle/lineBetween 等链式方法（v9.50 空降伞绳）
+      graphics: () => { const o = mk(); for (const m of ['lineStyle', 'lineBetween', 'fillStyle', 'fillCircle', 'fillRect', 'fillTriangle', 'fillRoundedRect', 'strokeRoundedRect', 'clear']) o[m] = () => o; return o; },
       text: (x, y, str) => { const o = mk(); o.x = x; o.y = y; o.text = String(str ?? ''); return o; },
-      graphics: mk, image: mk,
+      image: mk,
     },
     tweens: { add: (cfg) => { tweens.push(cfg); return {}; } },
     time: { addEvent: (cfg) => ({ remove() {} }), delayedCall: (_m, fn) => { fn(); return { remove() {} }; } },
@@ -56,7 +59,7 @@ describe('EnemyRenderer v9.27 躯干烘焙', () => {
     expect(key).toMatch(/^enemy_torso_zombie_/);
     expect(s.torsoImg.textureKey).toBe(key);
     expect(drawn.length).toBe(1);
-    expect(drawn[0].w).toBe(Math.ceil(13 * 3.0));
+    expect(drawn[0].w).toBe(Math.ceil(13 * 3.4)); // v9.49 Q 版：头放大后烘焙画布 3.0→3.4
     // 躯干层被销毁（图元不再占 draw call）
     expect(drawn[0].obj.destroyed).toBe(true);
   });
@@ -284,12 +287,105 @@ describe('EnemyRenderer v9.23 程序化造型', () => {
     const e = mkEnemy('enemy_basic', { hp: 100, maxHp: 100 });
     r.sync([e], 0);
     const s = r.sprites[0];
-    expect(s.hpBar.fillColor).toBe(0x44ff44);
+    expect(s.hpBar.fillColor).toBe(QC.hpHigh);
     e.hp = 50; r.sync([e], 16);
-    expect(s.hpBar.fillColor).toBe(0xffcc44);
+    expect(s.hpBar.fillColor).toBe(QC.hpMid);
     e.hp = 20; r.sync([e], 32);
-    expect(s.hpBar.fillColor).toBe(0xff4444);
+    expect(s.hpBar.fillColor).toBe(QC.hpLow);
     expect(s.hpBar.width).toBeCloseTo(22 * 0.2, 5);
+  });
+
+  it('v9.49 受击弹动：hitFlash 上升沿触发 bodyGroup 1.28→1 弹回 tween；持续期间不重复触发', () => {
+    const { scene, tweens } = makeScene();
+    const r = new EnemyRenderer(scene);
+    const e = mkEnemy('enemy_basic');
+    r.sync([e], 0);
+    const s = r.sprites[0];
+    e.hitFlash = 1; r.sync([e], 16);
+    const pops = tweens.filter(t => t.targets === s.bodyGroup && t.scaleX === 1);
+    expect(pops.length).toBe(1);
+    expect(s.bodyGroup.scaleX).toBe(1.28);
+    expect(pops[0].ease).toBe('Back.Out');
+    // 下一帧 hitFlash 仍 >0（0.8）：不重复建 tween
+    e.hitFlash = 0.8; r.sync([e], 32);
+    expect(tweens.filter(t => t.targets === s.bodyGroup && t.scaleX === 1).length).toBe(1);
+    // 衰减到 0 再受击：再次触发
+    e.hitFlash = 0; r.sync([e], 48);
+    e.hitFlash = 1; r.sync([e], 64);
+    expect(tweens.filter(t => t.targets === s.bodyGroup && t.scaleX === 1).length).toBe(2);
+  });
+
+  // ---- v9.50 出场动画视觉 ----
+  /** 与 Enemy.beginSpawnAnim 产生的形状一致（测试用纯对象，避免依赖真实 Enemy） */
+  const mkSpawn = (type, progress = 0, extra = {}) => ({
+    type, progress, timer: 0.5, duration: 0.5, targetCol: 4, targetRow: 3, fromCol: type === 'side' ? -1.5 : 4, fromRow: 3, ...extra,
+  });
+
+  it('burrow 出场：首帧生成 6 颗土粒 tween + bodyGroup 缩放/位移/透明随进度变化；结束后复原并清理', () => {
+    const { scene, tweens } = makeScene();
+    const r = new EnemyRenderer(scene);
+    const e = mkEnemy('enemy_basic', { spawnAnim: mkSpawn('burrow', 0) });
+    r.sync([e], 0);
+    const s = r.sprites[0];
+    const dirt = tweens.filter(t => t.duration >= 380 && t.alpha === 0);
+    expect(dirt.length).toBe(6);
+    expect(s.bodyGroup.scaleX).toBeLessThan(0.6); // 刚开始很小
+    expect(s.bodyGroup.alpha).toBeLessThan(0.5);
+    expect(s.bodyGroup.y).toBeGreaterThan(5); // 从下方升起
+    // 半程
+    e.spawnAnim.progress = 0.5;
+    r.sync([e], 16);
+    expect(s.bodyGroup.scaleX).toBeGreaterThan(0.6);
+    expect(tweens.filter(t => t.duration >= 380 && t.alpha === 0).length).toBe(6); // 不重复生成
+    // 结束：复原
+    e.spawnAnim = null;
+    r.sync([e], 32);
+    expect(s.spawnFx).toBeNull();
+    expect(s.bodyGroup.scaleX).toBe(1);
+    expect(s.bodyGroup.alpha).toBe(1);
+    expect(s.bodyGroup.y).toBe(0);
+  });
+
+  it('summon 出场：红色土粒；bodyGroup scale 从 ~0 弹到 1', () => {
+    const { scene, tweens } = makeScene();
+    const r = new EnemyRenderer(scene);
+    const e = mkEnemy('enemy_basic', { spawnAnim: mkSpawn('summon', 0) });
+    r.sync([e], 0);
+    const s = r.sprites[0];
+    expect(s.bodyGroup.scaleX).toBeLessThan(0.1);
+    const dirt = tweens.filter(t => t.duration >= 380 && t.alpha === 0);
+    expect(dirt.length).toBe(6);
+    e.spawnAnim.progress = 1;
+    r.sync([e], 16);
+    expect(s.bodyGroup.scaleX).toBeGreaterThan(0.9);
+    expect(s.bodyGroup.scaleX).toBeLessThan(1.3); // easeOutBack 过冲有限
+  });
+
+  it('airdrop 出场：挂一把伞（arc + graphics）进 container，落地前淡出；结束后销毁', () => {
+    const { scene } = makeScene();
+    const r = new EnemyRenderer(scene);
+    const e = mkEnemy('enemy_basic', { spawnAnim: mkSpawn('airdrop', 0) });
+    r.sync([e], 0);
+    const s = r.sprites[0];
+    expect(s.spawnFx.length).toBe(2);
+    expect(s.container.list.length).toBeGreaterThanOrEqual(2);
+    e.spawnAnim.progress = 0.95; // 最后 15%
+    r.sync([e], 16);
+    expect(s.spawnFx[0].alpha).toBeLessThan(0.5);
+    e.spawnAnim = null;
+    r.sync([e], 32);
+    expect(s.spawnFx).toBeNull();
+  });
+
+  it('side 出场：拖尾挂在 container 内，bodyGroup 不做变换', () => {
+    const { scene } = makeScene();
+    const r = new EnemyRenderer(scene);
+    const e = mkEnemy('enemy_flyer', { spawnAnim: mkSpawn('side', 0.3) });
+    r.sync([e], 0);
+    const s = r.sprites[0];
+    expect(s.spawnFx.length).toBe(1);
+    expect(s.bodyGroup.scaleX).toBe(1);
+    expect(s.bodyGroup.alpha).toBe(1);
   });
 
   it('未知 configId 回退 basic 配方不炸', () => {

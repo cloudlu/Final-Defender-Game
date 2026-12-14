@@ -53,4 +53,9 @@ export default [
     files: ['client/**/*.cjs'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'commonjs', globals: { ...globals.node } },
   },
+  // ESM 工具脚本（client/tools/*.mjs，如 visual-check.mjs 实机截图）：Node globals + browser（page.evaluate 回调里用 window）
+  {
+    files: ['client/tools/**/*.mjs'],
+    languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: { ...globals.node, ...globals.browser } },
+  },
 ];

@@ -20,7 +20,7 @@ function makeScene({ image = false } = {}) {
   };
   const scene = {
     add: { circle: mk, ellipse: mk, rectangle: mk, triangle: mk, line: mk, arc: mk, container: mk,
-      graphics: () => { const o = mk(); for (const m of ['fillStyle', 'fillRect', 'lineStyle', 'lineBetween', 'fillRoundedRect', 'strokeRoundedRect', 'fillCircle']) o[m] = () => o; return o; } },
+      graphics: () => { const o = mk(); for (const m of ['fillStyle', 'fillRect', 'lineStyle', 'lineBetween', 'fillRoundedRect', 'strokeRoundedRect', 'fillCircle', 'fillTriangle']) o[m] = () => o; return o; } },
     cameras: { main: { width: 540, height: 960 } },
     tweens: { add: () => ({}) },
     time: { now: 0, delayedCall: (_m, fn) => { timers.push(fn); return { remove() {} }; } },

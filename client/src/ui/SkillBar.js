@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_WIDTH } from '../engine/GridConstants.js';
 import { SKILL_COLORS } from './EffectsLayer.js';
+import { FONT_ROUND } from './FontKit.js';
 
 /**
  * SkillBar: 右上角竖排技能图标，只显示已解锁技能。
@@ -46,7 +47,7 @@ export class SkillBar {
     g.lineStyle(1, 0x5577aa, 1);
     g.strokeRoundedRect(tx, ty, w, h, 8);
     const txt = this.scene.add.text(tx + 10, ty + 8, this._tooltipFor(skill), {
-      fontSize: '12px', fill: '#ddeeff', fontFamily: 'Arial', lineSpacing: 4,
+      fontSize: '12px', fill: '#ddeeff', fontFamily: FONT_ROUND, lineSpacing: 4,
     }).setDepth(301);
     this.tooltip = { g, txt };
   }
@@ -82,21 +83,21 @@ export class SkillBar {
       // 被动标识：右下角小"被"字
       if (isPassive) {
         this.scene.add.text(x + 11, y + 10, '被', {
-          fontSize: '7px', fill: '#8899aa', fontFamily: 'Arial',
+          fontSize: '7px', fill: '#8899aa', fontFamily: FONT_ROUND,
         }).setOrigin(0.5).setDepth(103);
       }
       // 等级徽章（Lv1 不显示）
       let lvText = null;
       if (skill.level > 1) {
         lvText = this.scene.add.text(x + 10, y - 8, `${skill.level}`, {
-          fontSize: '8px', fill: '#ffdd44', fontFamily: 'Arial', fontStyle: 'bold',
+          fontSize: '8px', fill: '#ffdd44', fontFamily: FONT_ROUND, fontStyle: 'bold',
           stroke: '#000000', strokeThickness: 2,
         }).setOrigin(0.5).setDepth(103);
       }
       const cdWedge = this.scene.add.arc(x, y, 16, 0, 360, 14, 0x000000, 0.65).setDepth(104);
       cdWedge.setVisible(false);
       const cdText = this.scene.add.text(x, y, '', {
-        fontSize: '13px', fill: '#ffffff', fontFamily: 'Arial', fontStyle: 'bold',
+        fontSize: '13px', fill: '#ffffff', fontFamily: FONT_ROUND, fontStyle: 'bold',
         stroke: '#000000', strokeThickness: 2,
       }).setOrigin(0.5).setDepth(105);
       const readyRing = this.scene.add.circle(x, y, 19, SKILL_COLORS[skill.id] || 0xffffff, 0).setDepth(103);

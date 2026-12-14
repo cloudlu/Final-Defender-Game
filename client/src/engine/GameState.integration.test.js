@@ -348,6 +348,151 @@ describe('GameState integration with real config data', () => {
     expect(misses).toBeLessThan(140);
   });
 
+  // ---- v9.50 出场方式多样化 ----
+  describe('v9.50 出场动画', () => {
+    /** 固定序列 rng：按调用顺序返回 seq 里的值，用尽后重复最后一个 */
+    const seqRng = (...seq) => { let i = 0; return { next: () => seq[Math.min(i++, seq.length - 1)] }; };
+    const basic = enemiesData.find(c => c.id === 'enemy_basic');
+    const flyer = enemiesData.find(c => c.id === 'enemy_flyer');
+
+    it('出场中的敌人：_hitEnemy / _damageEnemy 都返回 missed，不掉血', () => {
+      const state = createGame();
+      const e = new Enemy(basic, 4, 3, 1.0);
+      e.beginSpawnAnim('burrow');
+      state.enemies.push(e);
+      const hp0 = e.hp;
+      const r1 = state._hitEnemy(e, 30, { skill: 'attack' });
+      expect(r1.missed).toBe(true);
+      expect(r1.applied ?? 0).toBe(0);
+      const r2 = state._damageEnemy(e, 30, { skillId: 'attack' });
+      expect(r2.missed).toBe(true);
+      expect(r2.killed).toBe(false);
+      expect(e.hp).toBe(hp0);
+      // 出场结束后可被击中
+      e.update(1);
+      expect(e.spawnDone).toBe(true);
+      const r3 = state._hitEnemy(e, 30, { skill: 'attack' });
+      expect(r3.missed).toBe(false);
+      expect(e.hp).toBeLessThan(hp0);
+    });
+
+    it('_applySpawnStyle 地面怪：r<0.45 顶部无动画', () => {
+      const state = createGame();
+      state.rng = seqRng(0.1);
+      const e = new Enemy(basic, 4, 0, 1.0);
+      state._applySpawnStyle(e);
+      expect(e.spawnAnim).toBeNull();
+      expect(e.spawnDone).toBe(true);
+      expect(e.row).toBe(0);
+      expect(state.events.filter(ev => ev.type === 'spawnWarn')).toHaveLength(0);
+    });
+
+    it('_applySpawnStyle 地面怪：0.45≤r<0.75 钻地（row 1~3，spawnWarn kind=burrow）', () => {
+      const state = createGame();
+      state.rng = seqRng(0.5, 0.5); // r=0.5 → 钻地；row = 1 + 0.5*2 = 2
+      const e = new Enemy(basic, 4, 0, 1.0);
+      state._applySpawnStyle(e);
+      expect(e.spawnAnim?.type).toBe('burrow');
+      expect(e.row).toBeCloseTo(2, 5);
+      expect(e.isTargetable()).toBe(false);
+      const warn = state.events.find(ev => ev.type === 'spawnWarn');
+      expect(warn.kind).toBe('burrow');
+      expect(warn.x).toBe(4); expect(warn.y).toBeCloseTo(2, 5);
+      expect(warn.duration).toBe(0.55);
+    });
+
+    it('_applySpawnStyle 地面怪：r≥0.75 空降（row 1~2.5，从上方 2.2 格飘下）', () => {
+      const state = createGame();
+      state.rng = seqRng(0.9, 0.5); // r=0.9 → 空降；row = 1 + 0.5*1.5 = 1.75
+      const e = new Enemy(basic, 4, 0, 1.0);
+      state._applySpawnStyle(e);
+      expect(e.spawnAnim?.type).toBe('airdrop');
+      expect(e.spawnAnim.targetRow).toBeCloseTo(1.75, 5);
+      expect(e.row).toBeCloseTo(1.75 - 2.2, 5); // 当前显示位置在目标上方
+      const warn = state.events.find(ev => ev.type === 'spawnWarn');
+      expect(warn.kind).toBe('airdrop');
+      expect(warn.y).toBeCloseTo(1.75, 5); // 预警画在落点
+    });
+
+    it('_applySpawnStyle 飞行怪：80% 侧飞（从屏幕外飞入，kind=side 带方向）；20% 顶部', () => {
+      const state = createGame();
+      state.rng = seqRng(0.3, 0.0, 0.2); // r=0.3<0.8 → 侧飞；fromLeft: 0.0<0.5 → 左；高度 0.5+0.2*2.5=1.0
+      const e = new Enemy(flyer, 5, 0, 1.0);
+      state._applySpawnStyle(e);
+      expect(e.spawnAnim?.type).toBe('side');
+      expect(e.col).toBe(-1.5);
+      expect(e.spawnAnim.targetCol).toBe(5);
+      expect(e.row).toBeCloseTo(1.0, 5);
+      const warn = state.events.find(ev => ev.type === 'spawnWarn');
+      expect(warn.kind).toBe('side');
+      expect(warn.fromLeft).toBe(true);
+      // 20% 分支：顶部
+      state.rng = seqRng(0.9);
+      const e2 = new Enemy(flyer, 5, 0, 1.0);
+      state._applySpawnStyle(e2);
+      expect(e2.spawnAnim).toBeNull();
+      expect(e2.col).toBe(5);
+    });
+
+    it('_applySpawnStyle 精英：固定预警圈召唤（row 1~3，kind=summon）', () => {
+      const state = createGame();
+      state.rng = seqRng(0.1); // 精英不看 r
+      const e = new Enemy(basic, 3, 0, 1.0);
+      e.elite = true;
+      state._applySpawnStyle(e);
+      expect(e.spawnAnim?.type).toBe('summon');
+      expect(e.row).toBeCloseTo(1 + 0.1 * 2, 5);
+      expect(state.events.find(ev => ev.type === 'spawnWarn').kind).toBe('summon');
+    });
+
+    it('_spawnMinion（BOSS 召唤）：走 summon 出场 + spawnWarn 事件', () => {
+      const state = createGame();
+      state.rng = seqRng(0.5);
+      state._spawnMinion('enemy_basic');
+      const m = state.enemies[0];
+      expect(m.spawnAnim?.type).toBe('summon');
+      expect(m.isTargetable()).toBe(false);
+      expect(state.events.some(ev => ev.type === 'spawnWarn' && ev.kind === 'summon')).toBe(true);
+    });
+
+    it('行程平衡：钻地/空降/召唤的出发行 ≤ 3（普通僵尸 1.5 格/s 到墙 ≥ 6s，比顶部 8s 至多少 25%）', () => {
+      const state = createGame();
+      // 扫一遍 row 随机值的上界
+      for (const [r, kind] of [[0.5, 'burrow'], [0.99, 'airdrop']]) {
+        state.rng = seqRng(r, 0.999999); // row 随机取上界
+        const e = new Enemy(basic, 4, 0, 1.0);
+        state._applySpawnStyle(e);
+        const target = e.spawnAnim.targetRow ?? e.row;
+        expect(target, kind).toBeLessThanOrEqual(3.0001);
+        expect(target, kind).toBeGreaterThanOrEqual(1);
+      }
+      state.rng = seqRng(0, 0.999999);
+      const el = new Enemy(basic, 4, 0, 1.0);
+      el.elite = true;
+      state._applySpawnStyle(el);
+      expect(el.row).toBeLessThanOrEqual(3.0001);
+    });
+
+    it('真实 spawn 流程：startWave 后生成的敌人至少部分带出场动画，且出场中不被自动攻击打死', () => {
+      const state = createGame();
+      state.startWave();
+      state.waveManager.spawnQueue.length = 0;
+      const cfg = enemiesData.find(c => c.id === 'enemy_basic');
+      // 直接入队 6 只，r 全部走"钻地"分支
+      state.rng = seqRng(0.5, 0.3);
+      for (let i = 0; i < 6; i++) {
+        const e = new Enemy(cfg, 1 + i, 0, 1.0);
+        state._applySpawnStyle(e);
+        state.enemies.push(e);
+      }
+      const hpBefore = state.enemies.map(e => e.hp);
+      for (let i = 0; i < 10; i++) state.update(1 / 60); // 0.17s < 0.55s 出场时长
+      state.enemies.forEach((e, i) => expect(e.hp).toBe(hpBefore[i]));
+      for (let i = 0; i < 60; i++) state.update(1 / 60); // 再 1s：全部落地
+      state.enemies.forEach(e => expect(e.spawnDone).toBe(true));
+    });
+  });
+
   it('loot is stored into forge inventory AT PICKUP time (container model)', () => {
     // 回归 v6.5/v7.2：拾取即入仓（属性容器），中途退出不丢装备
     const forgeSave = { inventory: [], nextUid: 1, forgeLevels: {}, forgeStones: 0, gunResearch: { level: 0 } };

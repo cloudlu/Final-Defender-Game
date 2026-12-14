@@ -143,7 +143,7 @@ export class GameState {
         });
       } else {
         // 自动射击路径：弹道技锁定最近敌人
-        const targets = this.enemies.filter(e => e.alive).sort((a, b) => b.row - a.row);
+        const targets = this.enemies.filter(e => e.isTargetable()).sort((a, b) => b.row - a.row);
         if (targets.length > 0) {
           const target = targets[0];
           this._createProjectile(skillId, this.player.x, this.player.y, target.col, target.row, {
@@ -219,7 +219,7 @@ export class GameState {
       this.events.push({ type: 'coneEffect', skill: skillId, x: this.player.x, y: this.player.y, tx, ty });
     } else if (result.type === 'guided') {
       // 制导（制导激光/制导电磁）：锁定全场最高 HP 敌人大额伤害
-      const target = this.enemies.filter(e => e.alive).sort((a, b) => b.hp - a.hp)[0];
+      const target = this.enemies.filter(e => e.isTargetable()).sort((a, b) => b.hp - a.hp)[0];
       if (target) {
         const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: target });
         const r = this._hitEnemy(target, damage, { element: skill.element, isCrit, skill: skillId });
@@ -273,7 +273,7 @@ export class GameState {
     } else if (result.type === 'drone') {
       // 无人机：轰炸距离落点最近的敌人（周期性自动施放的定点小爆炸）
       const anchor = this.enemies
-        .filter(e => e.alive)
+        .filter(e => e.isTargetable())
         .sort((a, b) => distanceCells(tx, ty, a.col, a.row) - distanceCells(tx, ty, b.col, b.row))[0];
       const bx = anchor ? anchor.col : tx, by = anchor ? anchor.row : ty;
       for (const e of this.enemies) {
@@ -303,7 +303,7 @@ export class GameState {
     } else if (result.type === 'chain') {
       // 从落点附近最近的敌人起链；落点无敌人则空放（仍播特效）
       const anchor = this.enemies
-        .filter(e => e.alive)
+        .filter(e => e.isTargetable())
         .sort((a, b) => distanceCells(tx, ty, a.col, a.row) - distanceCells(tx, ty, b.col, b.row))[0];
       let cx = tx, cy = ty;
       const hit = new Set();
@@ -317,7 +317,7 @@ export class GameState {
         cx = anchor.col; cy = anchor.row;
         hit.add(anchor.id);
       }
-      const targets = this.enemies.filter(e => e.alive).sort((a, b) => a.row - b.row);
+      const targets = this.enemies.filter(e => e.isTargetable()).sort((a, b) => a.row - b.row);
       let jumped = hit.size;
       for (let i = jumped; i < (skill.chain || 3) && i < targets.length; i++) {
         const enemy = targets.find(t => !hit.has(t.id));
@@ -537,6 +537,7 @@ export class GameState {
    */
   _damageEnemy(enemy, pDamage, { skillId = null, element = null, enemyRow = null, isProc = false } = {}) {
     if (!enemy?.alive) return { damage: 0, isCrit: false, killed: false };
+    if (!enemy.spawnDone) return { damage: 0, isCrit: false, killed: false, missed: true }; // v9.50 出场动画中不可被击中
     const stats = this.getResolvedStats();
     // 弹体伤害已含 stats 乘区；还原成技能基础值交给 _rollDamageWithCrit 重新吃词条乘区
     const base = pDamage / Math.max(1e-9, stats.damage * (stats.attackMult ?? 1));
@@ -780,6 +781,8 @@ export class GameState {
         enemy.bounty = Math.round(enemy.bounty * 3);
         enemy.wallDamageBonus = (enemy.wallDamageBonus || 0) + 1;
       }
+      // v9.50 出场方式多样化（钻地/侧飞/空降/预警圈召唤）
+      this._applySpawnStyle(enemy);
       this.enemies.push(enemy);
     }
 
@@ -867,7 +870,7 @@ export class GameState {
       if (auto && !this._reloading) {
         // 消耗弹药（空匣触发在上方统一处理，换弹时间吃攻速加成）
         this.ammo--;
-        const targets = this.enemies.filter(e => e.alive).sort((a, b) => b.row - a.row);
+        const targets = this.enemies.filter(e => e.isTargetable()).sort((a, b) => b.row - a.row);
         if (targets[0]) {
           const pierceLv = this.player.getPassiveLevel('pierce');
           const multiLv = this.player.getPassiveLevel('multishot');
@@ -981,7 +984,7 @@ export class GameState {
         }
         // 路径碰撞（穿透式：不消失不反弹，只造成伤害；角度弹条件放宽——不再要求 lifespan 判定）
         for (const e of this.enemies) {
-          if (!e.alive || p.hitIds.has(e.id)) continue;
+          if (!e.alive || !e.spawnDone || p.hitIds.has(e.id)) continue;
           const hitOk = p.angleBullet ? true : (p.lifespan !== null && p.lifespan > 0);
           if (hitOk && distanceCells(p.col, p.row, e.col, e.row) < 0.55) {
             p.hitIds.add(e.id);
@@ -1021,7 +1024,7 @@ export class GameState {
       if (p.pierceLeft >= 0 && p.pierceLeft !== undefined) {
         let splitDone = false;
         for (const e of this.enemies) {
-          if (!e.alive || p.hitIds.has(e.id)) continue;
+          if (!e.alive || !e.spawnDone || p.hitIds.has(e.id)) continue;
           if (distanceCells(p.col, p.row, e.col, e.row) < 0.6) {
             p.hitIds.add(e.id);
             // v9.6 分裂：主弹首次命中时溅射（splitGen=0 才触发）
@@ -1147,7 +1150,7 @@ export class GameState {
     }
     if (p.aoe > 0) {
       for (const e of this.enemies) {
-        if (!e.alive) continue;
+        if (!e.alive || !e.spawnDone) continue;
         if (distanceCells(p.col, p.row, e.col, e.row) <= p.aoe) {
           this._damageEnemy(e, p.damage, { skillId: p.skillId, element: p.element || null, isProc: !!p._isProc });
           if (p.effect) this._applyEffect(e, p.effect);
@@ -1209,6 +1212,7 @@ export class GameState {
   /** 统一受击入口：带元素修正（抗性/弱点）、闪避判定、宝石秒杀/传送、至尊质变触发（v9.39） */
   _hitEnemy(enemy, damage, { element = null, isCrit = false, skill = null, isProc = false } = {}) {
     if (!enemy.alive) return { killed: false, missed: false };
+    if (!enemy.spawnDone) return { killed: false, missed: true }; // v9.50 出场动画中不可被击中
     // 弹道闪避（天线僵尸）：只有弹道类技能可被闪避
     const projectileLike = !skill || ['attack', 'thermobaric', 'dryice'].includes(skill);
     if (enemy.dodge > 0 && projectileLike && this.rng.next() < enemy.dodge) {
@@ -1501,7 +1505,52 @@ export class GameState {
   _spawnMinion(enemyId) {
     const cfg = this.enemyConfigs.find(c => c.id === enemyId) || this.enemyConfigs[0];
     const col = 1 + Math.floor(this.rng.next() * (GRID.COLS - 2));
-    this.enemies.push(new Enemy(cfg, col, 0, this._difficultyMult(), this.rng));
+    const m = new Enemy(cfg, col, 0, this._difficultyMult(), this.rng);
+    // v9.50 召唤物走"预警圈召唤"（BOSS 召唤本来就该有仪式感）
+    m.beginSpawnAnim('summon');
+    this.events.push({ type: 'spawnWarn', x: m.col, y: m.row, duration: 0.6, kind: 'summon' });
+    this.enemies.push(m);
+  }
+
+  /**
+   * v9.50 出场方式决策（随机混合，按体型分流）：
+   *   飞行系（fly 行为 / 鱼）→ 80% 侧飞（从屏幕左/右外飞入），20% 顶部
+   *   精英            → 预警圈召唤（先红圈 0.6s，再从圈里冒出）
+   *   地面怪          → 顶部 45% / 钻地 30%（随机出现在第 2~6 行）/ 空降 25%（带伞飘落）
+   * 顶部出场无动画（原行为）；其余在 push 前设置 spawnAnim，并推 spawnWarn 事件给渲染层。
+   */
+  _applySpawnStyle(enemy) {
+    const isFlyer = enemy.behavior?.type === 'fly' || enemy.configId === 'enemy_fish';
+    const r = this.rng.next();
+    if (enemy.elite) {
+      enemy.row = 1 + this.rng.next() * 2; // 精英不在 row 0 顶边出现（预警圈需要落在场地内）；行程平衡见下方钻地注释
+      enemy.beginSpawnAnim('summon', { duration: 0.6 });
+      this.events.push({ type: 'spawnWarn', x: enemy.col, y: enemy.row, duration: 0.6, kind: 'summon' });
+      return;
+    }
+    if (isFlyer) {
+      if (r < 0.8) {
+        const fromLeft = this.rng.next() < 0.5;
+        enemy.row = 0.5 + this.rng.next() * 2.5; // 飞行高度随机
+        enemy.beginSpawnAnim('side', { fromCol: fromLeft ? -1.5 : GRID.COLS + 0.5 });
+        this.events.push({ type: 'spawnWarn', x: enemy.col, y: enemy.row, duration: 0.7, kind: 'side', fromLeft });
+      }
+      return;
+    }
+    if (r < 0.45) return; // 顶部（原行为）
+    if (r < 0.75) {
+      // 钻地：在场地中上部随机行冒出。
+      // 行程平衡：普通僵尸 1.5 格/s，从 row 0 到墙 8s；钻地最多从 row 3 出发 → 6s + 0.55s 出场不可攻击 ≈ 6.55s，
+      // 比顶部只快 ~18%，且预警圈+出场时间让玩家有反应窗口，不至于"突然出现在脸前"。
+      enemy.row = 1 + this.rng.next() * 2; // 1~3
+      enemy.beginSpawnAnim('burrow');
+      this.events.push({ type: 'spawnWarn', x: enemy.col, y: enemy.row, duration: 0.55, kind: 'burrow' });
+    } else {
+      // 空降：带伞从上方飘到目标行（预警圈画在落点 = targetRow，不是当前空中位置）
+      enemy.row = 1 + this.rng.next() * 1.5; // 1~2.5
+      enemy.beginSpawnAnim('airdrop');
+      this.events.push({ type: 'spawnWarn', x: enemy.col, y: enemy.spawnAnim.targetRow, duration: 0.9, kind: 'airdrop' });
+    }
   }
 
   /**

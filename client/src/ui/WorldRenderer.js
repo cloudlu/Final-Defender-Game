@@ -27,53 +27,57 @@ export class WorldRenderer {
 
   drawWall() {
     // 城墙横贯整个画布宽度（全宽防御线），英雄在其后方
+    // v9.49 Q 版化：灰褐石砖 → 暖色奶油积木砖（圆角、粗缝、顶部彩旗）
     const s = this.state;
     const wallY = GRID.OFFSET_Y + s.wallRow * GRID.CELL_SIZE;
     const wallX = 0, wallW = GAME_WIDTH;
     const w = this.scene.add.graphics();
-    // 主体：石砖分层砌筑
-    const wallH = 20;
-    w.fillStyle(0x6b5a42, 1);
-    w.fillRect(wallX, wallY - 4, wallW, wallH);
-    // 砖缝（错缝排列）
-    w.lineStyle(1, 0x4a3e2c, 0.9);
-    for (let row = 0; row < 3; row++) {
-      const yy = wallY - 4 + row * (wallH / 3);
-      w.lineBetween(wallX, yy, wallX + wallW, yy);
-      const offset = row % 2 === 0 ? 0 : 22;
-      for (let bx = wallX + offset; bx < wallX + wallW; bx += 44) {
-        w.lineBetween(bx, yy, bx, yy + wallH / 3);
+    const wallH = 22;
+    // 底影（积木投在草地上）
+    w.fillStyle(0x000000, 0.18);
+    w.fillRoundedRect(wallX, wallY + wallH - 4, wallW, 6, 3);
+    // 主体：奶油色
+    w.fillStyle(0xf4d9a6, 1);
+    w.fillRoundedRect(wallX, wallY - 6, wallW, wallH, 4);
+    // 积木砖：错缝圆角块，每块随机三种暖色之一
+    const brickH = (wallH - 4) / 2;
+    const brickW = 44;
+    const palette = [0xf7c98b, 0xf4d9a6, 0xefb978];
+    for (let row = 0; row < 2; row++) {
+      const yy = wallY - 4 + row * brickH;
+      const offset = row % 2 === 0 ? 0 : brickW / 2;
+      for (let bx = wallX - brickW + offset; bx < wallX + wallW; bx += brickW) {
+        w.fillStyle(palette[(Math.floor((bx + 1000) / brickW) + row) % 3], 1);
+        w.fillRoundedRect(bx + 2, yy + 1.5, brickW - 4, brickH - 3, 3);
       }
     }
-    // 砖面高光/暗部（立体感）
-    w.fillStyle(0xffffff, 0.07);
-    w.fillRect(wallX, wallY - 4, wallW, 3);
-    w.fillStyle(0x000000, 0.25);
-    w.fillRect(wallX, wallY + wallH - 8, wallW, 4);
-    // 城垛（顶部齿状）
-    const merlonW = 16, merlonH = 12;
-    const merlonCount = Math.floor(wallW / (merlonW * 1.5));
+    // 顶部高光
+    w.fillStyle(0xffffff, 0.35);
+    w.fillRoundedRect(wallX, wallY - 6, wallW, 4, 2);
+    // 城垛（圆头齿）
+    const merlonW = 18, merlonH = 12;
+    const merlonCount = Math.floor(wallW / (merlonW * 1.6));
     for (let i = 0; i <= merlonCount; i++) {
-      const mx = wallX + i * (wallW / merlonCount);
-      w.fillStyle(0x7d6a4e, 1);
-      w.fillRoundedRect(mx - merlonW / 2, wallY - merlonH, merlonW, merlonH + 4, 2);
-      w.lineStyle(1, 0x4a3e2c, 1);
-      w.strokeRoundedRect(mx - merlonW / 2, wallY - merlonH, merlonW, merlonH + 4, 2);
-      // 垛口高光
-      w.fillStyle(0xffffff, 0.1);
-      w.fillRect(mx - merlonW / 2 + 1, wallY - merlonH + 1, merlonW - 2, 2);
-    }
-    // 墙面弹痕（随机暗斑）
-    for (let i = 0; i < 14; i++) {
-      w.fillStyle(0x000000, 0.18 + Math.random() * 0.12);
-      w.fillCircle(Math.random() * wallW, wallY + 2 + Math.random() * 10, 2 + Math.random() * 4);
+      const mx = wallX + i * (wallW / merlonCount) + merlonW * 0.3;
+      w.fillStyle(0xf7c98b, 1);
+      w.fillRoundedRect(mx - merlonW / 2, wallY - merlonH - 4, merlonW, merlonH + 4, 5);
+      w.fillStyle(0xffffff, 0.3);
+      w.fillRoundedRect(mx - merlonW / 2 + 2, wallY - merlonH - 2, merlonW - 4, 3, 2);
+      // 彩旗（交替三角旗，挂在新垛上）
+      if (i % 2 === 0) {
+        const flagCols = [0xff6b6b, 0xffd166, 0x4ecdc4, 0xff8fb1];
+        w.fillStyle(flagCols[(i / 2) % 4], 1);
+        w.fillTriangle(mx, wallY - merlonH - 4, mx, wallY - merlonH - 20, mx + 14, wallY - merlonH - 15);
+        w.lineStyle(1, 0x8a6a3a, 1);
+        w.lineBetween(mx, wallY - merlonH - 4, mx, wallY - merlonH - 20);
+      }
     }
     w.setDepth(40);
   }
 
   /**
    * 先锋官（英雄）造型（v9.24）：斗篷法师——身体/披风/头/眼睛/法杖，整体挂 container 随状态动。
-   * 旧实现是"蓝圆+三角帽+散落的眼睛/枪"（眼睛和枪不随身体移动）。
+   * v9.49 Q 版化：头 ×1.45、眼 ×2 带双高光、身体缩短变圆、加腮红、描边加粗——大头娃娃比例。
    */
   drawPlayer() {
     const pos = gridToPixel(this.state.player.x, this.state.player.y);
@@ -82,58 +86,61 @@ export class WorldRenderer {
     this.playerRoot = c;
 
     // 影子
-    P.ellipse(pos.x, pos.y + 14, 24, 7, 0x000000, 0.28).setDepth(78);
-    // 脚下光环（呼吸）
-    this.playerGlow = P.circle(0, 12, 18, 0x4488ff, 0.12).setDepth(79);
+    P.ellipse(pos.x, pos.y + 16, 28, 8, 0x000000, 0.22).setDepth(78);
+    // 脚下光环（呼吸）——v9.50：改成扁椭圆 + 更淡，避免在草地上被读成"一条蓝线"
+    this.playerGlow = P.ellipse(0, 15, 36, 10, 0x66aaff, 0.18).setDepth(79);
     c.add(this.playerGlow);
-    this.scene.tweens.add({ targets: this.playerGlow, scaleX: 1.25, scaleY: 1.25, alpha: 0.04, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.scene.tweens.add({ targets: this.playerGlow, scaleX: 1.15, scaleY: 1.15, alpha: 0.07, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
-    // 披风（在身体后面，随呼吸轻摆）
-    const cape = P.triangle(0, 6, -11, 10, 11, 10, 0x1e3a8a, 1);
-    cape.setStrokeStyle(1.5, 0x14285c);
+    // 披风（在身体后面，随呼吸轻摆）——Q 版：短而宽
+    const cape = P.triangle(0, 8, -14, 12, 14, 12, 0x3b6fe0, 1);
+    cape.setStrokeStyle(2.5, 0x1e3a8a);
     c.add(cape);
     this.playerCape = cape;
 
-    // 身体：长袍（上窄下宽的梯形感用三角+椭圆叠）
-    const body = P.ellipse(0, 2, 18, 22, 0x2f5fd0);
-    body.setStrokeStyle(2, 0x1a3a8a);
+    // 身体：圆滚滚的短袍（Q 版：宽 > 高）
+    const body = P.ellipse(0, 6, 24, 20, 0x4478e8);
+    body.setStrokeStyle(2.5, 0x1e3a8a);
     c.add(body);
     this.playerBody = body;
     // 腰带 + 徽章
-    c.add(P.rectangle(0, 5, 17, 3, 0x14285c));
-    c.add(P.circle(0, 5, 2.2, 0xffcc44));
+    c.add(P.rectangle(0, 9, 22, 3.5, 0x1e3a8a));
+    c.add(P.circle(0, 9, 2.6, 0xffd23f));
     // 胸前 V 领高光
-    c.add(P.triangle(0, -5, -4, -8, 4, -8, 0x6a9aff, 0.8));
+    c.add(P.triangle(0, -1, -5, -4, 5, -4, 0x7aa6ff, 0.85));
 
-    // 头
-    const head = P.circle(0, -13, 9, 0xf2d4b0);
-    head.setStrokeStyle(1.5, 0xb89068);
+    // 头（Q 版：大头，直径 26 ≈ 身高的 1.3 倍）
+    const head = P.circle(0, -16, 13, 0xffe0c2);
+    head.setStrokeStyle(2.5, 0xc89a70);
     c.add(head);
     this.playerHead = head;
     // 兜帽（盖住头顶，露出脸）
-    const hood = P.arc(0, -13, 10.5, 180, 360, false, 0x2f5fd0);
-    hood.setStrokeStyle(2, 0x1a3a8a);
+    const hood = P.arc(0, -16, 15, 180, 360, false, 0x4478e8);
+    hood.setStrokeStyle(2.5, 0x1e3a8a);
     c.add(hood);
-    // 眼睛 + 高光
-    for (const dx of [-3.2, 3.2]) {
-      c.add(P.circle(dx, -13, 1.8, 0x1a2a4a));
-      c.add(P.circle(dx + 0.5, -13.7, 0.7, 0xffffff));
+    // 眼睛（Q 版：大黑豆眼 + 双高光）
+    for (const dx of [-4.8, 4.8]) {
+      c.add(P.circle(dx, -16, 3, 0x1a2a4a));
+      c.add(P.circle(dx + 0.9, -17.2, 1.2, 0xffffff));
+      c.add(P.circle(dx - 0.8, -14.8, 0.6, 0xffffff, 0.8));
     }
-    // 嘴（微笑弧）
-    const mouth = P.arc(0, -10, 2.5, 20, 160, false);
-    mouth.setStrokeStyle(1, 0x8a5a3a);
+    // 腮红
+    for (const dx of [-8.5, 8.5]) c.add(P.ellipse(dx, -12, 4.5, 2.8, 0xff9aa2, 0.55));
+    // 嘴（微笑弧，Q 版：张开的笑）
+    const mouth = P.arc(0, -11, 3.5, 20, 160, false);
+    mouth.setStrokeStyle(1.5, 0xb86a4a);
     c.add(mouth);
 
     // 法杖（右手侧，朝上斜举）——杖身 + 顶端宝石
-    const staff = P.container(8, 0);
-    const rod = P.rectangle(0, 0, 2.5, 30, 0x8a6a3a);
-    rod.setStrokeStyle(1, 0x5a4020);
+    const staff = P.container(11, 0);
+    const rod = P.rectangle(0, 0, 3, 32, 0xa07a44);
+    rod.setStrokeStyle(1.5, 0x6a4a20);
     rod.setAngle(-18);
     staff.add(rod);
-    const gem = glowCircle(this.scene, 4.5, -14.5, 4, 0x66ccff);
-    if (gem.setStrokeStyle) gem.setStrokeStyle(1.5, 0xffffff);
+    const gem = glowCircle(this.scene, 5, -15.5, 5, 0x66ccff);
+    if (gem.setStrokeStyle) gem.setStrokeStyle(2, 0xffffff);
     staff.add(gem);
-    const gemGlow = P.circle(4.5, -14.5, 8, 0x66ccff, 0.3).setBlendMode(BLEND_ADD);
+    const gemGlow = P.circle(5, -15.5, 10, 0x66ccff, 0.3).setBlendMode(BLEND_ADD);
     staff.add(gemGlow);
     c.add(staff);
     this.playerStaff = staff;
@@ -165,10 +172,10 @@ export class WorldRenderer {
     const total = gun?.cooldown || 0.3;
     const justFired = cd > total * 0.75;
     if (justFired && !this._wasFiring) {
-      this.playerStaff.setX(9.5);
+      this.playerStaff.setX(13);
       this._gemFlash(true);
       this.scene.time.delayedCall(70, () => {
-        if (this.playerStaff?.active) this.playerStaff.setX(8);
+        if (this.playerStaff?.active) this.playerStaff.setX(11);
         this._gemFlash(false);
       });
     }

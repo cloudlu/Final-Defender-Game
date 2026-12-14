@@ -61,9 +61,9 @@ export class AmbientLayer {
     mk(GAME_WIDTH * 0.2, GAME_HEIGHT * 0.5, 260, skyTop, 0.12); // 左下角暗部补光
   }
 
-  /** 视差雾带：两条，不同速度/高度，制造深度 */
+  /** 视差雾带：两条，不同速度/高度，制造深度。v9.49 Q 版：白色柔雾（原章节深紫雾在亮背景上显灰） */
   _buildFogBands() {
-    const fogHex = this.theme?.fog ? rgbaToHex(this.theme.fog) : 0x8090c0;
+    const fogHex = 0xffffff;
     for (let i = 0; i < 2; i++) {
       const band = this.scene.add.ellipse(
         GAME_WIDTH * (i === 0 ? 0.3 : 0.75), GAME_HEIGHT * (i === 0 ? 0.40 : 0.30),
@@ -149,10 +149,3 @@ export class AmbientLayer {
 }
 
 function rand(a, b) { return a + Math.random() * (b - a); }
-
-/** 'rgba(90,90,140,0.22)' → 0x5a5a8c */
-function rgbaToHex(str) {
-  const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(String(str || ''));
-  if (!m) return 0x8090c0;
-  return (Number(m[1]) << 16) | (Number(m[2]) << 8) | Number(m[3]);
-}

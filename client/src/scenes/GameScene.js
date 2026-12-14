@@ -6,6 +6,7 @@ import { gridToPixel, pixelToGrid, GRID, GAME_WIDTH, GAME_HEIGHT } from '../engi
 import { UpgradeOverlay } from '../ui/UpgradeOverlay.js';
 import { LevelClearOverlay } from '../ui/LevelClearOverlay.js';
 import { EffectsLayer, SKILL_COLORS } from '../ui/EffectsLayer.js';
+import { QC, FONT_ROUND } from '../ui/FontKit.js';
 import { EnemyRenderer } from '../ui/EnemyRenderer.js';
 import { XpOrbRenderer } from '../ui/XpOrbRenderer.js';
 import { ProjectileRenderer } from '../ui/ProjectileRenderer.js';
@@ -210,17 +211,17 @@ export class GameScene extends Phaser.Scene {
   _showBriefing(level) {
     const { width } = this.cameras.main;
     const c = this.add.container(0, 0).setDepth(450);
-    c.add(this.add.rectangle(GAME_WIDTH / 2, 130, GAME_WIDTH - 40, 110, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
+    c.add(this.add.rectangle(GAME_WIDTH / 2, 118, GAME_WIDTH - 40, 100, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
     const chap = this.chapterManager?.chapterOf(level.levelId);
     const chapTag = this.isEndless ? '' : (chap ? `第 ${chap.id} 章 · ${chap.name} · ` : '');
-    c.add(this.add.text(GAME_WIDTH / 2, 100, `【${chapTag}${level.name}】${level.elite ? ' · 精英难度' : ''}`, {
-      fontSize: '17px', fill: this.isEndless ? '#ff8844' : '#66ccff', fontFamily: 'Arial', fontStyle: 'bold',
+    c.add(this.add.text(GAME_WIDTH / 2, 90, `【${chapTag}${level.name}】${level.elite ? ' · 精英难度' : ''}`, {
+      fontSize: '17px', fill: this.isEndless ? '#ff8844' : '#66ccff', fontFamily: FONT_ROUND, fontStyle: 'bold',
     }).setOrigin(0.5));
     const briefText = (level.brief && !/^第 \d+ 关。?$/.test(level.brief.trim()))
       ? level.brief
       : (chap?.sub || level.brief || ''); // 占位符 brief → 用章节副标题
-    c.add(this.add.text(GAME_WIDTH / 2, 138, briefText, {
-      fontSize: '12px', fill: '#ddddee', fontFamily: 'Arial',
+    c.add(this.add.text(GAME_WIDTH / 2, 126, briefText, {
+      fontSize: '12px', fill: '#ddddee', fontFamily: FONT_ROUND,
       wordWrap: { width: GAME_WIDTH - 100 }, align: 'center',
     }).setOrigin(0.5));
     // 无尽：显示历史最高纪录（有纪录才显示"再创新高"的暗示）
@@ -228,8 +229,8 @@ export class GameScene extends Phaser.Scene {
     const footer = this.isEndless
       ? (best > 0 ? `历史最高：第 ${best} 波 · 每 10 波一个 BOSS` : '没有终点 · 每 10 波一个 BOSS')
       : `共 ${level.totalWaves} 波进攻`;
-    c.add(this.add.text(GAME_WIDTH / 2, 170, footer, {
-      fontSize: '11px', fill: '#888899', fontFamily: 'Arial',
+    c.add(this.add.text(GAME_WIDTH / 2, 152, footer, {
+      fontSize: '11px', fill: '#888899', fontFamily: FONT_ROUND,
     }).setOrigin(0.5));
     this.tweens.add({ targets: c, alpha: 0, delay: 2800, duration: 500, onComplete: () => c.destroy() });
   }
@@ -662,22 +663,34 @@ export class GameScene extends Phaser.Scene {
   routeEvents() {
     for (const ev of this.state.consumeEvents()) {
       switch (ev.type) {
+        case 'spawnWarn': {
+          // v9.50 出场预警：钻地=土堆裂纹圈 / 召唤=红圈脉冲 / 空降=落点虚线圈 / 侧飞=屏幕边缘箭头
+          const pos = gridToPixel(ev.x, ev.y);
+          this.effects.spawnWarn(pos.x, pos.y, ev.kind, ev.duration * 1000, ev.fromLeft);
+          break;
+        }
         case 'hit': {
-          // v9.48：致死一击也显示伤害（此前 !alive 直接 break，一击秒杀的敌人永远看不到数字）。
-          // 位置用事件里敌人的最终格子坐标（敌人已被 filter 掉也能画对位置）。
+          // v9.48：致死一击也显示伤害（此前 !alive 直接 break，一击秒杀的敌人永远看不到数字）。          // 位置用事件里敌人的最终格子坐标（敌人已被 filter 掉也能画对位置）。
+          // v9.49 Q 版强反馈：更大字号 + 深色胶囊底 + 圆润字体；致死飞得更快更高。
           if (!ev.target) break;
           const pos = gridToPixel(ev.target.col, ev.target.row);
           const dmgShown = Math.max(0, Math.round(ev.applied ?? ev.damage));
           const isKill = !!ev.killed;
           const isCrit = !!ev.isCrit;
-          // 普通：白 13px | 暴击：黄 18px 弹跳 停 0.9s | 致死：红 18px 弹跳（最后一击最该被看见）
+          const big = isKill || isCrit;
+          // 普通：白 16px | 暴击：黄 22px 弹跳 停 0.9s | 致死：红 26px 弹跳 停 1s 飞出
           // 秒杀：数字与"☠ 秒杀!"标签（pos.y-22）错开，数字放上方
-          const yOffset = ev.instakill ? -38 : -14;
+          const yOffset = ev.instakill ? -40 : -16;
           this.effects.floatingText(
             pos.x, pos.y + yOffset, `${dmgShown}`,
-            isKill ? '#ff5544' : isCrit ? '#ffff00' : '#ffffff',
-            isKill || isCrit ? 18 : 13,
-            { jitter: 10, pop: isKill || isCrit, duration: isKill || isCrit ? 0.9 : 0.6 }
+            isKill ? QC.dmgKill : isCrit ? QC.dmgCrit : QC.dmgNormal,
+            isKill ? 26 : isCrit ? 22 : 16,
+            {
+              jitter: 10, pop: big, popScale: isKill ? 2.4 : 1.9, badge: true,
+              badgeColor: isKill ? 0x3a0a0a : isCrit ? 0x3a2a00 : 0x1a1020,
+              duration: isKill ? 1.0 : isCrit ? 0.9 : 0.6,
+              rise: isKill ? 70 : isCrit ? 45 : 28,
+            }
           );
           // v9.23：命中冲击（闪光 + 飞溅 + 暴击冲击波/震屏）替代单一火花
           this.effects.hitImpact(pos.x, pos.y, SKILL_COLORS[ev.skill] || 0xffffff, isCrit || (isKill && !ev.instakill));

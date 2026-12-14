@@ -1,4 +1,5 @@
 import { gridToPixel } from '../engine/GridConstants.js';
+import { FONT_ROUND, QC } from './FontKit.js';
 
 /**
  * 敌人造型配方（v9.23 美术升级）。
@@ -80,6 +81,19 @@ export class EnemyRenderer {
         : Math.sin(timeNow / 110 + e.bobOffset) * 1.2; // 行走上下起伏（节奏更快）
       s.container.setPosition(pos.x, pos.y + bob);
 
+      // v9.50 出场动画视觉：钻地/召唤从地下冒出（y 偏移 + scale 小→大 + alpha）；空降带伞；侧飞无额外
+      // 出场期间跳过行走摆动/受击/濒死颤动（它们都会覆盖 bodyGroup 的变换）
+      if (e.spawnAnim) {
+        this._applySpawnVisual(s, e, pos, timeNow);
+        continue;
+      } else if (s.spawnFx) {
+        // 动画刚结束：清掉临时件（伞/土堆），恢复正常变换
+        for (const o of s.spawnFx) { if (o?.active !== false) o.destroy?.(); }
+        s.spawnFx = null;
+        s.bodyGroup.setAlpha(1); s.bodyGroup.setScale(1); s.bodyGroup.setY(0);
+        s.container.setAlpha(1);
+      }
+
       // 行走摆动：身体左右轻微摇摆 + 手臂前后摆
       if (s.walkAmp > 0 && !e.reachedEnd) {
         const ph = timeNow / 140 + e.bobOffset;
@@ -92,15 +106,20 @@ export class EnemyRenderer {
         s.bodyGroup.setAngle(0);
       }
 
-      // 血条（v9.48：低于 30% 由绿转红，与"身体颤动"同步给出濒死信号）
+      // 血条（v9.48：低于 30% 由绿转红，与"身体颤动"同步给出濒死信号；v9.49 Q 版配色 + 加粗）
       const hpRatio = Math.max(0, e.hp / e.maxHp);
-      s.hpBar.fillColor = hpRatio < 0.3 ? 0xff4444 : hpRatio < 0.6 ? 0xffcc44 : 0x44ff44;
-      s.hpBar.setSize(s.hpBarW * hpRatio, 3); // setSize 触发 updateRenderData，fillColor 改动随之生效
+      s.hpBar.fillColor = hpRatio < 0.3 ? QC.hpLow : hpRatio < 0.6 ? QC.hpMid : QC.hpHigh;
+      s.hpBar.setSize(s.hpBarW * hpRatio, 4); // setSize 触发 updateRenderData，fillColor 改动随之生效
 
       // 受击反馈：闪白 + 短暂向后顿
       if (e.hitFlash > 0) {
         s.tint(0xffffff);
         s.bodyGroup.setX(2);
+        // v9.49 Q 版打击感：命中瞬间身体弹大一下（hitFlash 上升沿 → tween 1.28→1 Back.Out）
+        if (s.lastHitFlash <= 0 && this.scene.tweens?.add) {
+          s.bodyGroup.setScale(1.28);
+          this.scene.tweens.add({ targets: s.bodyGroup, scaleX: 1, scaleY: 1, duration: 180, ease: 'Back.Out' });
+        }
       } else {
         s.bodyGroup.setX(0);
         if (e.stunTimer > 0) s.tint(0xffff88);
@@ -108,10 +127,66 @@ export class EnemyRenderer {
         else if (e.dotEffects.length > 0) s.tint(0xaaff66);
         else s.tint(null);
       }
+      s.lastHitFlash = e.hitFlash;
 
       // 死亡前低血：身体轻微颤动
       if (e.hp / e.maxHp < 0.3) s.bodyGroup.setY(Math.sin(timeNow / 30) * 0.8);
       else s.bodyGroup.setY(0);
+    }
+  }
+
+  /**
+   * v9.50 出场动画视觉（每帧）。
+   * - burrow：身体从下方 14px 处升起 + scale 0.3→1 + alpha 0→1；头顶冒土粒（首次）
+   * - summon：同 burrow，但 scale 0→1 更弹；地面红圈由 GameScene 的 spawnWarn 事件画
+   * - airdrop：身体 alpha 1，头顶挂一把伞（首次创建），随进度降落；落地时伞消失
+   * - side：身体无变换（位置由引擎插值），加一个朝向飞行方向的小拖尾
+   */
+  _applySpawnVisual(s, e, pos, timeNow) {
+    const sa = e.spawnAnim;
+    const t = sa.progress;
+    if (!s.spawnFx) {
+      s.spawnFx = [];
+      if (sa.type === 'burrow' || sa.type === 'summon') {
+        // 土粒：一次性 6 颗向上抛
+        for (let i = 0; i < 6; i++) {
+          const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.6, d = 10 + Math.random() * 14;
+          const p = this.scene.add.circle(pos.x + (Math.random() - 0.5) * 14, pos.y + 6, 2 + Math.random() * 2, sa.type === 'summon' ? 0xff6655 : 0x8a6a3a).setDepth(59);
+          s.spawnFx.push(p);
+          this.scene.tweens.add({ targets: p, x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d - 6, alpha: 0, duration: 380 + Math.random() * 150, onComplete: () => p.destroy() });
+        }
+      } else if (sa.type === 'airdrop') {
+        // 降落伞：半圆 + 3 根绳
+        const canopy = this.scene.add.arc(0, -28, 16, 180, 360, false, 0xff8fb1).setStrokeStyle(2, 0xffffff);
+        canopy.setDepth(61);
+        const lines = this.scene.add.graphics().setDepth(61);
+        lines.lineStyle(1, 0xffffff, 0.8);
+        lines.lineBetween(-14, -26, 0, -8); lines.lineBetween(14, -26, 0, -8); lines.lineBetween(0, -28, 0, -8);
+        s.container.add(canopy); s.container.add(lines);
+        s.spawnFx.push(canopy, lines);
+      } else if (sa.type === 'side') {
+        // 拖尾：淡色长条，随 container 移动
+        const dir = (sa.targetCol - sa.fromCol) >= 0 ? -1 : 1;
+        const trail = this.scene.add.rectangle(dir * 22, 0, 28, 3, 0xffffff, 0.35).setDepth(59);
+        s.container.add(trail);
+        s.spawnFx.push(trail);
+      }
+    }
+    if (sa.type === 'burrow') {
+      const k = easeOutBack(Math.min(1, t * 1.15));
+      s.bodyGroup.setScale(0.3 + 0.7 * k);
+      s.bodyGroup.setAlpha(Math.min(1, t * 2.5));
+      s.bodyGroup.setY((1 - t) * 14);
+      s.hpBar?.setAlpha(Math.min(1, t * 2.5));
+    } else if (sa.type === 'summon') {
+      const k = easeOutBack(Math.min(1, t * 1.2));
+      s.bodyGroup.setScale(Math.max(0.05, k));
+      s.bodyGroup.setAlpha(Math.min(1, t * 3));
+      s.hpBar?.setAlpha(Math.min(1, t * 3));
+    } else if (sa.type === 'airdrop') {
+      // 引擎已插值 row；伞随 container 走。落地前 15% 伞开始淡出
+      const fade = t > 0.85 ? 1 - (t - 0.85) / 0.15 : 1;
+      for (const o of s.spawnFx) o.setAlpha(fade);
     }
   }
 
@@ -154,23 +229,25 @@ export class EnemyRenderer {
       c.add(aura);
       this.scene.tweens.add({ targets: aura, scale: 1.12, alpha: 0.35, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     }
-    if (isElite) {
-      c.add(this.scene.add.text(0, -def.size - 20, '精英', { fontSize: '8.5px', fill: '#ffdd66', fontFamily: 'Arial', fontStyle: 'bold' }).setOrigin(0.5));
-    }
 
     const parts = this._buildBody(def, isBoss);
     c.add(parts.bodyGroup);
 
-    // 血条
+    // 血条（v9.49：头放大后血条上移到头顶之上）
     const barW = isBoss ? 46 : 22;
-    c.add(this.scene.add.rectangle(0, -def.size - 10, barW, 3, 0x222222).setStrokeStyle(1, 0x444444));
-    const hpBar = this.scene.add.rectangle(-barW / 2, -def.size - 10, barW, 3, 0x44ff44);
+    const headTop = isFlyer ? -def.size * 0.5 : -(def.size * 0.55 + def.size * 0.6 * 1.35) - (isBoss ? 8 : 0);
+    const barY = Math.min(-def.size - 10, headTop - 8);
+    c.add(this.scene.add.rectangle(0, barY, barW + 2, 5, QC.hpBg).setStrokeStyle(1.5, 0x000000, 0.5));
+    const hpBar = this.scene.add.rectangle(-barW / 2, barY, barW, 3, QC.hpHigh);
     hpBar.setOrigin(0, 0.5);
     c.add(hpBar);
     if (isBoss) {
-      c.add(this.scene.add.text(0, -def.size - 22, enemy.name || 'BOSS', {
-        fontSize: '10px', fill: '#ff8888', fontFamily: 'Arial', fontStyle: 'bold', stroke: '#000', strokeThickness: 3,
+      c.add(this.scene.add.text(0, barY - 12, enemy.name || 'BOSS', {
+        fontSize: '11px', fill: '#ff8888', fontFamily: FONT_ROUND, fontStyle: 'bold', stroke: '#000', strokeThickness: 3,
       }).setOrigin(0.5));
+    }
+    if (isElite) {
+      c.add(this.scene.add.text(0, barY - 11, '精英', { fontSize: '9px', fill: '#ffdd66', fontFamily: FONT_ROUND, fontStyle: 'bold', stroke: '#000', strokeThickness: 2 }).setOrigin(0.5));
     }
 
     // tint：躯干是烘焙 Image（原生 setTint）；四肢是 Shape（setFillStyle 回 __baseColor）
@@ -207,18 +284,18 @@ export class EnemyRenderer {
     const tintables = [];
     const mk = (obj, color) => { obj.__baseColor = color; tintables.push(obj); return obj; };
 
-    // ===== 腿（在身体后面） =====
+    // ===== 腿（在身体后面）—— v9.49 Q 版：短粗腿 =====
     let legL = null, legR = null;
     if (def.shape !== 'flyer' && def.shape !== 'ghost') {
-      const legW = def.shape === 'brute' ? 5 : 3.5;
-      const legH = def.shape === 'crawler' ? s * 0.5 : s * 0.8;
+      const legW = (def.shape === 'brute' ? 5 : 3.5) * 1.3;
+      const legH = (def.shape === 'crawler' ? s * 0.5 : s * 0.8) * 0.7;
       const legY = def.shape === 'crawler' ? s * 0.2 : s * 0.55;
       const legX = def.shape === 'brute' ? s * 0.42 : s * 0.3;
       legL = mk(this.scene.add.rectangle(-legX, legY, legW, legH, dark).setOrigin(0.5, 0), dark);
       legR = mk(this.scene.add.rectangle(legX, legY, legW, legH, dark).setOrigin(0.5, 0), dark);
       g.add(legL); g.add(legR);
       if (def.shape === 'crawler') { // 多足
-        for (const dx of [-s * 0.65, s * 0.65]) g.add(mk(this.scene.add.rectangle(dx, legY, 2.5, legH * 0.8, dark).setOrigin(0.5, 0), dark));
+        for (const dx of [-s * 0.65, s * 0.65]) g.add(mk(this.scene.add.rectangle(dx, legY, 2.5 * 1.3, legH * 0.8, dark).setOrigin(0.5, 0), dark));
       }
     }
 
@@ -236,83 +313,99 @@ export class EnemyRenderer {
     // ===== 身体（首次：画图元，稍后烘焙） =====
     const torsoLayer = this.scene.add.container(0, 0); // 躯干单独一层便于烘焙
     let body;
+    const OUT = isBoss ? 3.5 : 3; // v9.49 Q 版：描边加粗（原 2~2.5）
     switch (def.shape) {
       case 'brute': {
         body = mk(this.scene.add.ellipse(0, 0, s * 2.0, s * 1.7, skin), skin);
-        body.setStrokeStyle(2.5, dark);
-        torsoLayer.add(this.scene.add.ellipse(0, s * 0.25, s * 1.0, s * 0.7, 0xffffff, 0.12));
+        body.setStrokeStyle(OUT, dark);
+        torsoLayer.add(this.scene.add.ellipse(0, s * 0.25, s * 1.0, s * 0.7, 0xffffff, 0.18));
         for (const dx of [-s * 0.85, s * 0.85]) torsoLayer.add(mk(this.scene.add.circle(dx, -s * 0.45, s * 0.4, dark), dark));
         break;
       }
       case 'runner': {
         body = mk(this.scene.add.ellipse(0, 0, s * 1.2, s * 1.9, skin), skin);
-        body.setStrokeStyle(2, dark);
+        body.setStrokeStyle(OUT, dark);
         body.setAngle(-8);
         break;
       }
       case 'flyer': {
-        body = mk(this.scene.add.ellipse(0, 0, s * 1.6, s * 1.2, skin, 0.9), skin);
-        body.setStrokeStyle(2, dark);
-        const tail = this.scene.add.triangle(0, s * 0.75, 0, s * 0.4, -s * 0.35, 0, s * 0.35, 0, skin, 0.7);
-        tail.setStrokeStyle(1.5, dark);
+        body = mk(this.scene.add.ellipse(0, 0, s * 1.6, s * 1.2, skin, 0.95), skin);
+        body.setStrokeStyle(OUT, dark);
+        const tail = this.scene.add.triangle(0, s * 0.75, 0, s * 0.4, -s * 0.35, 0, s * 0.35, 0, skin, 0.8);
+        tail.setStrokeStyle(2, dark);
         torsoLayer.add(tail);
         break;
       }
       case 'crawler': {
         body = mk(this.scene.add.ellipse(0, 0, s * 2.1, s * 1.2, skin), skin);
-        body.setStrokeStyle(2, dark);
+        body.setStrokeStyle(OUT, dark);
         for (let i = -2; i <= 2; i++) torsoLayer.add(this.scene.add.triangle(i * s * 0.35, -s * 0.55, 0, -s * 0.3, -3, 0, 3, 0, dark));
         break;
       }
       case 'boss': {
         body = mk(this.scene.add.ellipse(0, 0, s * 2.1, s * 1.9, skin), skin);
-        body.setStrokeStyle(3, dark);
-        torsoLayer.add(this.scene.add.ellipse(0, s * 0.25, s * 1.1, s * 0.8, 0xffffff, 0.1));
+        body.setStrokeStyle(OUT, dark);
+        torsoLayer.add(this.scene.add.ellipse(0, s * 0.25, s * 1.1, s * 0.8, 0xffffff, 0.14));
         for (const dx of [-1, 1]) {
           const horn = this.scene.add.triangle(dx * s * 0.6, -s * 0.95, dx * s * 0.95, -s * 1.5, dx * s * 0.35, -s * 0.8, dx * s * 0.8, -s * 0.75, 0xffdd66);
-          horn.setStrokeStyle(2, 0x886600);
+          horn.setStrokeStyle(2.5, 0x886600);
           torsoLayer.add(horn);
         }
         break;
       }
       default: { // zombie
         body = mk(this.scene.add.ellipse(0, s * 0.1, s * 1.5, s * 1.7, skin), skin);
-        body.setStrokeStyle(2, dark);
+        body.setStrokeStyle(OUT, dark);
         for (const dx of [-s * 0.4, 0, s * 0.4]) torsoLayer.add(this.scene.add.triangle(dx, s * 0.85, 0, s * 0.3, -3.5, 0, 3.5, 0, dark));
         break;
       }
     }
     torsoLayer.add(body);
 
-    // ===== 头/眼/嘴（画进躯干层） =====
-    const headY = def.shape === 'brute' || isBoss ? -s * 0.85 : def.shape === 'flyer' ? 0 : -s * 0.55;
-    const headR = def.shape === 'brute' || isBoss ? s * 0.55 : def.shape === 'flyer' ? s * 0.5 : s * 0.6;
+    // ===== 头/眼/嘴（画进躯干层）—— v9.49 Q 版化：大头（×1.35）、大眼（×1.8）带高光、腮红 =====
+    const baseHeadY = def.shape === 'brute' || isBoss ? -s * 0.85 : def.shape === 'flyer' ? 0 : -s * 0.55;
+    const baseHeadR = def.shape === 'brute' || isBoss ? s * 0.55 : def.shape === 'flyer' ? s * 0.5 : s * 0.6;
+    const HEAD_K = 1.35;
+    const headY = def.shape === 'flyer' ? baseHeadY : baseHeadY - baseHeadR * (HEAD_K - 1) * 0.6; // 头放大后略上移，避免压住身体
+    const headR = baseHeadR * HEAD_K;
+    const OUTLINE = isBoss ? 3.5 : 3; // 描边加粗（原 2）
     if (def.shape !== 'flyer') {
       const head = mk(this.scene.add.circle(0, headY, headR, skin), skin);
-      head.setStrokeStyle(2, dark);
+      head.setStrokeStyle(OUTLINE, dark);
       torsoLayer.add(head);
+      // 头顶高光（Q 版：左上一弯月牙白）
+      torsoLayer.add(this.scene.add.arc(-headR * 0.25, headY - headR * 0.3, headR * 0.6, 200, 300, false).setStrokeStyle(2, 0xffffff, 0.35));
     }
-    const eyeY = def.shape === 'flyer' ? -s * 0.15 : headY + headR * 0.15;
-    const eyeR = isBoss ? 4 : def.shape === 'brute' ? 3.2 : 2.4;
-    const eyeX = isBoss ? 7 : def.shape === 'brute' ? 5 : headR * 0.42;
+    const eyeY = def.shape === 'flyer' ? -s * 0.15 : headY + headR * 0.12;
+    const eyeR = (isBoss ? 4 : def.shape === 'brute' ? 3.2 : 2.4) * 1.8;
+    const eyeX = (isBoss ? 7 : def.shape === 'brute' ? 5 : headR * 0.42) * 1.15;
     for (const dx of [-1, 1]) {
+      // 眼白（Q 版：深色眼珠 + 大高光 + 小高光）
       torsoLayer.add(this.scene.add.circle(dx * eyeX, eyeY, eyeR, eye));
-      torsoLayer.add(this.scene.add.circle(dx * eyeX + (isBoss ? 0.8 : 0.4), eyeY + 0.5, eyeR * 0.5, 0x000000));
+      torsoLayer.add(this.scene.add.circle(dx * eyeX + (isBoss ? 0.8 : 0.4), eyeY + 0.5, eyeR * 0.55, 0x000000));
+      torsoLayer.add(this.scene.add.circle(dx * eyeX + eyeR * 0.3, eyeY - eyeR * 0.35, eyeR * 0.4, 0xffffff));
+      torsoLayer.add(this.scene.add.circle(dx * eyeX - eyeR * 0.35, eyeY + eyeR * 0.3, eyeR * 0.2, 0xffffff, 0.8));
     }
     if (isBoss || def.shape === 'brute') {
-      for (const dx of [-1, 1]) torsoLayer.add(this.scene.add.line(dx * (eyeX - 4), eyeY - eyeR - 2, dx * (eyeX + 4), eyeY - eyeR - 4, dark, 2.5));
+      for (const dx of [-1, 1]) torsoLayer.add(this.scene.add.line(dx * (eyeX - eyeR), eyeY - eyeR - 2, dx * (eyeX + eyeR), eyeY - eyeR - 5, dark, 3));
+    } else {
+      // 腮红（小怪专用，BOSS/巨兽凶相不加）
+      for (const dx of [-1, 1]) {
+        torsoLayer.add(this.scene.add.ellipse(dx * headR * 0.62, eyeY + eyeR * 1.2, eyeR * 1.6, eyeR * 0.9, 0xff7a8a, 0.4));
+      }
     }
     const mouthY = def.shape === 'flyer' ? s * 0.2 : headY + headR * 0.55;
     if (isBoss) {
-      torsoLayer.add(this.scene.add.ellipse(0, mouthY, 16, 7, 0x330000));
-      for (const dx of [-5, -1.5, 1.5, 5]) torsoLayer.add(this.scene.add.triangle(dx, mouthY - 1, 0, 4, -1.5, -2, 1.5, -2, 0xffffee));
+      torsoLayer.add(this.scene.add.ellipse(0, mouthY, 18, 8, 0x330000));
+      for (const dx of [-5, -1.5, 1.5, 5]) torsoLayer.add(this.scene.add.triangle(dx, mouthY - 1, 0, 4.5, -1.5, -2, 1.5, -2, 0xffffee));
     } else if (def.shape === 'brute') {
-      torsoLayer.add(this.scene.add.rectangle(0, mouthY, 9, 2.5, 0x331111));
-      for (const dx of [-3, 3]) torsoLayer.add(this.scene.add.triangle(dx, mouthY - 1, 0, 3.5, -1.2, -1.5, 1.2, -1.5, 0xffffee));
+      torsoLayer.add(this.scene.add.rectangle(0, mouthY, 10, 3, 0x331111));
+      for (const dx of [-3, 3]) torsoLayer.add(this.scene.add.triangle(dx, mouthY - 1, 0, 4, -1.2, -1.5, 1.2, -1.5, 0xffffee));
     } else if (def.shape !== 'flyer') {
-      torsoLayer.add(this.scene.add.line(0, 0, -3.5, mouthY, 3.5, mouthY + (def.shape === 'runner' ? 1.5 : -1), 0x331111, 1.5));
-      torsoLayer.add(this.scene.add.rectangle(-1.2, mouthY + 1.2, 1.6, 2, 0xffffee));
-      torsoLayer.add(this.scene.add.rectangle(1.4, mouthY + 1, 1.6, 2, 0xffffee));
+      // Q 版：张嘴笑/獠牙小嘴（替代一条线）
+      torsoLayer.add(this.scene.add.ellipse(0, mouthY, eyeR * 1.8, eyeR * 1.1, 0x331111));
+      torsoLayer.add(this.scene.add.rectangle(-eyeR * 0.5, mouthY - eyeR * 0.15, eyeR * 0.45, eyeR * 0.7, 0xffffee));
+      torsoLayer.add(this.scene.add.rectangle(eyeR * 0.5, mouthY - eyeR * 0.15, eyeR * 0.45, eyeR * 0.7, 0xffffee));
     }
     // 装备
     this._addGear(torsoLayer, def, s, headY, headR, dark);
@@ -359,15 +452,18 @@ export class EnemyRenderer {
     if (typeof this.scene.add.renderTexture !== 'function') {
       return null; // 调用方会把图元层直接挂进身体组
     }
-    const W = Math.ceil(s * 3.0), H = Math.ceil(s * 3.6);
+    // v9.49 Q 版：头放大 1.35× 且略上移，烘焙画布上下各留更多余量（原 3.0/3.6 → 3.4/4.4）
+    const W = Math.ceil(s * 3.4), H = Math.ceil(s * 4.4);
     const rt = this.scene.add.renderTexture(0, 0, W, H).setVisible(false);
-    layer.setPosition(W / 2, H / 2);
+    layer.setPosition(W / 2, H / 2 + s * 0.3); // 躯干中心画到画布中心偏下，给头顶/角留空间
     rt.draw(layer);
     rt.saveTexture(key);
     rt.destroy();
     layer.destroy();
     this.textureCache.add(key);
-    return this.scene.add.image(0, 0, key);
+    // 躯干中心在画布 (W/2, H/2+0.3s)，Image 原点是画布中心 → 躯干中心落在 Image 的 (0, +0.3s)，
+    // 要让它回到身体组 (0,0)：Image 放在 (0, -0.3s)
+    return this.scene.add.image(0, -s * 0.3, key);
   }
 
   /** 手臂/腿（独立图元，行走时各自旋转）。写入 g.__armL/__armR */
@@ -474,7 +570,17 @@ export class EnemyRenderer {
   }
 
   destroyAll() {
-    for (const s of this.sprites) s.container.destroy();
+    for (const s of this.sprites) {
+      s.container.destroy();
+      // v9.50 出场特效中挂在场景上的土粒（不在 container 里）要单独销毁
+      for (const o of s.spawnFx || []) { if (o?.active && !s.container.list.includes(o)) o.destroy(); }
+    }
     this.sprites = [];
   }
+}
+
+/** v9.50 出场弹跳缓动（过冲回落） */
+function easeOutBack(t) {
+  const c1 = 1.70158, c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 }

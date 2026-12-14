@@ -206,7 +206,7 @@ export class Player {
 
   autoAttack(enemies) {
     if (this.autoAttackTimer > 0) return null;
-    const sorted = enemies.filter(e => e.alive).sort((a, b) => b.row - a.row);
+    const sorted = enemies.filter(e => e.isTargetable()).sort((a, b) => b.row - a.row);
     if (sorted.length === 0) return null;
     const shot = this.useSkill('attack');
     if (!shot) return null; // 枪械冷却/沉默未就绪：不消耗射击间隔，下帧重试

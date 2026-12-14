@@ -1,4 +1,5 @@
 import { MathQuiz } from '../engine/MathQuiz.js';
+import { FONT_ROUND } from './FontKit.js';
 
 /**
  * UpgradeOverlay: 升级三选一弹层（向僵尸开炮式）。
@@ -52,7 +53,7 @@ export class UpgradeOverlay {
     this.container.add(bg);
 
     const title = this.scene.add.text(width / 2, height / 2 - 190, '⬆️ 升级！选择一项强化', {
-      fontSize: '24px', fill: '#ffdd44', fontFamily: 'Arial', fontStyle: 'bold',
+      fontSize: '24px', fill: '#ffdd44', fontFamily: FONT_ROUND, fontStyle: 'bold',
       stroke: '#000000', strokeThickness: 3,
     }).setOrigin(0.5);
     this.container.add(title);
@@ -88,7 +89,7 @@ export class UpgradeOverlay {
       this.cardsLayer.add(cardBg);
 
       const rarityText = this.scene.add.text(x, y - cardHeight / 2 + 18, rc.label, {
-        fontSize: '12px', fill: `#${rc.border.toString(16).padStart(6, '0')}`, fontFamily: 'Arial', fontStyle: 'bold',
+        fontSize: '12px', fill: `#${rc.border.toString(16).padStart(6, '0')}`, fontFamily: FONT_ROUND, fontStyle: 'bold',
       }).setOrigin(0.5);
       this.cardsLayer.add(rarityText);
 
@@ -96,13 +97,13 @@ export class UpgradeOverlay {
       this.cardsLayer.add(icon);
 
       const nameText = this.scene.add.text(x, y - 5, opt.name, {
-        fontSize: '15px', fill: '#ffffff', fontFamily: 'Arial', fontStyle: 'bold',
+        fontSize: '15px', fill: '#ffffff', fontFamily: FONT_ROUND, fontStyle: 'bold',
         wordWrap: { width: cardWidth - 20 }, align: 'center',
       }).setOrigin(0.5);
       this.cardsLayer.add(nameText);
 
       const descText = this.scene.add.text(x, y + 35, opt.description, {
-        fontSize: '11px', fill: '#ccccdd', fontFamily: 'Arial',
+        fontSize: '11px', fill: '#ccccdd', fontFamily: FONT_ROUND,
         wordWrap: { width: cardWidth - 24 }, align: 'center',
       }).setOrigin(0.5);
       this.cardsLayer.add(descText);
@@ -133,7 +134,7 @@ export class UpgradeOverlay {
         .setInteractive({ useHandCursor: enabled });
       r.setStrokeStyle(1, enabled ? 0xffffff : 0x555560, 0.5);
       const t = this.scene.add.text(x, y, label, {
-        fontSize: '13px', fill: enabled ? '#ffffff' : '#777788', fontFamily: 'Arial', fontStyle: 'bold',
+        fontSize: '13px', fill: enabled ? '#ffffff' : '#777788', fontFamily: FONT_ROUND, fontStyle: 'bold',
       }).setOrigin(0.5);
       if (enabled) r.on('pointerdown', (p) => { p.event?.stopPropagation?.(); onClick(); });
       this.container.add(r); this.container.add(t);
@@ -175,13 +176,13 @@ export class UpgradeOverlay {
     const panel = this.scene.add.rectangle(cx, cy - 10, 400, 190, 0x101828).setStrokeStyle(2, 0x4488cc);
     layer.add(panel);
     layer.add(this.scene.add.text(cx, cy - 75, '📝 答对即可免费刷新（每局仅 1 次机会）', {
-      fontSize: '13px', fill: '#ffdd88', fontFamily: 'Arial', fontStyle: 'bold',
+      fontSize: '13px', fill: '#ffdd88', fontFamily: FONT_ROUND, fontStyle: 'bold',
     }).setOrigin(0.5));
     layer.add(this.scene.add.text(cx, cy - 35, question.text, {
-      fontSize: '30px', fill: '#ffffff', fontFamily: 'Arial', fontStyle: 'bold',
+      fontSize: '30px', fill: '#ffffff', fontFamily: FONT_ROUND, fontStyle: 'bold',
     }).setOrigin(0.5));
     this.quizStatus = this.scene.add.text(cx, cy + 70, '', {
-      fontSize: '12px', fill: '#ff6666', fontFamily: 'Arial',
+      fontSize: '12px', fill: '#ff6666', fontFamily: FONT_ROUND,
     }).setOrigin(0.5);
     layer.add(this.quizStatus);
 
@@ -209,7 +210,7 @@ export class UpgradeOverlay {
 
     const submit = this.scene.add.rectangle(cx, cy + 105, 120, 32, 0x2a6a3a).setInteractive({ useHandCursor: true });
     layer.add(submit);
-    layer.add(this.scene.add.text(cx, cy + 105, '确定', { fontSize: '14px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold' }).setOrigin(0.5));
+    layer.add(this.scene.add.text(cx, cy + 105, '确定', { fontSize: '14px', fill: '#fff', fontFamily: FONT_ROUND, fontStyle: 'bold' }).setOrigin(0.5));
     submit.on('pointerdown', () => this._submitQuiz(question));
   }
 
@@ -237,7 +238,7 @@ export class UpgradeOverlay {
   _toast(msg, color) {
     const { width, height } = this.scene.cameras.main;
     const t = this.scene.add.text(width / 2, height / 2 - 240, msg, {
-      fontSize: '14px', fill: color, fontFamily: 'Arial', fontStyle: 'bold',
+      fontSize: '14px', fill: color, fontFamily: FONT_ROUND, fontStyle: 'bold',
       stroke: '#000000', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(640);
     this.scene.tweens.add({ targets: t, alpha: 0, delay: 1600, duration: 400, onComplete: () => t.destroy() });

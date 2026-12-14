@@ -49,6 +49,8 @@ export class Enemy {
     this.bobOffset = rand() * Math.PI * 2;
     this.hitFlash = 0;
     this.lastDamageTaken = 0; // 最近一次 takeDamage 的实际扣血量（UI 飘字用）
+    this.spawnAnim = null;    // v9.50 出场动画 { type:'burrow'|'side'|'airdrop'|'summon', timer, duration, ... }
+    this.spawnDone = true;    // 出场动画结束后置 true（无动画时构造即 true）
     this.dashTimer = 3 + rand() * 2;   // dash: 周期倒计时
     this.dashing = 0;                  // dash: 冲刺剩余时间
     this.exploded = false;             // explode: 防重复结算
@@ -95,6 +97,32 @@ export class Enemy {
 
   update(dt) {
     if (!this.alive || this.reachedEnd) return;
+
+    // v9.50 出场动画（钻地/空降/侧飞/召唤）：动画期间敌人不受 AI 驱动、不可被攻击（见 isTargetable）
+    const sa = this.spawnAnim;
+    if (sa) {
+      sa.timer -= dt;
+      const t = Math.min(1, Math.max(0, 1 - sa.timer / sa.duration)); // 0→1 进度
+      sa.progress = t;
+      if (sa.type === 'side') {
+        // 侧飞：从屏幕外沿水平飞到目标列（col 由 fromCol 插值到 targetCol），row 保持
+        this.col = sa.fromCol + (sa.targetCol - sa.fromCol) * easeOutCubic(t);
+      } else if (sa.type === 'airdrop') {
+        // 空降：从目标行上方 2.2 格飘下（带伞），y 随进度插值
+        this.row = sa.fromRow + (sa.targetRow - sa.fromRow) * easeOutQuad(t);
+      } else if (sa.type === 'burrow' || sa.type === 'summon') {
+        // 钻地/召唤：位置固定，只是视觉上从地下/圈里冒出来（渲染层做 scale/alpha）
+      }
+      if (sa.timer <= 0) {
+        this.col = sa.targetCol;
+        if (sa.type === 'airdrop') this.row = sa.targetRow;
+        this.spawnAnim = null;
+        this.spawnDone = true;
+      }
+      // 出场期间计时器照常衰减（hitFlash 等），但不走 AI/移动/撞墙
+      if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
+      return;
+    }
 
     if (this.stunTimer > 0) {
       this.stunTimer -= dt;
@@ -218,6 +246,32 @@ this.row += this.speed * speedMul * this.slowFactor * dt;
   }
 
   /**
+   * v9.50 出场动画。在敌人被 push 进 enemies 之前调用。
+   * @param {'burrow'|'side'|'airdrop'|'summon'} type
+   * @param {object} o 各类型参数：
+   *   burrow/summon: {}（原地冒出，位置已由构造参数决定）
+   *   side:  { fromCol }  从屏幕外某列飞入到构造时的 col
+   *   airdrop: {}         从 row-2.2 飘到构造时的 row
+   */
+  beginSpawnAnim(type, o = {}) {
+    const durations = { burrow: 0.55, side: 0.7, airdrop: 0.9, summon: 0.6 };
+    const duration = o.duration ?? durations[type] ?? 0.5;
+    const targetCol = this.col, targetRow = this.row;
+    if (type === 'side') {
+      this.col = o.fromCol ?? (targetCol < GRID.COLS / 2 ? -1.5 : GRID.COLS + 0.5);
+    } else if (type === 'airdrop') {
+      this.row = targetRow - 2.2;
+    }
+    this.spawnAnim = { type, timer: duration, duration, progress: 0, targetCol, targetRow, fromCol: this.col, fromRow: this.row };
+    this.spawnDone = false;
+  }
+
+  /** 可被攻击/锁定：出场动画中不可（预警圈/钻地/空降未落地时不是实体） */
+  isTargetable() {
+    return this.alive && !this.reachedEnd && this.spawnDone;
+  }
+
+  /**
    * 受击（原版机制版）。
    * @param {number} damage 基础伤害
    * @param {string} [element] 伤害元素（fire/ice/electric/wind/energy/physical）——按抗性/弱点修正
@@ -326,3 +380,7 @@ this.row += this.speed * speedMul * this.slowFactor * dt;
     this.shockTimer = Math.max(this.shockTimer, duration);
   }
 }
+
+// v9.50 出场动画缓动
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+function easeOutQuad(t) { return 1 - (1 - t) * (1 - t); }
