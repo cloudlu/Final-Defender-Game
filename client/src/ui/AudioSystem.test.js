@@ -6,9 +6,9 @@ function installCtx() {
   const tones = [];
   const ctx = {
     state: 'running', sampleRate: 8000, currentTime: 0,
-    destination: {},
+    destination: {}, __gains: [],
     createOscillator() {
-      const o = { type: '', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: () => o, start: () => o, stop: () => o };
+      const o = { type: '', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (t) => t, start: () => o, stop: () => o };
       // 记录最终参数
       const rec = {};
       o.frequency.setValueAtTime = (f) => { rec.freq = f; };
@@ -18,7 +18,16 @@ function installCtx() {
       tones.push(rec);
       return o;
     },
-    createGain() { const g = { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: () => g }; return g; },
+    createGain() {
+      const g = {
+        gain: { value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {}, linearRampToValueAtTime(v) { g.__rampTo = v; } },
+        connects: [], disconnected: false,
+        connect(t) { g.connects.push(t); return t; },
+        disconnect() { g.disconnected = true; },
+      };
+      ctx.__gains.push(g);
+      return g;
+    },
     createBufferSource() { const s = { buffer: null, connect: () => s, start: () => s }; tones.push({ noise: true, __o: s }); return s; },
     createBuffer() { return { getChannelData: () => new Float32Array(100) }; },
     createBiquadFilter() { const f = { type: '', frequency: { value: 0 }, connect: () => f }; return f; },
@@ -168,5 +177,43 @@ describe('AudioSystem 章节主题 BGM（v9.25）', () => {
     installCtx();
     a.startBgm(1);
     expect(a._bgmPlaying).toBeUndefined();
+  });
+
+  // ---- v9.50b：BGM 独立总线——stopBgm 整批淡出（含已排进去的长音），不再"结算页 BGM 继续循环" ----
+  it('BGM 音符全部经过 _bgmGain 总线，不直连 destination；音效仍直连', () => {
+    const { ctx } = installCtx();
+    const a = new AudioSystem();
+    a.startBgm(1);
+    const bus = a._bgmGain;
+    expect(bus).toBeTruthy();
+    expect(bus.connects).toContain(ctx.destination);
+    const bgmGains = ctx.__gains.filter(g => g !== bus && g.connects.includes(bus));
+    expect(bgmGains.length).toBeGreaterThan(0); // 至少低音/琶音走了总线
+    a.stopBgm();
+    a.shoot(); // 音效：不走总线
+    const sfxGains = ctx.__gains.filter(g => g !== bus && !g.connects.includes(bus));
+    expect(sfxGains.length).toBeGreaterThan(0);
+  });
+
+  it('stopBgm：总线 0.25s 线性淡出到 0 并断开；再 startBgm 建新总线', () => {
+    installCtx();
+    const a = new AudioSystem();
+    a.startBgm(1);
+    const bus1 = a._bgmGain;
+    a.stopBgm();
+    expect(bus1.__rampTo).toBe(0);
+    expect(bus1.disconnected).toBe(false); // 淡出期间还连着
+    vi.advanceTimersByTime(500);
+    expect(bus1.disconnected).toBe(true);  // 淡出后断开
+    expect(a._bgmGain).toBeNull();
+    a.startBgm(2);
+    expect(a._bgmGain).not.toBe(bus1);
+    expect(a._bgmPlaying).toBe(true);
+  });
+
+  it('stopBgm 幂等：未启动时调用不炸', () => {
+    installCtx();
+    const a = new AudioSystem();
+    expect(() => a.stopBgm()).not.toThrow();
   });
 });

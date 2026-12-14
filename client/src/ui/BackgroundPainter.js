@@ -109,10 +109,13 @@ export function paintBattleBackground(scene, theme = null, chapterId = null) {
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, H * 0.55);
 
-  // === 2. 太阳/月亮 + 光晕（完整露出在天空带中央偏右；v9.50 修：此前 r=40@y=90 下沿被地面盖 20px）
-  const groundTop = GRID.OFFSET_Y - 44; // 地平线：敌人区上方 44px 的草地边缘（天空带 = HUD 下方 48 → groundTop）
-  const moonX = W * 0.74, moonR = 24;
-  const moonY = 48 + (groundTop - 48) / 2; // 天空带垂直居中
+  // === 2. 太阳/月亮 + 光晕（完整露出在天空带中央偏右）。
+  // v9.50b：尺寸按天空带高度等比缩放（band = HUD 下方 48 → 地平线）——布局再调顶部不会缩水/撑爆。
+  // 原版 r=34（天空 82px）；带高 80 时 r=30、云 40~68，与原版观感一致
+  const groundTop = GRID.OFFSET_Y - 44; // 地平线：敌人区上方 44px 的草地边缘
+  const band = Math.max(30, groundTop - 48); // 天空带高度
+  const moonX = W * 0.74, moonR = band * 0.375;
+  const moonY = 48 + band / 2; // 天空带垂直居中
   const halo = ctx.createRadialGradient(moonX, moonY, moonR * 0.6, moonX, moonY, moonR * 2.6);
   halo.addColorStop(0, hexToRgba(t.moon, 0.35));
   halo.addColorStop(1, hexToRgba(t.moon, 0));
@@ -122,17 +125,19 @@ export function paintBattleBackground(scene, theme = null, chapterId = null) {
   ctx.beginPath();
   ctx.arc(moonX, moonY, moonR, 0, Math.PI * 2);
   ctx.fill();
-  // 卡通环形山：浅色圆斑
+  // 卡通环形山：浅色圆斑（随半径缩放）
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
-  ctx.beginPath(); ctx.arc(moonX - 7, moonY - 5, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(moonX + 6, moonY + 5, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(moonX - moonR * 0.3, moonY - moonR * 0.2, moonR * 0.17, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(moonX + moonR * 0.25, moonY + moonR * 0.22, moonR * 0.12, 0, Math.PI * 2); ctx.fill();
 
   // === 3. 卡通云朵（替代星星：Q 版白天用几团圆头云）。
-  // v9.50 修：只画在天空带、避开太阳周围（否则像"房子"堆在顶部）、数量 4 朵、小而扁
+  // 只画在天空带、避开太阳周围（否则像"房子"堆在顶部）；数量 4 朵、尺寸随带高等比
+  const cloudR = Math.max(10, band * 0.55); // 云宽基准
   for (let i = 0; i < 4; i++) {
     // x 在太阳左侧 2/3 区域随机，不与太阳重叠
-    const cx = Math.random() * W * 0.6, cy = 56 + Math.random() * Math.max(8, groundTop - 56 - 20);
-    const cw = 34 + Math.random() * 26;
+    const cw = cloudR * (0.7 + Math.random() * 0.5);
+    const cyTop = 50 + cw * 0.4; // 云顶（最高圆的顶）不越过 HUD 下沿 48
+    const cx = Math.random() * W * 0.6, cy = cyTop + Math.random() * Math.max(4, groundTop - 10 - cyTop - cw * 0.16);
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
     for (const [dx, dy, r] of [[-cw * 0.35, 0, cw * 0.22], [0, -cw * 0.1, cw * 0.3], [cw * 0.35, 0, cw * 0.22]]) {
       ctx.beginPath(); ctx.arc(cx + dx, cy + dy, r, 0, Math.PI * 2); ctx.fill();

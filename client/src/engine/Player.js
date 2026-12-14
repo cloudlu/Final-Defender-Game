@@ -95,7 +95,11 @@ export const EVO_RECIPES = [
 export class Player {
   constructor() {
     this.x = 3.5; // center of 8-col grid (0-7)
-    this.y = 12.7; // behind the wall (wall at row 12)
+    // 墙下方那一格的中心（gridToPixel 语义是"row 的格子中心"：y = OFFSET_Y + (row+0.5)×CELL；墙在 row 12 上边缘）。
+    // v9.50b：原 12.7 在 CELL=60 下把玩家压到 y=964（脚 980 出界），迫使 OFFSET_Y 抬到 140、顶部天空被挤掉 20px。
+    // 改 12.0 后玩家中心 = 墙+30，头顶墙+4、脚底离画布 22——墙下只需 68px。
+    // 引擎全程用格子坐标（弹道起点/扇形夹角/经验球吸附/佣兵悬浮位均相对此值），绝对值变化不影响平衡。
+    this.y = 12.0;
     this.hp = 100;
     this.maxHp = 100;
 

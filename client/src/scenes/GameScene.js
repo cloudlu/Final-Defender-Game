@@ -237,6 +237,7 @@ export class GameScene extends Phaser.Scene {
 
   _onLevelCleared() {
     if (this._clearedHandled) return;
+    audio.stopBgm(); // v9.50b：结算页不再循环战斗 BGM（shutdown 时再兜底一次，幂等）
     // 发奖是一次性副作用（入存档+推远端），必须与"可重试的 UI 创建"分离：UI 抛异常后自愈重试不得重复发奖
     if (!this._clearedRewarded) {
       this._clearedRewarded = true;
@@ -398,6 +399,10 @@ export class GameScene extends Phaser.Scene {
     const startChapterBgm = () => { audio.unlock(); audio.startBgm(this.chapterManager.chapterOf(this.levelRuntime.levelId)?.id ?? null); };
     if (audio.ctx?.state === 'running') startChapterBgm();
     else this.input.once('pointerdown', startChapterBgm);    // 场地点击 = 施放当前选中技能（默认 attack）
+    // v9.50b：离开 GameScene（结算→再来一次/下一关/回菜单）时停 BGM。
+    // 此前没有任何地方调 stopBgm——结算页 BGM 一直循环；再来一次/下一关时 create() 的 startBgm 同主题会直接 return，
+    // 旧 BGM（含 BOSS/狂暴层状态）无缝续播。现在 shutdown 统一停，restart 后 create 重新起（层状态归零）
+    this.events.once('shutdown', () => audio.stopBgm());
     this.input.on('pointerdown', (pointer) => {
       if (this._anyOverlayVisible() || this._clickBlocked()) return;
       // 点击在 interactive UI（按钮/技能图标）上时不施放技能
@@ -1049,6 +1054,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 最终败局：安慰金结算 + 结算画面 */
   _finalGameOver() {
+    audio.stopBgm(); // v9.50b：失败结算页不再循环战斗 BGM
     // 败局 consolation：30% 金币仍进全局存档
     // v9.4 修复：原代码 gold = gold + _persistGlobalSave()（返回 undefined）→ gold 中毒为 NaN 持久化
     const consolation = Math.floor(this.state.gold * 0.3);

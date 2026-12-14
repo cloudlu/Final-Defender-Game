@@ -8,6 +8,7 @@ export class AudioSystem {
     this.enabled = true;
     this.volume = 0.35;
     this._lastPlay = {}; // 节流
+    this._bgmGain = null; // BGM 总线（startBgm 建 / stopBgm 淡出断开）
   }
 
   _ensure() {
@@ -35,8 +36,8 @@ export class AudioSystem {
     return true;
   }
 
-  /** 基础音：振荡器 + 频率包络 + 音量包络 */
-  _tone({ freq = 440, freqEnd = null, type = 'sine', duration = 0.1, volume = 1, delay = 0 }) {
+  /** 基础音：振荡器 + 频率包络 + 音量包络。bus：可选 GainNode（BGM 走 _bgmGain 总线，stopBgm 可整批淡出） */
+  _tone({ freq = 440, freqEnd = null, type = 'sine', duration = 0.1, volume = 1, delay = 0, bus = null }) {
     if (!this.enabled) return;
     const ctx = this._ensure();
     if (!ctx || ctx.state !== 'running') return;
@@ -48,13 +49,13 @@ export class AudioSystem {
     if (freqEnd) osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), t0 + duration);
     gain.gain.setValueAtTime(volume * this.volume, t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(bus || ctx.destination);
     osc.start(t0);
     osc.stop(t0 + duration + 0.02);
   }
 
   /** 噪声爆点（爆炸/碎裂） */
-  _noise({ duration = 0.2, volume = 1, filterFreq = 800, delay = 0 }) {
+  _noise({ duration = 0.2, volume = 1, filterFreq = 800, delay = 0, bus = null }) {
     if (!this.enabled) return;
     const ctx = this._ensure();
     if (!ctx || ctx.state !== 'running') return;
@@ -71,7 +72,7 @@ export class AudioSystem {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(volume * this.volume, t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
-    src.connect(filter).connect(gain).connect(ctx.destination);
+    src.connect(filter).connect(gain).connect(bus || ctx.destination);
     src.start(t0);
   }
 
@@ -263,11 +264,17 @@ export class AudioSystem {
     this._bgmBoss = false;     // BOSS 层
     this._bgmRage = false;     // 狂暴层
     this._bgmStep = 0;
+    // v9.50b：BGM 独立总线——所有 BGM 音符经过这个 GainNode，stopBgm 时整批淡出（包括已排进去的
+    // 3s 铺底长音和延迟回声）。此前 stopBgm 只 clearTimeout，最后一拍的长音会继续响到自然结束
+    this._bgmGain = ctx.createGain();
+    this._bgmGain.gain.value = 1;
+    this._bgmGain.connect(ctx.destination);
     this._scheduleBgm();
   }
 
   _scheduleBgm() {
     if (!this._bgmPlaying || !this.enabled) return;
+    const bus = this._bgmGain || null;
     const t = this._bgmTheme;
     const bpm = this._bgmRage ? t.bpm * 1.25 : this._bgmBoss ? t.bpm * 1.1 : t.bpm;
     const beat = 60 / bpm;             // 一拍秒数
@@ -278,37 +285,37 @@ export class AudioSystem {
 
     // 低音：每拍，按 bass 走向（4 拍循环）
     const bassDeg = t.bass[step % t.bass.length];
-    this._tone({ freq: deg(bassDeg) / 2, type: 'triangle', duration: beat * 0.9, volume: 0.16, delay: 0 });
+    this._tone({ freq: deg(bassDeg) / 2, type: 'triangle', duration: beat * 0.9, volume: 0.16, delay: 0, bus });
     // 低音八度点缀（第 3 拍）
-    if (step % 4 === 2) this._tone({ freq: deg(bassDeg), type: 'sine', duration: beat * 0.4, volume: 0.06, delay: 0 });
+    if (step % 4 === 2) this._tone({ freq: deg(bassDeg), type: 'sine', duration: beat * 0.4, volume: 0.06, delay: 0, bus });
 
     // 琶音：每半拍一音，按 arp 型（8 半拍循环，后半高八度）
     const arpIdx = step % (t.arp.length * 2);
     const arpDeg = t.arp[arpIdx % t.arp.length];
     const arpOct = arpIdx >= t.arp.length ? 2 : 1;
-    this._tone({ freq: oct(deg(arpDeg), arpOct), type: t.arpWave, duration: half * 0.8, volume: 0.05, delay: 0 });
+    this._tone({ freq: oct(deg(arpDeg), arpOct), type: t.arpWave, duration: half * 0.8, volume: 0.05, delay: 0, bus });
     // 延迟半拍的回声琶音（更空灵）
-    this._tone({ freq: oct(deg(arpDeg), arpOct + 1), type: 'sine', duration: half * 0.6, volume: 0.02, delay: half });
+    this._tone({ freq: oct(deg(arpDeg), arpOct + 1), type: 'sine', duration: half * 0.6, volume: 0.02, delay: half, bus });
 
     // 铺底：每小节（4 拍）一个和弦
     if (t.pad && step % 4 === 0) {
       for (const d of [bassDeg, bassDeg + 2, bassDeg + 4]) {
-        this._tone({ freq: deg(d), type: 'sine', duration: beat * 3.8, volume: 0.025, delay: 0 });
+        this._tone({ freq: deg(d), type: 'sine', duration: beat * 3.8, volume: 0.025, delay: 0, bus });
       }
     }
 
     // BOSS 层：鼓点（低音鼓每拍 + 军鼓 2、4 拍）
     if (this._bgmBoss) {
-      this._tone({ freq: 70, freqEnd: 35, type: 'sine', duration: 0.12, volume: 0.28, delay: 0 }); // kick
-      if (step % 2 === 1) this._noise({ duration: 0.06, volume: 0.14, filterFreq: 2500, delay: 0 }); // snare
+      this._tone({ freq: 70, freqEnd: 35, type: 'sine', duration: 0.12, volume: 0.28, delay: 0, bus }); // kick
+      if (step % 2 === 1) this._noise({ duration: 0.06, volume: 0.14, filterFreq: 2500, delay: 0, bus }); // snare
       if (this._bgmRage) {
         // 狂暴：每半拍 hi-hat + 额外切分低音
-        this._noise({ duration: 0.03, volume: 0.08, filterFreq: 7000, delay: half });
-        this._tone({ freq: 55, type: 'square', duration: half * 0.5, volume: 0.1, delay: half });
+        this._noise({ duration: 0.03, volume: 0.08, filterFreq: 7000, delay: half, bus });
+        this._tone({ freq: 55, type: 'square', duration: half * 0.5, volume: 0.1, delay: half, bus });
       }
     } else if (step % 2 === 0) {
       // 普通战斗：轻 hi-hat 保持节奏感
-      this._noise({ duration: 0.02, volume: 0.035, filterFreq: 8000, delay: 0 });
+      this._noise({ duration: 0.02, volume: 0.035, filterFreq: 8000, delay: 0, bus });
     }
 
     this._bgmStep++;
@@ -331,6 +338,19 @@ export class AudioSystem {
     this._bgmPlaying = false;
     clearTimeout(this._bgmTimer);
     this._bgmThemeKey = null;
+    // v9.50b：淡出并断开 BGM 总线——已排进去的音符（铺底 3s 长音、半拍延迟回声）跟着一起静音。
+    // 此前只停调度，最后一拍会继续响到自然结束；GameScene 结束路径也从不调 stopBgm，结算页 BGM 一直循环
+    const bus = this._bgmGain;
+    this._bgmGain = null;
+    if (bus && this.ctx) {
+      try {
+        const t = this.ctx.currentTime;
+        bus.gain.cancelScheduledValues(t);
+        bus.gain.setValueAtTime(bus.gain.value, t);
+        bus.gain.linearRampToValueAtTime(0, t + 0.25);
+        setTimeout(() => { try { bus.disconnect(); } catch { /* 已断开 */ } }, 400);
+      } catch { /* ctx 已关闭 */ }
+    }
   }
 
   setEnabled(on) {
