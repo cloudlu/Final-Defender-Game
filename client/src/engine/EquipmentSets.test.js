@@ -1,8 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { GameState } from './GameState.js';
 import { Enemy } from './Enemy.js';
 import {
-  EquipmentForgeSystem, EQUIPMENT_SETS, SET_IDS, SET_BONUS, SET_MIN_TIER, QUALITY_ORDER,
+  EquipmentForgeSystem, EQUIPMENT_SETS, SET_IDS, SET_BONUS, SET_SIX_PIECE, SET_MIN_TIER, QUALITY_ORDER,
 } from './EquipmentForgeSystem.js';
 import { SeededRNG } from './SeededRNG.js';
 import enemiesData from '../data/enemies.json';
@@ -39,12 +39,13 @@ function mkForge() {
   return new EquipmentForgeSystem(equipmentData, save, balanceData);
 }
 
-describe('v9.53 套装表', () => {
-  it('6 系列、元素互不重复且都在六系内；每档数值齐全', () => {
-    expect(SET_IDS.length).toBe(6);
+describe('v9.53/v9.57 套装表', () => {
+  it('7 系列 = 六系元素（互不重复）+ 枪械火线（element=null）；每档数值齐全；6 件专属每套一项', () => {
+    expect(SET_IDS.length).toBe(7);
     const els = SET_IDS.map(id => EQUIPMENT_SETS[id].element);
-    expect(new Set(els).size).toBe(6);
-    for (const el of els) expect(['fire', 'ice', 'electric', 'wind', 'physical', 'energy']).toContain(el);
+    expect(new Set(els.filter(Boolean)).size).toBe(6);
+    expect(els.filter(e => e === null)).toEqual([null]); // 恰好一套枪械
+    for (const el of els) if (el) expect(['fire', 'ice', 'electric', 'wind', 'physical', 'energy']).toContain(el);
     for (const id of SET_IDS) {
       const s = EQUIPMENT_SETS[id];
       expect(s.id).toBe(id);
@@ -55,24 +56,29 @@ describe('v9.53 套装表', () => {
     expect(SET_BONUS[4].damagePct).toBeGreaterThan(0);
     expect(SET_BONUS[4].baseAttack).toBeGreaterThan(0);
     expect(SET_BONUS[6].element).toBeGreaterThan(0);
-    expect(SET_BONUS[6].gunDamage).toBeGreaterThan(0);
+    expect(SET_BONUS[6].gunDamage).toBeUndefined(); // v9.57：枪械 +10% 从共用表移除，改为火线专属
+    // 6 件专属：7 套各恰好一项，字段互不重复（每套有身份）
+    const keys = SET_IDS.map(id => Object.keys(SET_SIX_PIECE[id]));
+    expect(keys.every(k => k.length === 1)).toBe(true);
+    expect(new Set(keys.flat()).size).toBe(7);
+    for (const id of SET_IDS) expect(Object.values(SET_SIX_PIECE[id])[0]).toBeGreaterThan(0);
   });
 });
 
 describe('v9.53 套装：生成与合成', () => {
-  it('tier < 3 不带系列；tier ≥ 3 随机 6 选 1（种子固定可复现）', () => {
+  it('tier < 3 不带系列；tier ≥ 3 随机 7 选 1（种子固定可复现，覆盖全部系列含火线）', () => {
     const f = mkForge();
     const low = f.generate({ slot: 'weapon', tier: 1, quality: 'purple', rngLike: new SeededRNG(7) });
     const low2 = f.generate({ slot: 'weapon', tier: SET_MIN_TIER - 1, quality: 'purple', rngLike: new SeededRNG(7) });
     expect(low.setId).toBeUndefined();
     expect(low2.setId).toBeUndefined();
     const seen = new Set();
-    for (let seed = 1; seed <= 40; seed++) {
+    for (let seed = 1; seed <= 60; seed++) {
       const e = f.generate({ slot: 'coat', tier: SET_MIN_TIER, quality: 'blue', rngLike: new SeededRNG(seed) });
       expect(SET_IDS).toContain(e.setId);
       seen.add(e.setId);
     }
-    expect(seen.size).toBe(6); // 随机覆盖全部系列
+    expect(seen.size).toBe(7); // 随机覆盖全部系列（含 v9.57 火线）
     expect(f.getSet({ setId: 'nope' })).toBeNull();
     expect(f.getSet({})).toBeNull();
     expect(f.getSet(null)).toBeNull();
@@ -181,12 +187,14 @@ describe('v9.53 套装：聚合', () => {
     expect(f.getSetBonuses(f.save.equipped)).toEqual({ counts: { blaze: 1 }, active: [] });
     wearSet(f, 'blaze', 3);
     expect(f.getSetBonuses(f.save.equipped)).toEqual({
-      counts: { blaze: 3 }, active: [{ set: EQUIPMENT_SETS.blaze, pieces: 3, tier: 2, bonus: SET_BONUS[2] }],
+      counts: { blaze: 3 }, active: [{ set: EQUIPMENT_SETS.blaze, pieces: 3, tier: 2, bonus: SET_BONUS[2], six: null }],
     });
     wearSet(f, 'blaze', 4);
     expect(f.getSetBonuses(f.save.equipped).active[0].tier).toBe(4);
     wearSet(f, 'blaze', 6);
-    expect(f.getSetBonuses(f.save.equipped).active[0].tier).toBe(6);
+    const six = f.getSetBonuses(f.save.equipped).active[0];
+    expect(six.tier).toBe(6);
+    expect(six.six).toBe(SET_SIX_PIECE.blaze); // v9.57：≥6 件附带系列专属
   });
 
   it('混穿两套各 3 件 → 两套各激活 2 件档，互不串', () => {
@@ -204,14 +212,15 @@ describe('v9.53 套装：聚合', () => {
     expect(t.sets.length).toBe(2);
   });
 
-  it('getSetTotals：档位累加——6 件 = 2 件 + 4 件 + 6 件', () => {
+  it('getSetTotals：档位累加——6 件 = 2 件 + 4 件 + 6 件 + 系列专属', () => {
     const f = mkForge();
     wearSet(f, 'thunder', 6);
     const t = f.getSetTotals(f.save.equipped);
     expect(t.element).toEqual({ electric: SET_BONUS[2].element + SET_BONUS[6].element });
     expect(t.damagePct).toBe(SET_BONUS[4].damagePct);
     expect(t.baseAttack).toBe(SET_BONUS[4].baseAttack);
-    expect(t.gunDamage).toBe(SET_BONUS[6].gunDamage);
+    expect(t.gunDamage).toBe(0); // v9.57：雷霆不再送枪械 +10%
+    expect(t.six).toEqual(SET_SIX_PIECE.thunder); // { stunAmp: 30 }
   });
 
   it('未穿戴的仓库套装不计入', () => {
@@ -257,7 +266,7 @@ describe('v9.53 套装：聚合', () => {
     const map = Object.fromEntries(SLOTS.map((s, i) => [s, `old${i}`]));
     const g = new EquipmentForgeSystem(equipmentData, save, balanceData);
     expect(g.getSetBonuses(map)).toEqual({ counts: {}, active: [] });
-    expect(g.getSetTotals(map)).toEqual({ element: {}, damagePct: 0, baseAttack: 0, gunDamage: 0, sets: [] });
+    expect(g.getSetTotals(map)).toEqual({ element: {}, damagePct: 0, baseAttack: 0, gunDamage: 0, six: {}, sets: [] });
     expect(g.getEquippedModifiers(map).some(m => m.id.startsWith('set_bonus'))).toBe(false);
     expect(g.getSpecials(map)).toEqual({ instantKill: 0, teleport: 0, gunDamage: 0, debuffTargetDamage: 0, highHpTargetDamage: 0, elements: {} });
   });
@@ -297,14 +306,135 @@ describe('v9.53 套装：战斗接线（铁律 10 两处都加）', () => {
     expect(a).toMatchObject({ source: 'set', stat: 'baseAttack', type: 'add', value: SET_BONUS[4].baseAttack });
   });
 
-  it('getSpecials：2 件套 elements.fire +15；6 件套 +45 且 gunDamage +10', () => {
+  it('getSpecials：2 件套 elements.fire +15；6 件套 +45 且 setSix.burnAmp=50（v9.57：不再有枪械 +10%）', () => {
     const two = mkState(2);
     expect(two.forge.getSpecials(two.map).elements.fire).toBe(15);
     expect(two.forge.getSpecials(two.map).gunDamage).toBe(0);
+    expect(two.forge.getSpecials(two.map).setSix).toBeUndefined();
     const six = mkState(6);
     const sp = six.forge.getSpecials(six.map);
     expect(sp.elements.fire).toBe(15 + 30);
-    expect(sp.gunDamage).toBe(10);
+    expect(sp.gunDamage).toBe(0);
+    expect(sp.setSix).toEqual({ burnAmp: 50 });
+  });
+
+  it('火线（v9.57）：2 件枪械 +15 / 6 件枪械 +45 且 setSix.gunPierce=1；elements 为空（枪械不是元素）', () => {
+    const two = mkState(2, 'fireline');
+    expect(two.forge.getSpecials(two.map)).toMatchObject({ gunDamage: 15, elements: {} });
+    expect(two.forge.getSpecials(two.map).setSix).toBeUndefined();
+    const six = mkState(6, 'fireline');
+    const sp = six.forge.getSpecials(six.map);
+    expect(sp.gunDamage).toBe(45);
+    expect(sp.elements).toEqual({});
+    expect(sp.setSix).toEqual({ gunPierce: 1 });
+    // 枪械伤害真实变化：gunMult = 1 + 45/100
+    expect(six.s.gemSpecials.gunDamage).toBe(45);
+    expect(two.s.gemSpecials.gunDamage).toBe(15);
+  });
+
+  it('聚能 6 件（v9.57）：cdReduce 元素限定——setElementCd.energy=10，不进全局 cdReduce', () => {
+    const six = mkState(6, 'nexus');
+    const sp = six.s.gemSpecials;
+    expect(sp.setSix).toEqual({ setElementCd: { energy: 10 } });
+    expect(sp.cdReduce || 0).toBe(0); // 不污染宝石的全局 CD 词条
+  });
+
+  it('破甲 6 件（v9.57）：物理系无视 20% 抗性——对 resist physical 0.5 的敌人，净乘区 0.5 → 0.6', () => {
+    const { none, set } = mkPair(6, 'pierce');
+    expect(set.s.gemSpecials.setSix).toEqual({ resistPierce: 20 });
+    const hit = (s, resist, element) => {
+      const e = spawnEnemy(s); e.resist = resist; e.armor = 0;
+      s._hitEnemy(e, 100, { element });
+      return e.lastDamageTaken;
+    };
+    // 同一 _hitEnemy(100) 下两边都先吃管线 damage×attackMult 差异——用"抗性乘区"隔离：
+    //   无套对 0.5 抗 = 0.5 × 基数；有套 = 0.6 × 基数。比值 = 1.2，与 ice（无抗性）比值对照后应恰为 0.6/0.5
+    const physRatio = hit(set.s, { physical: 0.5 }, 'physical') / hit(none.s, { physical: 0.5 }, 'physical');
+    const neutralRatio = hit(set.s, { ice: 0.5 }, 'ice') / hit(none.s, { ice: 0.5 }, 'ice');
+    expect(physRatio / neutralRatio).toBeCloseTo(0.6 / 0.5, 6);
+    // 只对物理系生效（与 +45% 物理元素档同范围）：火抗 0.5 对破甲套仍是 0.5——否则破甲成了"万能套"
+    const fireRatio = hit(set.s, { fire: 0.5 }, 'fire') / hit(none.s, { fire: 0.5 }, 'fire');
+    expect(fireRatio / neutralRatio).toBeCloseTo(1, 6);
+    // 完全免疫（resist ≥ 1）不补偿：两边都是 1 点保底伤害
+    expect(hit(set.s, { physical: 1 }, 'physical')).toBe(1);
+    expect(hit(none.s, { physical: 1 }, 'physical')).toBe(1);
+  });
+
+  it('寒霜 6 件（v9.57）：冰系冻结时长 ×1.3；非冰系控制不变', () => {
+    const six = mkState(6, 'frost');
+    expect(six.s.gemSpecials.setSix).toEqual({ freezeAmp: 30 });
+    const e = spawnEnemy(six.s);
+    six.s._applyEffect(e, { type: 'freeze', duration: 1, _element: 'ice' }); // Enemy.freeze 写 stunTimer
+    expect(e.stunTimer).toBeCloseTo(1.3, 6);
+    expect(e.frozen).toBe(true);
+    const e2 = spawnEnemy(six.s);
+    six.s._applyEffect(e2, { type: 'freeze', duration: 1, _element: 'wind' }); // 其他元素的冻结不受寒霜加成
+    expect(e2.stunTimer).toBeCloseTo(1, 6);
+  });
+
+  it('雷霆 6 件（v9.57）：电系麻痹时长 ×1.3', () => {
+    const six = mkState(6, 'thunder');
+    const e = spawnEnemy(six.s);
+    six.s._applyEffect(e, { type: 'stun', duration: 0.5, _element: 'electric' });
+    expect(e.stunTimer).toBeCloseTo(0.65, 6);
+  });
+
+  it('狂风 6 件（v9.57）：风系击退力度 ×1.3', () => {
+    const six = mkState(6, 'gale');
+    const e = spawnEnemy(six.s);
+    e.knockback = vi.fn(); // 拦截：不依赖 Enemy.knockback 的内部位移实现
+    six.s._applyEffect(e, { type: 'knockback', power: 2, _element: 'wind' });
+    expect(e.knockback).toHaveBeenCalledWith(2 * 1.3);
+  });
+
+  it('烈焰 6 件（v9.57）：火系灼烧 DoT +50%；非 burn 的 dot 不受影响', () => {
+    const six = mkState(6, 'blaze');
+    const e = spawnEnemy(six.s);
+    six.s._applyEffect(e, { type: 'burn', damage: 10, duration: 2, _element: 'fire' });
+    expect(e.dotEffects[0].damage).toBe(15);
+    const e2 = spawnEnemy(six.s);
+    six.s._applyEffect(e2, { type: 'dot', damage: 10, duration: 2, _element: 'fire' }); // dot 不是 burn
+    expect(e2.dotEffects[0].damage).toBe(10);
+  });
+
+  it('火线 6 件（v9.57）：枪械穿透 +1 真实进弹道——走 update() 让枪械开火，读 projectiles[].pierce', () => {
+    const { none, set } = mkPair(6, 'fireline');
+    const fireOnce = (s) => {
+      spawnEnemy(s); // 需要可瞄准的敌人
+      s.player.autoAttackTimer = 0; // 立即可开火
+      s.update(1 / 60);
+      return s.projectiles.map(p => p.pierceLeft);
+    };
+    const p0 = fireOnce(none.s), p1 = fireOnce(set.s);
+    expect(p0.length).toBeGreaterThan(0);
+    expect(p1.length).toBe(p0.length); // 弹数不变（穿透不加弹）
+    expect(p1[0]).toBe(p0[0] + 1);   // 主弹穿透 +1
+  });
+
+  it('端到端（v9.57）：雷霆 6 件 → 真实 useSkill(empierce) 麻痹 0.6s × 1.3（_element 标记从 useSkill 传到 _applyEffect）', () => {
+    const { none, set } = mkPair(6, 'thunder');
+    const cast = (s) => {
+      s.player.unlockSkill('empierce');
+      const e = spawnEnemy(s); // 直线穿透：敌人放在玩家正前方（同列）
+      e.col = s.player.x; e.row = s.player.y - 2;
+      s.useSkill('empierce', e.col, e.row);
+      return e.stunTimer;
+    };
+    const t0 = cast(none.s), t1 = cast(set.s);
+    expect(t0).toBeGreaterThan(0);       // 无套：技能本身能麻痹
+    expect(t1 / t0).toBeCloseTo(1.3, 6); // 有套：×1.3
+  });
+
+  it('端到端（v9.57）：聚能 6 件 → 能量技能 ray 的 CD 7.5 × 0.9 = 6.75；冰系 dryice 的 CD 不变', () => {
+    const { none, set } = mkPair(6, 'nexus');
+    const cdAfter = (s, id) => {
+      s.player.unlockSkill(id);
+      s.useSkill(id, s.player.x, s.player.y);
+      return s.player.skills.find(k => k.id === id).currentCooldown;
+    };
+    expect(cdAfter(none.s, 'ray')).toBeCloseTo(7.5, 6);
+    expect(cdAfter(set.s, 'ray')).toBeCloseTo(6.75, 6);
+    expect(cdAfter(set.s, 'dryice')).toBeCloseTo(cdAfter(none.s, 'dryice'), 6); // 元素限定：冰系不享受
   });
 
   /** 同 tier 同品质，有系列 vs 无系列——唯一变量就是套装。
@@ -352,7 +482,7 @@ describe('v9.53 套装：战斗接线（铁律 10 两处都加）', () => {
     expect(fire).toBeCloseTo(1.15, 6);
   });
 
-  it('实战 4 件：无元素加成，非元素技能按 damage×attackMult 倍率；枪械乘区不动（gunDamage 只在 6 件档）', () => {
+  it('实战 4 件：无元素加成，非元素技能按 damage×attackMult 倍率；枪械乘区不动（任何套的 4 件档都不给枪械）', () => {
     const { none, set, neutralRatio } = mkPair(4);
     expect(neutralRatio).toBeGreaterThan(1.08); // +8% 加法叠加（基数 <1 时倍率 >1.08）+ 攻击力
     const e0 = spawnEnemy(none.s), e1 = spawnEnemy(set.s);
@@ -361,10 +491,16 @@ describe('v9.53 套装：战斗接线（铁律 10 两处都加）', () => {
     expect(set.forge.getSpecials(set.map).gunDamage).toBe(0);
   });
 
-  it('6 件枪械 +10% 真实乘到枪械伤害：_spawnBoss 同款 gunMult 路径（gemSpecials.gunDamage 合并装备+套装）', () => {
-    const six = mkState(6);
-    const sp = six.s.getResolvedStats(); // 触发 _collectAllMods 合并
-    expect(six.s.gemSpecials.gunDamage).toBe(10);
-    expect(six.s.gemSpecials.elements.fire).toBe(45);
+  it('v9.57 公平性：6 件元素套不再送枪械 +10%——枪械加成只有火线给', () => {
+    for (const id of ['blaze', 'frost', 'thunder', 'gale', 'pierce', 'nexus']) {
+      const six = mkState(6, id);
+      six.s.getResolvedStats(); // 触发 _collectAllMods 合并
+      expect(six.s.gemSpecials.gunDamage).toBe(0);
+      // nexus 的 cdReduce 元素限定 → 聚合时转成 setElementCd；其余直接透传
+      expect(six.s.gemSpecials.setSix).toEqual(id === 'nexus' ? { setElementCd: { energy: 10 } } : SET_SIX_PIECE[id]);
+    }
+    const fire = mkState(6, 'fireline');
+    fire.s.getResolvedStats();
+    expect(fire.s.gemSpecials.gunDamage).toBe(45);
   });
 });

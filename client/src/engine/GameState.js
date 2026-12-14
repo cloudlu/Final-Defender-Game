@@ -25,6 +25,8 @@ function _mergeEquipSpecials(base, eq) {
   for (const k of ['instantKill', 'teleport']) out[k] = Math.max(out[k] || 0, eq[k] || 0);
   for (const k of ['gunDamage', 'debuffTargetDamage', 'highHpTargetDamage']) out[k] = (out[k] || 0) + (eq[k] || 0);
   for (const [el, v] of Object.entries(eq.elements || {})) out.elements[el] = (out.elements[el] || 0) + v;
+  // v9.57 套装 6 件档系列专属：宝石侧没有同类，直接引用（装备 specials 每次 getSpecials 新建，无共享风险）
+  if (eq.setSix) out.setSix = eq.setSix;
   return out;
 }
 
@@ -149,9 +151,14 @@ export class GameState {
     const affected = [];
     const skill = this.player.skills.find(s => s.id === skillId);
     const stats = this.getResolvedStats(); // 先结算面板（刷新 gemSpecials，供下方 cdReduce/empField 读取）
+    // v9.57 套装 6 件档（寒霜/雷霆/狂风）按元素加成控制效果——effect 需要知道来自哪个元素。
+    // 浅拷贝一次打 _element 标记（不改技能表对象），_applyEffect 读它
+    if (result.effect && skill?.element) result.effect = { ...result.effect, _element: skill.element };
     // v9.39 技能冷却词条（宝石 helm_cd/shoes_cd，cdReduce）：技能 CD -v%（此前有评分无效果）。
     // 与 empField 的 ×(1+cdMult) 叠乘；总 CD 下限 50%（与技能强化卡 cdMul 同一下限，防叠到 0）
-    const cdReduce = skillId === 'attack' ? 0 : (this.gemSpecials?.cdReduce || 0);
+    // v9.57：聚能 6 件档 setElementCd[element] 同通道、同下限（元素限定，不与宝石全局 cdReduce 混）
+    const setElementCd = skill?.element ? (this.gemSpecials?.setSix?.setElementCd?.[skill.element] || 0) : 0;
+    const cdReduce = skillId === 'attack' ? 0 : Math.min(50, (this.gemSpecials?.cdReduce || 0) + setElementCd);
     if (cdReduce > 0 && result.cooldownActual) {
       const reduced = Math.round(Math.max(skill.cooldown * 0.5, result.cooldownActual * (1 - Math.min(0.5, cdReduce / 100))) * 100) / 100;
       skill.currentCooldown = reduced;
@@ -670,10 +677,27 @@ export class GameState {
     if (effect.duration && extend > 0 && isNegative) {
       effect = { ...effect, duration: effect.duration * (1 + extend / 100) };
     }
+    // v9.57 套装 6 件档系列专属（effect._element 由 useSkill 打标；无标记的调用点不受影响）：
+    //  寒霜 freezeAmp / 雷霆 stunAmp / 狂风 knockAmp → **只对该系列的元素**生效（寒霜不给风系冻结加成），
+    //  否则"元素套"变成"通用控制套"，和 v9.56 之前的同构问题一样
+    const six = this.gemSpecials?.setSix;
+    if (six && effect._element) {
+      const amp = (k, el) => (six[k] && effect._element === el ? six[k] / 100 : 0);
+      let patched = null;
+      const fz = amp('freezeAmp', 'ice');
+      const st = amp('stunAmp', 'electric');
+      const kb = amp('knockAmp', 'wind');
+      if (effect.type === 'freeze' && fz) patched = { duration: effect.duration * (1 + fz) };
+      else if (effect.type === 'stun' && st) patched = { duration: effect.duration * (1 + st) };
+      else if (effect.type === 'knockback' && kb) patched = { power: (effect.power || 1.5) * (1 + kb) };
+      if (patched) effect = { ...effect, ...patched };
+    }
     if (effect.type === 'slow') { enemy.slowFactor = effect.factor; enemy.slowTimer = effect.duration; }
     else if (effect.type === 'dot' || effect.type === 'burn') {
       if (enemy.burnImmune && effect.type === 'burn') return; // 火焰僵尸/巨齿鲨：免疫燃烧
-      enemy.dotEffects.push({ damage: effect.damage, duration: effect.duration, _burn: effect.type === 'burn' });
+      // v9.57 烈焰 6 件档：灼烧 DoT 伤害 +50%（只对 burn，不对 dot；元素限定走 _element）
+      const burnAmp = effect.type === 'burn' && effect._element === 'fire' ? (six?.burnAmp || 0) : 0;
+      enemy.dotEffects.push({ damage: effect.damage * (1 + burnAmp / 100), duration: effect.duration, _burn: effect.type === 'burn' });
     }
     else if (effect.type === 'stun') {
       if (enemy.stunImmune) return; // 傀儡：免疫眩晕
@@ -937,6 +961,8 @@ export class GameState {
           //  gunPierce 枪械穿透 +1，伤害 +20%｜gunVolley 枪械齐射 +1，伤害 +10%（两词条伤害加成叠加于 gunMult）
           const gunPierceGem = sp.gunPierce || 0;
           const gunVolleyGem = sp.gunVolley || 0;
+          // v9.57 火线 6 件档：枪械穿透 +1（与至尊 gunPierce 同乘区，整数叠加）
+          const gunPierceSet = sp.setSix?.gunPierce || 0;
           const gemGunDmg = 1 + 0.2 * gunPierceGem + 0.1 * gunVolleyGem;
           // v9.28：弹头尺寸/颜色只跟巨大化等级挂钩，与 stats.damage 脱钩。
           // 原公式 (2 + (damage-1)*1.5) 在 v9.20 攻击力并入 damage 乘区后数值膨胀——默认弹就 5~7（满级大小），
@@ -948,7 +974,7 @@ export class GameState {
           // v9.6 全方向弹后怪移动即打空，瞄准手感丢失
           const shots = 1 + multiLv + gunVolleyGem;
           const SPREAD_ARC = 0.22; // 相邻弹夹角 ≈12.6°
-          const pierce = pierceLv + gunPierceGem;
+          const pierce = pierceLv + gunPierceGem + gunPierceSet;
           for (let s = 0; s < shots; s++) {
             const shotIdx = s - (shots - 1) / 2;
             const isMain = s === Math.floor((shots - 1) / 2);
@@ -1325,6 +1351,15 @@ export class GameState {
       this.events.push({ type: 'teleport', target: enemy, x: enemy.col, y: enemy.row });
     }
     const hpBefore = enemy.hp;
+    // v9.57 破甲 6 件档：物理系无视 v% 元素抗性（只对 physical——与元素档 +45% 同范围，否则破甲成了"万能套"）。
+    // Enemy.takeDamage 内 mult = 1 - resist；这里预先把被减免的部分补回：damage ×= (1 - r×(1-p)) / (1 - r)，
+    // takeDamage 再乘 (1 - r) → 净效果 = 1 - r×(1-p)。不改 takeDamage 签名（铁律 11）。
+    // r ≥ 1（完全免疫）不补偿（除零/负数）；弱点(weak)不受影响。
+    if (element === 'physical' && sp?.setSix?.resistPierce && enemy.resist?.physical && enemy.resist.physical < 1) {
+      const r = enemy.resist.physical, p = sp.setSix.resistPierce / 100;
+      const want = 1 - r * (1 - p); // 期望净乘区
+      damage = damage * want / (1 - r);
+    }
     const killed = enemy.takeDamage(damage, element, this.rng);
     if (!killed) this._onHitProcs(enemy, { skillId: skill, element, killed, isProc });
     // applied = 实际扣血量（takeDamage 内部经抗性/护甲/受击回血计算；不可用时回退到理论伤害或 hp 差值）
@@ -1434,7 +1469,7 @@ export class GameState {
     // v9.53n：表唯一来源 data/statNames.js（此前这里内联一份，和 UI 面板说法不一致）
     const STAT_CN = STAT_NAMES;
     const SOURCE_NAMES = {
-      equipment: '装备', quality: '品质加成', reroll: '洗练', gem: '宝石', gem_set: '宝石套装',
+      equipment: '装备', quality: '品质加成', reroll: '洗练', gem: '宝石', gem_set: '宝石套装', set: '装备套装',
       mercenary: '佣兵被动', vip: 'VIP', upgrade: '升级卡', global: '全局强化',
     };
     const stats = this.getResolvedStats();
@@ -1465,6 +1500,21 @@ export class GameState {
       if (sp.debuffTargetDamage) sources.push({ source: SOURCE_NAMES.equipment, text: pctText('debuffTargetDamage', sp.debuffTargetDamage) });
       if (sp.highHpTargetDamage) sources.push({ source: SOURCE_NAMES.equipment, text: pctText('highHpTargetDamage', sp.highHpTargetDamage) });
       if (sp.gunDamage) sources.push({ source: SOURCE_NAMES.equipment, text: pctText('gunDamage', sp.gunDamage) });
+      // v9.57 套装 6 件档系列专属：每套一行，让玩家在"加成来源"里确认激活了（否则只有套装条一处提示）
+      if (sp.setSix) {
+        const setSrc = SOURCE_NAMES.set || '套装';
+        const sixRows = [
+          ['burnAmp', '灼烧伤害'], ['freezeAmp', '冰系冻结时长'], ['stunAmp', '电系麻痹时长'],
+          ['knockAmp', '风系击退力度'], ['resistPierce', '无视元素抗性'],
+        ];
+        for (const [k, label] of sixRows) {
+          if (sp.setSix[k]) sources.push({ source: setSrc, text: `${label} +${Math.round(sp.setSix[k] * 10) / 10}%` });
+        }
+        for (const [el, v] of Object.entries(sp.setSix.setElementCd || {})) {
+          if (v) sources.push({ source: setSrc, text: `${STAT_CN[`element_${el}`] || el}技能冷却 -${v}%` });
+        }
+        if (sp.setSix.gunPierce) sources.push({ source: setSrc, text: `枪械穿透 +${sp.setSix.gunPierce}` });
+      }
     }
     return {
       power: this.getTotalPower(),

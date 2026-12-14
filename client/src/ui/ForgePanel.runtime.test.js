@@ -157,11 +157,28 @@ describe('v9.53 套装条（ForgePanel._buildSetStrip）', () => {
     expect(marks).toBeTruthy();
     expect(marks.startsWith('● 2️⃣ 元素+15%')).toBe(true);
     expect(marks).toContain('● 4️⃣ 伤害+8% 攻击+20');
-    expect(marks).toContain('○ 6️⃣ 元素+30% 枪械+10%');
+    expect(marks).toContain('○ 6️⃣ 元素+30% 灼烧+50%'); // v9.57：6 件档按系列分化（烈焰=灼烧）
     expect(t.filter(s => s.includes('🔥烈焰')).length).toBe(4); // 4 张部位卡标题
-    // 进度条：4 亮 2 灰
-    const bars = created.filter(o => o.kind === 'rect' && o.w === 18 && o.h === 8);
+    // 进度条：4 亮 2 灰（v9.57 宽 17、靠右 x 从 cx+150 起——不再压 6 件档文案）
+    const bars = created.filter(o => o.kind === 'rect' && o.w === 17 && o.h === 8);
     expect(bars.length).toBe(6);
+    expect(Math.min(...bars.map(b => b.x - b.w / 2))).toBeGreaterThanOrEqual(120 + 290); // 文案区 ≥290px
+    expect(Math.max(...bars.map(b => b.x + b.w / 2))).toBeLessThanOrEqual(540); // 不出画布
+  });
+
+  it('火线 6 件（v9.57）：文案是「枪械」不是「元素」——2 件 枪械+15% / 6 件 枪械+30% 穿透+1', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    wear(forge, 'fireline', 6);
+    const { created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: forge.save.equipped });
+    const t = textsOf(created);
+    expect(t).toContain('🔫 火线 6/6');
+    const marks = t.find(s => s.includes('枪械+15%') && s.includes('穿透+1'));
+    expect(marks).toBeTruthy();
+    expect(marks.startsWith('● 2️⃣ 枪械+15%')).toBe(true);
+    expect(marks).toContain('● 4️⃣ 伤害+8% 攻击+20');
+    expect(marks).toContain('● 6️⃣ 枪械+30% 穿透+1');
+    expect(marks).not.toContain('元素'); // 枪械不是元素
+    expect(t.filter(s => s.includes('🔫火线')).length).toBe(6); // 6 张部位卡标题
   });
 
   it('混穿烈焰 2 + 寒霜 1：列出烈焰 2/6 与寒霜 1/6，按件数降序；寒霜 1 件不激活', () => {
@@ -205,6 +222,9 @@ describe('v9.53 套装条（ForgePanel._buildSetStrip）', () => {
 describe('v9.56 系列转移（ForgePanel 操作行 + 6 选 1 选择条）', () => {
   const findText = (created, re) => created.find(o => o.kind === 'text' && re.test(o.text));
   const findRectAt = (created, x, y) => created.find(o => o.kind === 'rect' && o.x === x && o.y === y);
+  // v9.57 选择条每格两行文字（系列名 y-4 / 专属文案 y+7），按钮 rect 在 y——按 x 对齐 + y 容差找
+  const findRectBelow = (created, o, tol = 10) => created.find(r => r.kind === 'rect' && r.x === o.x && Math.abs(r.y - o.y) <= tol);
+  const SET_NAME_RE = /^(🔥烈焰|❄️寒霜|⚡雷霆|🌪️狂风|🛡️破甲|💠聚能|🔫火线)$/;
 
   function openWithEntry(entry, stones = 1000) {
     const save = freshSave();
@@ -219,7 +239,7 @@ describe('v9.56 系列转移（ForgePanel 操作行 + 6 选 1 选择条）', () 
     return { panel, created, onPersist, forge };
   }
 
-  it('有系列装备：操作行显示「🧬转系列 ⚒️价」；点击展开 6 系列选择条，当前系列不可选', () => {
+  it('有系列装备：操作行显示「🧬转系列 ⚒️价」；点击展开 7 系列选择条（含火线），当前系列不可选，每格带 6 件专属文案', () => {
     const { panel, created, forge } = openWithEntry({ uid: 'w1', slot: 'weapon', tier: 10, quality: 'rainbow', affixes: [], setId: 'blaze' });
     const op = findText(created, /🧬转系列 ⚒️70/);
     expect(op).toBeTruthy();
@@ -230,20 +250,35 @@ describe('v9.56 系列转移（ForgePanel 操作行 + 6 选 1 选择条）', () 
     opRect.click();
     panel.refresh();
     expect(findText(created, /转移到哪个系列.*烈焰/)).toBeTruthy();
-    // created 跨 refresh 累积（真实 Phaser removeAll(true) 会销毁旧对象）——取最后一次 refresh 后的 6 个
-    const opt = created.filter(o => o.kind === 'text' && /^(🔥烈焰|❄️寒霜|⚡雷霆|🌪️狂风|🛡️破甲|💠聚能)$/.test(o.text)).slice(-6);
-    expect(opt.length).toBe(6);
+    // created 跨 refresh 累积（真实 Phaser removeAll(true) 会销毁旧对象）——取最后一次 refresh 后的 7 个
+    const opt = created.filter(o => o.kind === 'text' && SET_NAME_RE.test(o.text)).slice(-7);
+    expect(opt.length).toBe(7);
+    expect(opt.map(o => o.text)).toEqual(['🔥烈焰', '❄️寒霜', '⚡雷霆', '🌪️狂风', '🛡️破甲', '💠聚能', '🔫火线']);
+    // 每格下方有 6 件专属短文案（v9.57：让玩家看到 7 套的差异）。created 里 rect/text 交错，只看 text；
+    // 精确匹配整组（弹窗别处也有"穿透+1"类文案）——取最后一组 7 个系列名之后的 7 条文案
+    const SIX_LABELS = ['灼烧+50%', '冻结时长+30%', '麻痹时长+30%', '击退+30%', '无视抗性20%', '能量CD-10%', '穿透+1'];
+    const texts = created.filter(o => o.kind === 'text').map(o => o.text);
+    const firelineIdx = texts.lastIndexOf('🔫火线');
+    const labels = texts.slice(firelineIdx - 12, firelineIdx + 2).filter(t => SIX_LABELS.includes(t));
+    expect(labels).toEqual(SIX_LABELS);
+    // 7 格横排在弹窗内宽 452 内（x 中心从 ~26 到 ~470）
+    const xs = opt.map(o => o.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThanOrEqual(6 * 64);
     // 当前系列 blaze 按钮无手势（不可点）
-    const blazeRect = findRectAt(created, opt[0].x, opt[0].y);
+    const blazeRect = findRectBelow(created, opt[0]);
+    expect(blazeRect).toBeTruthy();
     expect(blazeRect.setInteractive.mock.calls[0][0].useHandCursor).toBe(false);
+    // 其他系列可点
+    const firelineRect = findRectBelow(created, opt[6]);
+    expect(firelineRect.setInteractive.mock.calls[0][0].useHandCursor).toBe(true);
   });
 
   it('点击目标系列 → 引擎 transferSet 扣费、setId 改变、选择条收起、onPersist 被调', () => {
     const { panel, created, onPersist, forge } = openWithEntry({ uid: 'w1', slot: 'weapon', tier: 10, quality: 'rainbow', affixes: [], setId: 'blaze' });
     panel._transferPickUid = 'w1';
     panel.refresh();
-    const frost = created.find(o => o.kind === 'text' && o.text === '❄️寒霜');
-    findRectAt(created, frost.x, frost.y).click();
+    const frost = created.filter(o => o.kind === 'text' && o.text === '❄️寒霜').at(-1);
+    findRectBelow(created, frost).click();
     expect(forge.save.inventory[0].setId).toBe('frost');
     expect(forge.save.forgeStones).toBe(1000 - 70);
     expect(panel._transferPickUid).toBeNull();

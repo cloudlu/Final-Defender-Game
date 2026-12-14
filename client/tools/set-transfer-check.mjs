@@ -100,20 +100,24 @@ await page.evaluate(() => {
 });
 await render('set-transfer-2-picker.png');
 
-// 布局断言：选择条 6 个按钮在同一 y、不与词条区/分页重叠
+// 布局断言：选择条 7 个按钮（v9.57：+火线，宽 60）在同一 y、在弹窗内宽 452 内、不与词条区/分页重叠
 const layout = await page.evaluate(() => {
   const p = window.game.scene.getScene('MenuScene')._forgePanel;
   const list = p.popupContainer.list;
-  const texts = list.filter(o => o.type === 'Text' && /^(🔥烈焰|❄️寒霜|⚡雷霆|🌪️狂风|🛡️破甲|💠聚能)$/.test(o.text));
-  const rects = list.filter(o => o.type === 'Rectangle' && o.width === 68 && o.height === 24);
+  const texts = list.filter(o => o.type === 'Text' && /^(🔥烈焰|❄️寒霜|⚡雷霆|🌪️狂风|🛡️破甲|💠聚能|🔫火线)$/.test(o.text));
+  const labels = list.filter(o => o.type === 'Text' && /^(灼烧|冻结时长|麻痹时长|击退|无视抗性|能量CD|穿透)[+\-]\d+%?$/.test(o.text));
+  const rects = list.filter(o => o.type === 'Rectangle' && o.width === 60 && o.height === 24);
   const affixRows = list.filter(o => o.type === 'Text' && /(洗练|精炼)/.test(o.text) && o.x < 60);
   const title = list.find(o => o.type === 'Text' && /转移到哪个系列/.test(o.text));
   const opBtn = list.find(o => o.type === 'Text' && /🧬转系列/.test(o.text));
   return {
+    names: texts.map(t => t.text),
+    labels: labels.map(t => t.text),
     pickerY: rects.map(r => Math.round(r.y)),
     pickerX: rects.map(r => Math.round(r.x - r.width / 2)).sort((a, b) => a - b),
     pickerRight: Math.max(...rects.map(r => r.x + r.width / 2)),
     pickerBottom: Math.max(...rects.map(r => r.y + r.height / 2)),
+    labelBottom: labels.length ? Math.round(Math.max(...labels.map(t => t.y + t.height / 2))) : null,
     titleBottom: title ? Math.round(title.y + title.height / 2) : null,
     firstAffixTop: affixRows.length ? Math.round(Math.min(...affixRows.map(t => t.y - t.height / 2))) : null,
     opBtn: opBtn ? { text: opBtn.text, x: Math.round(opBtn.x), y: Math.round(opBtn.y) } : null,
@@ -122,11 +126,11 @@ const layout = await page.evaluate(() => {
 });
 console.log('layout', JSON.stringify(layout));
 
-// 点寒霜 → 转移成功
+// 点寒霜 → 转移成功（v9.57 每格两行文字：系列名在 rect 上方 4px，文案在下方 7px——rect 按系列名 x + y+4 找）
 const after = await page.evaluate(() => {
   const p = window.game.scene.getScene('MenuScene')._forgePanel;
   const frost = p.popupContainer.list.find(o => o.type === 'Text' && o.text === '❄️寒霜');
-  const rect = p.popupContainer.list.find(o => o.type === 'Rectangle' && o.x === frost.x && o.y === frost.y);
+  const rect = p.popupContainer.list.find(o => o.type === 'Rectangle' && o.x === frost.x && Math.abs(o.y - frost.y) <= 6);
   rect.emit('pointerdown');
   p.refresh();
   return { setId: p.forge.save.inventory.find(i => i.uid === p.selectedUid)?.setId, stones: p.forge.save.forgeStones, pick: p._transferPickUid };
@@ -145,6 +149,26 @@ const low = await page.evaluate(() => {
 });
 console.log('low-tier-button', JSON.stringify(low));
 await render('set-transfer-4-lowtier.png');
+
+// v9.57 火线 6 件：关弹窗回主页，6 部位全穿火线 → 套装条应显示「枪械+15% / 伤害+8% 攻击+20 / 枪械+30% 穿透+1」
+const fireline = await page.evaluate(() => {
+  const menu = window.game.scene.getScene('MenuScene');
+  const p = menu._forgePanel;
+  const forge = menu.forgeSystem;
+  const S = () => ({ next: () => 0.01 });
+  const map = {};
+  for (const slot of ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes']) {
+    const e = forge.generate({ slot, tier: 8, quality: 'orange', rngLike: S(), setId: 'fireline' });
+    map[slot] = e.uid;
+  }
+  menu.globalUpgrades.save.equipped = map;
+  p.activeSlot = null;
+  p.refresh();
+  const strip = p.pageContainer.list.filter(o => o.type === 'Text' && /(火线|枪械\+)/.test(o.text)).map(o => o.text);
+  return { strip };
+});
+console.log('fireline-strip', JSON.stringify(fireline));
+await render('set-transfer-5-fireline.png');
 
 console.log('console errors/warnings:', errors.length);
 for (const e of errors) console.log('  ', e.slice(0, 300));

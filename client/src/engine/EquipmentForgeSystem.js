@@ -35,12 +35,14 @@ export const SLOT_ORDER = Object.freeze(['weapon', 'helmet', 'coat', 'bracers', 
 export const QUALITY_COLORS = Object.freeze({ white: 0xaaaaaa, green: 0x66cc66, blue: 0x4488ff, purple: 0xaa44ff, orange: 0xff8800, red: 0xff4444, rainbow: 0xff44dd });
 
 /**
- * 套装表（v9.53）。6 系列对齐六系元素 special 词条——不引入新 stat，全部复用现有乘区：
- *  - 2 件：该系元素伤害 +15%（elements 乘区，与装备/宝石同类词条相加）
- *  - 4 件：所有伤害 +8%（管线 mul_pct）+ 攻击力 +20（管线 add）
- *  - 6 件：该系元素伤害再 +30% + 枪械伤害 +10%（special）
- * 系列分配：tier ≥ SET_MIN_TIER 的装备生成时随机 6 选 1；合成升档继承多数系列（3 件里 ≥2 件同系列）。
+ * 套装表（v9.53 → v9.57 重构）。7 系列 = 六系元素 + 枪械专属「火线」。
+ * v9.57 之前 6 套共用一张 SET_BONUS，结构完全同构（只有"哪个元素吃 45%"不同），且 6 件档人人送枪械 +10%
+ * ——用户："4 种不同方向的套装最后的效果都一致的？这样合理吗？"→"枪械没有专属不公平，加多一个系列"。
+ * 现在：**2 件 / 4 件档 7 套一致**（元素/枪械 +15% ｜ 全伤 +8% + 攻击 +20，不选系列也有保底收益），
+ * **6 件档按系列分化**，和元素自带的状态效果/抗性表挂钩——选系列才是 Build 决策（详见 SET_SIX_PIECE）。
+ * 系列分配：tier ≥ SET_MIN_TIER 的装备生成时随机 7 选 1；合成升档继承多数系列（3 件里 ≥2 件同系列）。
  * 老存档（v9.53 前产出、无 setId）：v9.55 起构造时一次性补发（_migrateSets，同规则 tier ≥ 3），setsMigrated 标记防重复。
+ * v9.57 加入火线后**不重新补发**：老装备保持 6 系，火线靠新掉落 + 系列转移获得。
  */
 export const SET_MIN_TIER = 3;
 export const EQUIPMENT_SETS = {
@@ -50,14 +52,39 @@ export const EQUIPMENT_SETS = {
   gale:    { id: 'gale',    name: '狂风', element: 'wind',      color: '#88e6a0', rgb: 0x88e6a0, icon: '🌪️' },
   pierce:  { id: 'pierce',  name: '破甲', element: 'physical',  color: '#d0a070', rgb: 0xd0a070, icon: '🛡️' },
   nexus:   { id: 'nexus',   name: '聚能', element: 'energy',    color: '#cc88ff', rgb: 0xcc88ff, icon: '💠' },
+  // v9.57 枪械专属：element=null（枪械走 gunDamage 独立乘区，不是元素）。
+  // 16 个主动技能没有"枪械元素"，按元素分系列时枪械流没有自己的套——只能在 6 件档人人 +10%。
+  fireline: { id: 'fireline', name: '火线', element: null,      color: '#ffaa33', rgb: 0xffaa33, icon: '🔫' },
 };
 export const SET_IDS = Object.keys(EQUIPMENT_SETS);
-/** 各件数档的数值（element 值为百分数，与 elements 口径一致） */
+/**
+ * 各件数档的数值。element 值为百分数（与 elements 口径一致）。
+ * 2/4 件档 7 套同构（SET_BONUS 共用）；6 件档的"系列专属"部分在 SET_SIX_PIECE 按 setId 分化，
+ * 元素 +30% 部分仍由 SET_BONUS[6].element 统一驱动（火线：element=null → 加到 gunDamage）。
+ */
 export const SET_BONUS = {
   2: { element: 15 },
   4: { damagePct: 8, baseAttack: 20 },
-  6: { element: 30, gunDamage: 10 },
+  6: { element: 30 },
 };
+/**
+ * 6 件档系列专属效果（v9.57）。字段 → GameState 消费点：
+ *  - burnAmp：灼烧 DoT 伤害 ×(1+v/100)（_applyEffect 的 burn 分支）
+ *  - freezeAmp / stunAmp：对应元素的该类控制时长 ×(1+v/100)（effect._element 标记）
+ *  - knockAmp：风系击退力度 ×(1+v/100)
+ *  - resistPierce：**物理系**无视 v% 元素抗性（_hitEnemy 预补偿：damage ×= (1 - r×(1-p)) / (1 - r)；只对 physical，与元素档同范围）
+ *  - cdReduce：该元素技能 CD -v%（走现有 gemSpecials.cdReduce 同一下限 50%）
+ *  - gunPierce：枪械穿透 +v（与至尊 gunPierce 词条同乘区，整数）
+ */
+export const SET_SIX_PIECE = Object.freeze({
+  blaze:   { burnAmp: 50 },
+  frost:   { freezeAmp: 30 },
+  thunder: { stunAmp: 30 },
+  gale:    { knockAmp: 30 },
+  pierce:  { resistPierce: 20 },
+  nexus:   { cdReduce: 10 },
+  fireline: { gunPierce: 1 },
+});
 /** 旧 4 档存档映射 */
 const LEGACY_MAP = { white: 'white', blue: 'blue', purple: 'purple', orange: 'orange' };
 
@@ -305,15 +332,21 @@ export class EquipmentForgeSystem {
       if (n < 2) continue;
       // 取已达到的最高档（2/4/6），active 条目记最高档的件数——UI 自己按 counts 画进度
       const tier = n >= 6 ? 6 : n >= 4 ? 4 : 2;
-      active.push({ set: EQUIPMENT_SETS[setId], pieces: n, tier, bonus: SET_BONUS[tier] });
+      // v9.57：6 件档附带系列专属效果（UI 画"● 6️⃣ 专属文案"用；<6 件为 null）
+      active.push({ set: EQUIPMENT_SETS[setId], pieces: n, tier, bonus: SET_BONUS[tier], six: n >= 6 ? (SET_SIX_PIECE[setId] || null) : null });
     }
     active.sort((a, b) => b.pieces - a.pieces);
     return { counts, active };
   }
 
-  /** 套装全部已激活档位的累计效果（2 件档 + 4 件档 + 6 件档叠加，与"只取最高档"不同：凑得越多越强） */
+  /**
+   * 套装全部已激活档位的累计效果（2 件档 + 4 件档 + 6 件档叠加，与"只取最高档"不同：凑得越多越强）。
+   * v9.57：6 件档系列专属效果累加进 `six`（{ burnAmp, freezeAmp, … }，按系列各自字段，互不冲突——
+   * 混穿两套各 6 件不可能，但 6 件破甲 + 2 件烈焰这种 totals.element 照常累加）。火线 element=null
+   * → 元素档进 gunDamage（枪械独立乘区）。
+   */
   getSetTotals(equippedMap = {}) {
-    const totals = { element: {}, damagePct: 0, baseAttack: 0, gunDamage: 0, sets: [] };
+    const totals = { element: {}, damagePct: 0, baseAttack: 0, gunDamage: 0, six: {}, sets: [] };
     const { counts } = this.getSetBonuses(equippedMap);
     for (const [setId, n] of Object.entries(counts)) {
       if (n < 2) continue;
@@ -322,10 +355,15 @@ export class EquipmentForgeSystem {
       for (const tier of [2, 4, 6]) {
         if (n < tier) continue;
         const b = SET_BONUS[tier];
-        if (b.element) totals.element[set.element] = (totals.element[set.element] || 0) + b.element;
+        if (b.element) {
+          if (set.element) totals.element[set.element] = (totals.element[set.element] || 0) + b.element;
+          else totals.gunDamage += b.element;
+        }
         if (b.damagePct) totals.damagePct += b.damagePct;
         if (b.baseAttack) totals.baseAttack += b.baseAttack;
-        if (b.gunDamage) totals.gunDamage += b.gunDamage;
+      }
+      if (n >= 6) {
+        for (const [k, v] of Object.entries(SET_SIX_PIECE[setId] || {})) totals.six[k] = (totals.six[k] || 0) + v;
       }
     }
     return totals;
@@ -678,7 +716,11 @@ export class EquipmentForgeSystem {
    * 形状与 GemSystem.getAllModifiers 的 specials 同构（elements 枪械/对负面/对高血），
    * GameState._collectAllMods 把它合并进 gemSpecials——装备与宝石同类词条在同一乘区相加。
    * 百分比词条保持百分数（20 = +20%），与宝石 specials 口径一致。
-   * v9.53：套装 2 件档（元素）/ 6 件档（元素 + 枪械）一并聚合进来。
+   * v9.53：套装 2 件档（元素）/ 6 件档（元素）一并聚合进来。
+   * v9.57：6 件档系列专属效果聚合为 `setSix`（子键 = SET_SIX_PIECE 字段 + setElementCd{element: v}）：
+   *  - burnAmp/freezeAmp/stunAmp/knockAmp/resistPierce/gunPierce：全元素通用，GameState 直接读
+   *  - cdReduce 是**元素限定**（聚能只给能量技能）→ 单独放 setElementCd，不与宝石的全局 cdReduce 混
+   * GameState._mergeEquipSpecials 需把 setSix 并入（铁律 10：聚合 + 消费两处都加）。
    */
   getSpecials(equippedMap = {}) {
     const specials = { instantKill: 0, teleport: 0, gunDamage: 0, debuffTargetDamage: 0, highHpTargetDamage: 0, elements: {} };
@@ -699,6 +741,24 @@ export class EquipmentForgeSystem {
     const setTotals = this.getSetTotals(equippedMap);
     for (const [el, v] of Object.entries(setTotals.element)) specials.elements[el] = (specials.elements[el] || 0) + v;
     specials.gunDamage += setTotals.gunDamage;
+    // v9.57 6 件档系列专属：只在有激活时挂 setSix（老存档/低阶零回归——形状不变）
+    const six = setTotals.six;
+    if (six && Object.keys(six).length) {
+      specials.setSix = {};
+      for (const [k, v] of Object.entries(six)) {
+        if (k === 'cdReduce') {
+          // 元素限定：找到激活 cdReduce 的系列，按其 element 记
+          specials.setSix.setElementCd = specials.setSix.setElementCd || {};
+          for (const { set, pieces } of setTotals.sets) {
+            if (pieces >= 6 && SET_SIX_PIECE[set.id]?.cdReduce && set.element) {
+              specials.setSix.setElementCd[set.element] = (specials.setSix.setElementCd[set.element] || 0) + v;
+            }
+          }
+        } else {
+          specials.setSix[k] = (specials.setSix[k] || 0) + v;
+        }
+      }
+    }
     return specials;
   }
 

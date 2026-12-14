@@ -1,7 +1,7 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 import { affixCn } from './statNames.js';
 import { fx } from './FxSettings.js';
-import { QUALITY_ORDER, QUALITY_NAMES, QUALITY_SKILL_BONUS, EQUIPMENT_SETS, SET_MIN_TIER, SLOT_NAMES, SLOT_ORDER, QUALITY_COLORS } from '../engine/EquipmentForgeSystem.js';
+import { QUALITY_ORDER, QUALITY_NAMES, QUALITY_SKILL_BONUS, EQUIPMENT_SETS, SET_MIN_TIER, SET_SIX_PIECE, SLOT_NAMES, SLOT_ORDER, QUALITY_COLORS } from '../engine/EquipmentForgeSystem.js';
 import { GEM_QUALITY_COLORS } from '../engine/GemSystem.js';
 
 // 品质色从 EquipmentForgeSystem.QUALITY_COLORS 取（v9.53g 唯一定义）；这里只补 CSS 字串形态供文本 fill 用
@@ -12,6 +12,19 @@ const RARITY_COLORS = Object.fromEntries(Object.entries(QUALITY_COLORS).map(([q,
 const SLOT_ICONS = { weapon: '⚔️', helmet: '🪖', coat: '🛡️', bracers: '🧤', pants: '👖', shoes: '👟' };
 
 const GEM_QC = GEM_QUALITY_COLORS;
+
+/**
+ * 套装 6 件档系列专属的短文案（v9.57）。从 SET_SIX_PIECE 派生而非手抄——铁律 15：同一张表只有一个定义处。
+ * 套装条（每系列一行）用 short；选择条/详情用不到长文案。
+ */
+const SET_SIX_LABEL = Object.fromEntries(Object.entries(SET_SIX_PIECE).map(([id, eff]) => {
+  const [k, v] = Object.entries(eff)[0];
+  const label = {
+    burnAmp: `灼烧+${v}%`, freezeAmp: `冻结时长+${v}%`, stunAmp: `麻痹时长+${v}%`,
+    knockAmp: `击退+${v}%`, resistPierce: `无视抗性${v}%`, cdReduce: `能量CD-${v}%`, gunPierce: `穿透+${v}`,
+  }[k];
+  return [id, label];
+}));
 
 /** 词条值显示格式化：浮点尾数兜底（0.144*100=14.399999 类） */
 function fmtVal(a) {
@@ -257,7 +270,7 @@ export class ForgePanel {
     this.pageContainer.add(this.scene.add.text(cx - 240, top, '🧬 套装', {
       fontSize: '13px', fill: '#ffcc44', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
-    this.pageContainer.add(this.scene.add.text(cx - 180, top, `${SET_MIN_TIER} 阶起带系列 · 2 件 元素+15% · 4 件 伤害+8%/攻击+20 · 6 件 元素+30%/枪械+10% · 转移在部位弹窗`, {
+    this.pageContainer.add(this.scene.add.text(cx - 180, top, `${SET_MIN_TIER} 阶起带系列（7 套）· 2 件 元素/枪械+15% · 4 件 伤害+8%/攻击+20 · 6 件 +30% 与系列专属 · 转移在部位弹窗`, {
       fontSize: '10px', fill: '#778899', fontFamily: 'Arial',
     }).setOrigin(0, 0.5));
     if (worn.length === 0) {
@@ -273,19 +286,21 @@ export class ForgePanel {
       this.pageContainer.add(this.scene.add.text(cx - 240, y, `${set.icon} ${set.name} ${n}/6`, {
         fontSize: '12px', fill: n >= 2 ? set.color : '#8899aa', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0, 0.5));
-      // 三个档位标记：已激活亮色，未激活灰
+      // 三个档位标记：已激活亮色，未激活灰。v9.57：6 件档按系列分化（SET_SIX_LABEL 从 SET_SIX_PIECE 派生）；
+      // 2 件档火线是"枪械+15%"不是元素
+      const elemWord = set.element ? '元素' : '枪械';
       const marks = [
-        [active2, '2️⃣ 元素+15%'],
+        [active2, `2️⃣ ${elemWord}+15%`],
         [active4, '4️⃣ 伤害+8% 攻击+20'],
-        [active6, '6️⃣ 元素+30% 枪械+10%'],
+        [active6, `6️⃣ ${elemWord}+30% ${SET_SIX_LABEL[setId]}`],
       ];
-      this.pageContainer.add(this.scene.add.text(cx - 150, y, marks.map(([on, t]) => `${on ? '●' : '○'} ${t}`).join('   '), {
+      this.pageContainer.add(this.scene.add.text(cx - 150, y, marks.map(([on, t]) => `${on ? '●' : '○'} ${t}`).join('  '), {
         fontSize: '10px', fill: active2 ? set.color : '#445566', fontFamily: 'Arial',
       }).setOrigin(0, 0.5));
-      // 进度条 6 格
+      // 进度条 6 格（右移贴边：x 从 cx+150 起到 528，给三档文案留 300px——v9.57 实机截图抓到 6 件行"穿透+1"被进度条盖住）
       for (let k = 0; k < 6; k++) {
-        const bx = cx + 110 + k * 22;
-        const bar = this.scene.add.rectangle(bx, y, 18, 8, k < n ? set.rgb : 0x223044);
+        const bx = cx + 150 + k * 20;
+        const bar = this.scene.add.rectangle(bx, y, 17, 8, k < n ? set.rgb : 0x223044);
         this.pageContainer.add(bar);
       }
     });
@@ -433,6 +448,7 @@ export class ForgePanel {
     const gemTitleY = btnY - 26;        // 兼容旧引用
 
     // 列表分页（y 取"本页卡片末尾 + 24"与"详情区标题 - 30"的较上者，保证既贴列表又不压详情）
+    // （每页 3 件：末卡底 505、分页 529，远在选择条 dY-84=661 之上——与选择条不重叠）
     if (totalPages > 1) {
       const listEnd = pageItems.length > 0
         ? (listTop + 44 + (pageItems.length - 1) * 96) + 41   // 末卡底缘
@@ -633,15 +649,15 @@ export class ForgePanel {
   }
 
   /**
-   * 系列选择条（v9.56）：6 个系列小按钮横排，点中即转移（锻造石，确定性）。
-   * 显示在词条区上方（dY-50），当前系列高亮且不可选；每格 68 宽 × 6 + 间距 = 428 < 452 弹窗内宽。
+   * 系列选择条（v9.56）：系列小按钮横排，点中即转移（锻造石，确定性）。
+   * 显示在词条区上方（dY-50），当前系列高亮且不可选。v9.57：7 系列（+火线），每格 60 宽 × 7 + 间距 4 = 444 < 452 弹窗内宽。
    */
   _buildTransferPicker(px, y, sel) {
     const cur = this.forge.getSet(sel);
     const stones = this.forge.save.forgeStones || 0;
-    const W = 68, GAP = 4;
-    const x0 = px - (6 * W + 5 * GAP) / 2 + W / 2;
-    this.popupContainer.add(this.scene.add.text(px - 228, y - 18, `🧬 转移到哪个系列？（当前 ${cur.icon}${cur.name} · 每次 ⚒️${this.forge.getTransferCost(sel.tier, this._rerollDiscount)}）`,
+    const W = 60, GAP = 4;
+    const x0 = px - (7 * W + 6 * GAP) / 2 + W / 2;
+    this.popupContainer.add(this.scene.add.text(px - 228, y - 22, `🧬 转移到哪个系列？（当前 ${cur.icon}${cur.name} · 每次 ⚒️${this.forge.getTransferCost(sel.tier, this._rerollDiscount)}）`,
       { fontSize: '10px', fill: '#cc99ff', fontFamily: 'Arial' }).setOrigin(0, 0.5));
     Object.values(EQUIPMENT_SETS).forEach((set, i) => {
       const x = x0 + i * (W + GAP);
@@ -652,8 +668,12 @@ export class ForgePanel {
         .setInteractive({ useHandCursor: can });
       b.setStrokeStyle(1, set.rgb, isCur ? 1 : 0.7);
       this.popupContainer.add(b);
-      this.popupContainer.add(this.scene.add.text(x, y, `${set.icon}${set.name}`, {
-        fontSize: '10px', fill: isCur ? '#fff' : can ? set.color : '#555', fontFamily: 'Arial', fontStyle: 'bold',
+      this.popupContainer.add(this.scene.add.text(x, y - 4, `${set.icon}${set.name}`, {
+        fontSize: '9.5px', fill: isCur ? '#fff' : can ? set.color : '#555', fontFamily: 'Arial', fontStyle: 'bold',
+      }).setOrigin(0.5));
+      // 6 件档专属短文案（v9.57）：让玩家选系列时看到差异，而不是 7 个只有颜色不同的按钮
+      this.popupContainer.add(this.scene.add.text(x, y + 7, SET_SIX_LABEL[set.id], {
+        fontSize: '7.5px', fill: isCur ? '#fff' : can ? '#aabbcc' : '#445', fontFamily: 'Arial',
       }).setOrigin(0.5));
       b.on('pointerdown', () => {
         if (isCur) { this._toast(`${set.icon} 已是${set.name}系列`, '#88ddff'); return; }
