@@ -1,7 +1,7 @@
 # 新会话快速上手指南（CLAUDE.md / AGENTS.md 等效文件）
 
 > **目的**：新会话（new session）开始时先读本文，10 分钟内获得全部上下文，避免重踩已修复的坑。
-> 最后更新：v9.50c（2026-12-14）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
+> 最后更新：v9.51（2026-12-14）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
 
 ---
 
@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 673 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 680 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，673 用例，约 5s）
+npm test              # = cd client && npm test（vitest，680 用例，约 5s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -112,7 +112,8 @@ console.table(out);
 
 - **技能**：16 主动（枪械 0.3s CD 是 DPS 基准 66.7，技能合理带 8%~50%）+ 6 被动（连射=发射期扇形/分裂=命中后溅射 40% 小弹/穿透/弹射/巨大化/连锁爆炸）。等级成长 ×1.25 伤 ×0.90 CD；控场技能（icestorm 冻结+0.2s、drone 减速+0.1s、cyclone 击退+0.3）升级涨控不涨伤。
 - **敌人**：28 种 12 类被动行为（explode/fly/dash/heal_aura/burrow/revive3/enrage/vampire/bandage_heal/dodge/免疫系/抗性系）。**精英怪**：累计波次≥8 起每只 8% 概率，血×4 赏金×3 金环。**出场方式**（v9.50，`GameState._applySpawnStyle` 随机分流）：飞行系 80% 侧飞/20% 顶部；精英固定预警圈召唤；地面怪 顶部 45%/钻地 30%（row 1~3）/空降 25%（带伞，落点 row 1~2.5）。**出发行 ≤3 是行程平衡约束**（普通僵尸到墙 ≥6s vs 顶部 8s，有直达测试锁定）。出场中 `isTargetable()=false`，推 `spawnWarn` 事件给 `EffectsLayer.spawnWarn` 画地面预警圈/边缘箭头。
-- **布局**（v9.50c）：`GRID.CELL_SIZE=60, OFFSET_X=30, OFFSET_Y=172`（v9.48 原 56/46/160）；`Player.y=12`（墙下方那格中心，原 12.7）。战斗区 720×480（原 672×448，+14.8%），敌人区 y=172~892，城墙 y=892，墙下 **68px**（原 128），玩家中心 = 墙+30、脚离底 22。顶部天空带 y=48~128（**80px**，原版 82）：太阳/月亮 r=30、云 40~68px **按天空带高度等比缩放**（`band = OFFSET_Y-44-48`），**不画远景剪影**（原版 skyline baseY=H*0.42 在地面之下从未显示——v9.49 试图"修复"到地平线结果一排房子挤掉太阳，已还原）。简报面板 y=52~148（临时 2.8s）。右侧 SkillBar `x=GAME_WIDTH-20`（与敌人区重叠 6px 可忽略）。**三者零和**（画布 960 固定）：天空↑要 OFFSET_Y↓、墙下↓要 OFFSET_Y↑——解法是把玩家从"墙后 0.7 格"改到"墙下那格中心"（12.7→12），墙下只需 68px，省出的全给天空。**约束有直达测试**（`GridConstants.test.js` 10 条：宽度=540、玩家脚离底 20~30、头顶不压墙、墙 y=892、天空带≥78、面积≥+14%、敌人区右边≤510）。
+- **布局**（v9.50c）：`GRID.CELL_SIZE=60, OFFSET_X=30, OFFSET_Y=172`（v9.48 原 56/46/160）；`Player.y=12`（墙下方那格中心，原 12.7）。战斗区 720×480（原 672×448，+14.8%），敌人区 y=172~892，城墙 y=892，墙下 **68px**（原 128），玩家中心 = 墙+30、脚离底 22。顶部天空带 y=48~128（**80px**，原版 82）：太阳/月亮 r=30、云 40~68px **按天空带高度等比缩放**（`band = OFFSET_Y-44-48`）。简报面板 y=52~148（临时 2.8s）。右侧 SkillBar `x=GAME_WIDTH-20`（与敌人区重叠 6px 可忽略）。**三者零和**（画布 960 固定）：天空↑要 OFFSET_Y↓、墙下↓要 OFFSET_Y↑——解法是把玩家从"墙后 0.7 格"改到"墙下那格中心"（12.7→12），墙下只需 68px，省出的全给天空。**约束有直达测试**（`GridConstants.test.js` 10 条：宽度=540、玩家脚离底 20~30、头顶不压墙、墙 y=892、天空带≥78、面积≥+14%、敌人区右边≤510）。
+- **章节背景**（v9.51）：**8 套 Q 版主题**（`client/src/ui/BgThemes.js`，`CHAPTER_THEME` 把 20 章按叙事分组）：晴野(1,2)/毒雾林(3,16,18)/火焰(4,6,7)/风暴(5,12)/灰烬废墟(8,10,11,15,19)/紫异空间(9,17,20)/新生(13)/翠谷(14)。每套：天空三色+草地两色+太阳色+远景剪影类型（远山/蘑菇/火山/电塔/断墙/水晶/樱花丘/风车）+中景+花色。**不再从 chapters.json 的暗夜色推导**（v9.50 的 `qday` 把 20 章统一抬到晴天基准后只剩色相 ±38/255，玩家看不出来）；`chapters.json` 不动，原 bg 仍供 AmbientLayer 天气层。远景约束：露出高度 ≤ band×0.5、太阳（x=W×0.74）正下方压低 45%、夜空主题不画云。`BgThemes.test.js` 7 条锁定映射完整性（漏章/拼错 key 会被抓到——第 16 章就是测试抓出来的）。实机验证：`cd client && node tools/bg-themes-check.mjs`（8 章各开一页截 `bgtheme-<章>-<主题>.png`，headless 推进 4s 让简报淡出+自动点升级卡）。
 - **BOSS**：10 个（boss.json），技能 summon/speedBurst/roar/rangedAttack + **狂暴**（v9.18：存活 6 分钟触发，**血量触发已禁用**（hpTriggerPct=null），无敌+×2 速 10s，每场一次）+ **环境效果 9/10**（v9.40：darkFog 弹速×0.55~0.7 / solarFlare 墙灼烧 / empField CD×1.2~1.3，死亡解除；gluttony 无环境=首个 BOSS 新手梯度）+ 免疫/弱点表全配。
 - **音频**（`AudioSystem.js`，WebAudio 程序化合成零素材）：BGM 按章节主题（`BGM_MOODS`）三轨+BOSS/狂暴层；**所有 BGM 音符经过 `_bgmGain` 总线**（v9.50c），`stopBgm` 停调度 + 0.25s 淡出断开总线（已排进去的 3s 铺底长音一起静音）。GameScene 在 `_onLevelCleared`/`_finalGameOver`/`shutdown` 三处调 `stopBgm`——此前**没有任何地方停 BGM**，结算页/回菜单后战斗 BGM 一直循环。菜单无 BGM（原版如此）。
 - **宝石**：7 品质（白→至尊）数值定档无随机；通用 20 词条+部位专属 13 词条（minQuality 门槛）；3 同词条同品质→升档合成；**洗练**（v9.40：仅红/至尊，`rerollAffix` 等权池含专属、排除当前词条，锻造石 20）；战力=攻击力聚合 `gemPower`（攻击 1:1/伤害%×1/暴击 1%≈3.5/秒杀 200/头选 250；**防御不计战力**，单开 `gemSurvival`）。
