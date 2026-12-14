@@ -2,11 +2,11 @@ import fs from 'fs/promises';
 import fsSync from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { fileURLToPath } from 'url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// v9.38：数据目录可由 LASTLINE_DATA_DIR 覆盖（测试隔离 / 多实例部署）；默认 src/data
-const DATA_DIR = process.env.LASTLINE_DATA_DIR ? path.resolve(process.env.LASTLINE_DATA_DIR) : path.join(__dirname, '..', 'data');
+import { getDataDir } from '../dataDir.js';
+
+// v9.53l：数据目录解析收口到 dataDir.js（此前四个 service 各写一份 env 覆盖逻辑）
+const DATA_DIR = getDataDir();
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const SAVES_DIR = path.join(DATA_DIR, 'saves');
 const VIP_DIR = path.join(DATA_DIR, 'vip');

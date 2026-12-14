@@ -3,11 +3,11 @@ import fsSync from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+import { getDataDir } from '../dataDir.js';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// v9.38：数据目录可由 LASTLINE_DATA_DIR 覆盖（测试隔离 / 多实例部署）；默认 src/data
-const VIP_DIR = process.env.LASTLINE_DATA_DIR
-  ? path.join(path.resolve(process.env.LASTLINE_DATA_DIR), 'vip')
-  : path.join(__dirname, '..', 'data', 'vip');
+// v9.53l：数据目录解析收口到 dataDir.js（此前四个 service 各写一份 env 覆盖逻辑）
+const VIP_DIR = path.join(getDataDir(), 'vip');
 
 /**
  * VIP 等级表（v7.10 原版对齐；v9.53j 起唯一来源 = shared/vipLevels.json，

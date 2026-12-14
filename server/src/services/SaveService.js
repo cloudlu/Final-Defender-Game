@@ -1,12 +1,10 @@
 import fs from 'fs/promises';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// v9.38：数据目录可由 LASTLINE_DATA_DIR 覆盖（测试隔离 / 多实例部署）；默认 src/data
-const SAVES_DIR = process.env.LASTLINE_DATA_DIR
-  ? path.join(path.resolve(process.env.LASTLINE_DATA_DIR), 'saves')
-  : path.join(__dirname, '..', 'data', 'saves');
+import { getDataDir } from '../dataDir.js';
+
+// v9.53l：数据目录解析收口到 dataDir.js（此前每个 service 各写一份 env 覆盖逻辑）
+const SAVES_DIR = path.join(getDataDir(), 'saves');
 
 async function ensureDir() {
   await fs.mkdir(SAVES_DIR, { recursive: true });

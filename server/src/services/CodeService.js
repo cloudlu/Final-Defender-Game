@@ -1,12 +1,10 @@
 import fs from 'fs/promises';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// v9.38：数据目录可由 LASTLINE_DATA_DIR 覆盖（测试隔离 / 多实例部署）；默认 src/data
-const CODES_DIR = process.env.LASTLINE_DATA_DIR
-  ? path.join(path.resolve(process.env.LASTLINE_DATA_DIR), 'codes')
-  : path.join(__dirname, '..', 'data', 'codes');
+import { getDataDir } from '../dataDir.js';
+
+// v9.53l：数据目录解析收口到 dataDir.js（此前每个 service 各写一份 env 覆盖逻辑）
+const CODES_DIR = path.join(getDataDir(), 'codes');
 
 export class CodeService {
   /** playerId 统一规范为字符串：redeem 写入与 history 查询必须同类型，否则 === 静默失配 */
