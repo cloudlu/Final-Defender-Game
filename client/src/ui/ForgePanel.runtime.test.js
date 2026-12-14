@@ -127,3 +127,65 @@ describe('v9.47b 一键合成装备（ForgePanel._combineAllEquipment）', () =>
     expect(count(forge, 'bracers', 'green')).toBe(2);
   });
 });
+
+describe('v9.53 套装条（ForgePanel._buildSetStrip）', () => {
+  const SLOTS = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
+  const textsOf = (created) => created.filter(o => o.kind === 'text').map(o => o.text);
+  const wear = (forge, setId, n, { tier = 5 } = {}) => {
+    for (let i = 0; i < n; i++) {
+      const e = forge.generate({ slot: SLOTS[i], tier, quality: 'purple', rngLike: rng0, setId });
+      forge.save.equipped[SLOTS[i]] = e.uid;
+    }
+  };
+
+  it('没穿套装：显示引导行（去哪拿套装），不显示任何 n/6', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    const { created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: forge.save.equipped });
+    const t = textsOf(created);
+    expect(t.some(s => s.includes('3 阶及以上装备带套装系列'))).toBe(true);
+    expect(t.some(s => /\/6$/.test(s))).toBe(false);
+  });
+
+  it('烈焰 4 件：显示「🔥 烈焰 4/6」，2 件档与 4 件档标记为 ●，6 件档为 ○；部位卡标题带系列名', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    wear(forge, 'blaze', 4);
+    // 构造器 build() 已渲染一次主页——不重复调用 _buildPage（mock removeAll 不清理，文本会翻倍）
+    const { created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: forge.save.equipped });
+    const t = textsOf(created);
+    expect(t).toContain('🔥 烈焰 4/6');
+    const marks = t.find(s => s.includes('元素+15%') && s.includes('○'));
+    expect(marks).toBeTruthy();
+    expect(marks.startsWith('● 2️⃣ 元素+15%')).toBe(true);
+    expect(marks).toContain('● 4️⃣ 伤害+8% 攻击+20');
+    expect(marks).toContain('○ 6️⃣ 元素+30% 枪械+10%');
+    expect(t.filter(s => s.includes('🔥烈焰')).length).toBe(4); // 4 张部位卡标题
+    // 进度条：4 亮 2 灰
+    const bars = created.filter(o => o.kind === 'rect' && o.w === 18 && o.h === 8);
+    expect(bars.length).toBe(6);
+  });
+
+  it('混穿烈焰 2 + 寒霜 1：列出烈焰 2/6 与寒霜 1/6，按件数降序；寒霜 1 件不激活', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    wear(forge, 'blaze', 2);
+    for (let i = 2; i < 3; i++) {
+      const e = forge.generate({ slot: SLOTS[i], tier: 5, quality: 'purple', rngLike: rng0, setId: 'frost' });
+      forge.save.equipped[SLOTS[i]] = e.uid;
+    }
+    const { created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: forge.save.equipped });
+    const t = textsOf(created);
+    const rows = t.filter(s => /\/6$/.test(s));
+    expect(rows[0]).toBe('🔥 烈焰 2/6');
+    expect(rows[1]).toBe('❄️ 寒霜 1/6');
+    expect(t.some(s => s.includes('3 阶及以上装备带套装系列'))).toBe(false);
+  });
+
+  it('老存档（无 setId）零回归：不显示套装行，只显示引导', () => {
+    const forge = new EquipmentForgeSystem([], freshSave());
+    for (const s of SLOTS) forge.save.inventory.push({ uid: `old_${s}`, slot: s, tier: 5, quality: 'purple', affixes: [] });
+    for (const s of SLOTS) forge.save.equipped[s] = `old_${s}`;
+    const { created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: forge.save.equipped });
+    const t = textsOf(created);
+    expect(t.some(s => s.includes('3 阶及以上装备带套装系列'))).toBe(true);
+    expect(t.some(s => /\/6$/.test(s))).toBe(false);
+  });
+});

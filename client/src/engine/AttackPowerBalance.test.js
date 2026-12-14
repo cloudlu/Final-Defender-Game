@@ -20,7 +20,7 @@ describe('v9.20 攻击力平衡：三类玩家区间', () => {
     const f = new EquipmentForgeSystem([], fsave, balanceData);
     const eq = {};
     for (const s of slots) {
-      const e = f.generate({ slot: s, tier, quality });
+      const e = f.generate({ slot: s, tier, quality, setId: false }); // v9.53：显式关掉套装系列，隔离底盘+强化
       e.affixes = []; // 隔离词条随机性：只测底盘+强化
       eq[s] = e.uid;
       if (forgeLv) fsave.forgeLevels[s] = forgeLv;

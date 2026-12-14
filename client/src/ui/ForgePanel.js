@@ -1,6 +1,6 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 import { affixCn } from './statNames.js';
-import { QUALITY_ORDER, QUALITY_NAMES, QUALITY_SKILL_BONUS } from '../engine/EquipmentForgeSystem.js';
+import { QUALITY_ORDER, QUALITY_NAMES, QUALITY_SKILL_BONUS, EQUIPMENT_SETS, SET_MIN_TIER } from '../engine/EquipmentForgeSystem.js';
 
 const RARITY_COLORS = {
   white: { border: 0xaaaaaa, color: '#aaaaaa', label: '白' },
@@ -182,8 +182,9 @@ export class ForgePanel {
       }).setOrigin(0.5));
 
       if (entry) {
-        // 穿戴件预览
-        this.pageContainer.add(this.scene.add.text(x, y - 38, `${QUALITY_NAMES[entry.quality]}·${entry.tier}阶  ⚡${this.score(entry)}`, {
+        // 穿戴件预览（有套装时带系列名）
+        const setInfo = this.forge.getSet(entry);
+        this.pageContainer.add(this.scene.add.text(x, y - 38, `${QUALITY_NAMES[entry.quality]}·${entry.tier}阶${setInfo ? ` ${setInfo.icon}${setInfo.name}` : ''}  ⚡${this.score(entry)}`, {
           fontSize: '13px', fill: rc.color, fontFamily: 'Arial', fontStyle: 'bold',
         }).setOrigin(0.5));
         // 词条全显示（v9.44：此前 slice(0,2)+"…还有N条"——亮亮 6 件彩装 4 条词条，每张卡都挂"还有2条"。
@@ -239,6 +240,55 @@ export class ForgePanel {
       const zone = this.scene.add.rectangle(x, y, cardW, cardH, 0xffffff, 0).setInteractive({ useHandCursor: true });
       this.pageContainer.add(zone);
       zone.on('pointerdown', () => { this.activeSlot = slot; this.selectedUid = uid ?? null; this.refresh(); });
+    });
+
+    this._buildSetStrip();
+  }
+
+  /**
+   * 套装条（v9.53）：部位卡下方，列出穿戴中带系列的套装进度 + 已激活效果。
+   * 只显示 ≥1 件穿戴的系列；一件都没有时给一行说明（老存档/低阶装备无套装，玩家需要知道去哪拿）。
+   * 布局：固定锚点 y=690 起，最多 6 系列一行放得下（每系列 ~80px）。
+   */
+  _buildSetStrip() {
+    const cx = GAME_WIDTH / 2;
+    const top = 690;
+    const { counts } = this.forge.getSetBonuses(this.save.equipped || {});
+    const worn = Object.entries(counts).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+    this.pageContainer.add(this.scene.add.text(cx - 240, top, '🧬 套装', {
+      fontSize: '13px', fill: '#ffcc44', fontFamily: 'Arial', fontStyle: 'bold',
+    }).setOrigin(0, 0.5));
+    this.pageContainer.add(this.scene.add.text(cx - 180, top, `${SET_MIN_TIER} 阶起带系列 · 2 件 元素+15% · 4 件 伤害+8%/攻击+20 · 6 件 元素+30%/枪械+10%`, {
+      fontSize: '10px', fill: '#778899', fontFamily: 'Arial',
+    }).setOrigin(0, 0.5));
+    if (worn.length === 0) {
+      this.pageContainer.add(this.scene.add.text(cx, top + 26, '3 阶及以上装备带套装系列 · 3 件同系列合成继承', {
+        fontSize: '11px', fill: '#556677', fontFamily: 'Arial',
+      }).setOrigin(0.5));
+      return;
+    }
+    worn.forEach(([setId, n], i) => {
+      const set = EQUIPMENT_SETS[setId];
+      const y = top + 24 + i * 22;
+      const active2 = n >= 2, active4 = n >= 4, active6 = n >= 6;
+      this.pageContainer.add(this.scene.add.text(cx - 240, y, `${set.icon} ${set.name} ${n}/6`, {
+        fontSize: '12px', fill: n >= 2 ? set.color : '#8899aa', fontFamily: 'Arial', fontStyle: 'bold',
+      }).setOrigin(0, 0.5));
+      // 三个档位标记：已激活亮色，未激活灰
+      const marks = [
+        [active2, '2️⃣ 元素+15%'],
+        [active4, '4️⃣ 伤害+8% 攻击+20'],
+        [active6, '6️⃣ 元素+30% 枪械+10%'],
+      ];
+      this.pageContainer.add(this.scene.add.text(cx - 150, y, marks.map(([on, t]) => `${on ? '●' : '○'} ${t}`).join('   '), {
+        fontSize: '10px', fill: active2 ? set.color : '#445566', fontFamily: 'Arial',
+      }).setOrigin(0, 0.5));
+      // 进度条 6 格
+      for (let k = 0; k < 6; k++) {
+        const bx = cx + 110 + k * 22;
+        const bar = this.scene.add.rectangle(bx, y, 18, 8, k < n ? set.rgb : 0x223044);
+        this.pageContainer.add(bar);
+      }
     });
   }
 
@@ -346,7 +396,8 @@ export class ForgePanel {
       g.fillRoundedRect(px - 228, y - 40, 6, 82, { tl: 8, bl: 8, tr: 0, br: 0 });
       this.popupContainer.add(g);
 
-      this.popupContainer.add(this.scene.add.text(px - 204, y - 22, `${QUALITY_NAMES[entry.quality]}·${entry.tier}阶`, {
+      const entrySet = this.forge.getSet(entry);
+      this.popupContainer.add(this.scene.add.text(px - 204, y - 22, `${QUALITY_NAMES[entry.quality]}·${entry.tier}阶${entrySet ? `  ${entrySet.icon}${entrySet.name}` : ''}`, {
         fontSize: '13px', fill: rc.color, fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0, 0.5));
       this.popupContainer.add(this.scene.add.text(px - 204, y + 2,
@@ -414,9 +465,10 @@ export class ForgePanel {
     }
     const rc = RARITY_COLORS[sel.quality];
     const equipped = this.save.equipped[slot] === sel.uid;
+    const selSet = this.forge.getSet(sel);
 
     this.popupContainer.add(this.scene.add.text(px - 228, dY - 14,
-      `${QUALITY_NAMES[sel.quality]}·${sel.tier}阶  ⚡${this.score(sel)}  技能伤害+${Math.round((QUALITY_SKILL_BONUS[sel.quality] || 0) * 100)}%`, {
+      `${QUALITY_NAMES[sel.quality]}·${sel.tier}阶${selSet ? `  ${selSet.icon}${selSet.name}` : ''}  ⚡${this.score(sel)}  技能伤害+${Math.round((QUALITY_SKILL_BONUS[sel.quality] || 0) * 100)}%`, {
       fontSize: '11.5px', fill: rc.color, fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
     // 词条+洗练/锁定（v9.44：全显示——彩装上限 4 条，与 4 行固定区吻合；此前 slice(0,4)+"还有N条"是死分支，

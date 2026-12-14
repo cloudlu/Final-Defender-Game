@@ -25,6 +25,31 @@ export const ROLL_POOL = [
 export const QUALITY_ORDER = ['white', 'green', 'blue', 'purple', 'orange', 'red', 'rainbow'];
 export const QUALITY_NAMES = { white: '白', green: '绿', blue: '蓝', purple: '紫', orange: '橙', red: '红', rainbow: '彩' };
 export const QUALITY_SKILL_BONUS = { white: 0, green: 0.03, blue: 0.06, purple: 0.09, orange: 0.12, red: 0.15, rainbow: 0.18 };
+
+/**
+ * 套装表（v9.53）。6 系列对齐六系元素 special 词条——不引入新 stat，全部复用现有乘区：
+ *  - 2 件：该系元素伤害 +15%（elements 乘区，与装备/宝石同类词条相加）
+ *  - 4 件：所有伤害 +8%（管线 mul_pct）+ 攻击力 +20（管线 add）
+ *  - 6 件：该系元素伤害再 +30% + 枪械伤害 +10%（special）
+ * 系列分配：tier ≥ SET_MIN_TIER 的装备生成时随机 6 选 1；合成升档继承多数系列（3 件里 ≥2 件同系列）。
+ * 老存档装备无 setId = 无套装，零回归。
+ */
+export const SET_MIN_TIER = 3;
+export const EQUIPMENT_SETS = {
+  blaze:   { id: 'blaze',   name: '烈焰', element: 'fire',      color: '#ff6644', rgb: 0xff6644, icon: '🔥' },
+  frost:   { id: 'frost',   name: '寒霜', element: 'ice',       color: '#66ccff', rgb: 0x66ccff, icon: '❄️' },
+  thunder: { id: 'thunder', name: '雷霆', element: 'electric',  color: '#ffe044', rgb: 0xffe044, icon: '⚡' },
+  gale:    { id: 'gale',    name: '狂风', element: 'wind',      color: '#88e6a0', rgb: 0x88e6a0, icon: '🌪️' },
+  pierce:  { id: 'pierce',  name: '破甲', element: 'physical',  color: '#d0a070', rgb: 0xd0a070, icon: '🛡️' },
+  nexus:   { id: 'nexus',   name: '聚能', element: 'energy',    color: '#cc88ff', rgb: 0xcc88ff, icon: '💠' },
+};
+export const SET_IDS = Object.keys(EQUIPMENT_SETS);
+/** 各件数档的数值（element 值为百分数，与 elements 口径一致） */
+export const SET_BONUS = {
+  2: { element: 15 },
+  4: { damagePct: 8, baseAttack: 20 },
+  6: { element: 30, gunDamage: 10 },
+};
 /** 旧 4 档存档映射 */
 const LEGACY_MAP = { white: 'white', blue: 'blue', purple: 'purple', orange: 'orange' };
 
@@ -175,16 +200,70 @@ export class EquipmentForgeSystem {
     return Math.round(score);
   }
 
-  generate({ slot, tier = 1, quality = 'white', rngLike = null }) {
+  generate({ slot, tier = 1, quality = 'white', rngLike = null, setId = undefined }) {
     const uid = `e${this.save.nextUid++}`;
     const entry = { uid, slot, tier, quality, affixes: [] };
-    const maxSlots = this.getRollSlots(quality);
     const rand = () => (rngLike?.next?.() ?? Math.random());
+    // v9.53 套装系列：tier ≥ 3 随机 6 选 1（低阶不掉，避免新手期随机性太强）；合成传 setId 继承多数。
+    // setId === false 显式关闭（测试隔离底盘用）；null/undefined 走随机
+    if (setId === false) { /* 无系列 */ }
+    else if (setId) entry.setId = setId;
+    else if (tier >= SET_MIN_TIER) entry.setId = SET_IDS[Math.floor(rand() * SET_IDS.length)];
+    const maxSlots = this.getRollSlots(quality);
     for (let i = 0; i < maxSlots; i++) {
       entry.affixes.push(this._rollAffix(entry, rand));
     }
     this.save.inventory.push(entry);
     return entry;
+  }
+
+  /** 装备套装信息（老存档无 setId → null） */
+  getSet(entry) {
+    const id = entry?.setId;
+    return id && EQUIPMENT_SETS[id] ? EQUIPMENT_SETS[id] : null;
+  }
+
+  /**
+   * 套装聚合（v9.53）：按穿戴表统计各系列件数，返回已激活的档位。
+   * 形状：{ counts: { setId: n }, active: [{ set, pieces, bonus }] }——只含 ≥2 件的系列，按件数降序。
+   * UI 显示"烈焰 4/6"用 counts；战斗管线用 active 拆成的 mods/specials。
+   */
+  getSetBonuses(equippedMap = {}) {
+    const counts = {};
+    for (const uid of Object.values(equippedMap)) {
+      const entry = this.save.inventory.find(i => i.uid === uid);
+      const set = this.getSet(entry);
+      if (set) counts[set.id] = (counts[set.id] || 0) + 1;
+    }
+    const active = [];
+    for (const [setId, n] of Object.entries(counts)) {
+      if (n < 2) continue;
+      // 取已达到的最高档（2/4/6），active 条目记最高档的件数——UI 自己按 counts 画进度
+      const tier = n >= 6 ? 6 : n >= 4 ? 4 : 2;
+      active.push({ set: EQUIPMENT_SETS[setId], pieces: n, tier, bonus: SET_BONUS[tier] });
+    }
+    active.sort((a, b) => b.pieces - a.pieces);
+    return { counts, active };
+  }
+
+  /** 套装全部已激活档位的累计效果（2 件档 + 4 件档 + 6 件档叠加，与"只取最高档"不同：凑得越多越强） */
+  getSetTotals(equippedMap = {}) {
+    const totals = { element: {}, damagePct: 0, baseAttack: 0, gunDamage: 0, sets: [] };
+    const { counts } = this.getSetBonuses(equippedMap);
+    for (const [setId, n] of Object.entries(counts)) {
+      if (n < 2) continue;
+      const set = EQUIPMENT_SETS[setId];
+      totals.sets.push({ set, pieces: n });
+      for (const tier of [2, 4, 6]) {
+        if (n < tier) continue;
+        const b = SET_BONUS[tier];
+        if (b.element) totals.element[set.element] = (totals.element[set.element] || 0) + b.element;
+        if (b.damagePct) totals.damagePct += b.damagePct;
+        if (b.baseAttack) totals.baseAttack += b.baseAttack;
+        if (b.gunDamage) totals.gunDamage += b.gunDamage;
+      }
+    }
+    return totals;
   }
 
   /** 兼容旧调用：按 refId 入仓 → 转为生成（slot 从旧表查） */
@@ -393,7 +472,12 @@ export class EquipmentForgeSystem {
 
     const uidSet = new Set(uids);
     this.save.inventory = this.save.inventory.filter(i => !uidSet.has(i.uid));
-    const entry = this.generate({ slot, tier: maxTier, quality: QUALITY_ORDER[outQ] });
+    // v9.53 套装继承：3 件里 ≥2 件同系列 → 继承该系列；否则随机（generate 内按 tier 决定是否带套装）
+    const setVotes = {};
+    for (const e of entries) if (e.setId) setVotes[e.setId] = (setVotes[e.setId] || 0) + 1;
+    const winner = Object.entries(setVotes).sort((a, b) => b[1] - a[1])[0];
+    const inheritSet = winner && winner[1] >= 2 ? winner[0] : undefined;
+    const entry = this.generate({ slot, tier: maxTier, quality: QUALITY_ORDER[outQ], setId: inheritSet });
     return { success: true, item: entry, rarity: entry.quality };
   }
 
@@ -475,6 +559,14 @@ export class EquipmentForgeSystem {
         mods.push({ id: `quality_bonus_${entry.uid}`, source: 'quality', stat: 'damage', type: 'mul_pct', value: skillBonus });
       }
     }
+    // v9.53 套装：4 件档（所有伤害 % + 攻击力）进管线。元素/枪械类在 getSpecials 聚合（铁律 10：两处都要加）
+    const setTotals = this.getSetTotals(equippedMap);
+    if (setTotals.damagePct > 0) {
+      mods.push({ id: 'set_bonus_damage', source: 'set', stat: 'damage', type: 'mul_pct', value: setTotals.damagePct / 100 });
+    }
+    if (setTotals.baseAttack > 0) {
+      mods.push({ id: 'set_bonus_atk', source: 'set', stat: 'baseAttack', type: 'add', value: setTotals.baseAttack });
+    }
     return mods;
   }
 
@@ -483,6 +575,7 @@ export class EquipmentForgeSystem {
    * 形状与 GemSystem.getAllModifiers 的 specials 同构（elements 枪械/对负面/对高血），
    * GameState._collectAllMods 把它合并进 gemSpecials——装备与宝石同类词条在同一乘区相加。
    * 百分比词条保持百分数（20 = +20%），与宝石 specials 口径一致。
+   * v9.53：套装 2 件档（元素）/ 6 件档（元素 + 枪械）一并聚合进来。
    */
   getSpecials(equippedMap = {}) {
     const specials = { instantKill: 0, teleport: 0, gunDamage: 0, debuffTargetDamage: 0, highHpTargetDamage: 0, elements: {} };
@@ -500,6 +593,9 @@ export class EquipmentForgeSystem {
         }
       }
     }
+    const setTotals = this.getSetTotals(equippedMap);
+    for (const [el, v] of Object.entries(setTotals.element)) specials.elements[el] = (specials.elements[el] || 0) + v;
+    specials.gunDamage += setTotals.gunDamage;
     return specials;
   }
 
