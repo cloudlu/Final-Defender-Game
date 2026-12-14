@@ -51,3 +51,6 @@ coverage/
 *.tmp
 *.temp
 .cache/
+
+# ===== 实机截图（client/tools/*-check.mjs 默认输出）=====
+Temp/

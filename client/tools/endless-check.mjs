@@ -6,6 +6,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// 与 visual-check.mjs / bg-themes-check.mjs 同约定：仓库根 Temp/opencode（已 gitignore）；VISUAL_OUT 可覆盖
 const outDir = process.env.VISUAL_OUT || path.resolve(__dirname, '..', '..', 'Temp', 'opencode');
 fs.mkdirSync(outDir, { recursive: true });
 const URL = process.env.URL || 'http://localhost:30000/';
@@ -122,17 +123,22 @@ await page.evaluate(() => {
 });
 const banner = await page.evaluate(() => {
   const gs = window.game.scene.getScene('GameScene');
+  const probe = [];
   for (let i = 0; i < 60 * 12; i++) {
+    if (typeof window.__stepN !== 'function') return { lost: true };
     window.__stepN(1);
+    if (i % 120 === 0) probe.push({ f: i, wave: gs.state.waveManager.currentWave, active: gs.state.waveManager.waveActive, clock: gs.state._waveClockStarted, elapsed: +gs.state.waveElapsed.toFixed(2), enemies: gs.state.enemies.length, countdown: +gs.state.waveCountdown.toFixed(2) });
     const t = window.__findText('清波 · 跳过');
-    if (t) return { wave: gs.state.waveManager.currentWave, text: t.text, alpha: t.parentContainer ? t.parentContainer.alpha : t.alpha };
+    if (t) return { wave: gs.state.waveManager.currentWave, text: t.text, alpha: t.parentContainer ? t.parentContainer.alpha : t.alpha, probe };
   }
-  return null;
+  return { probe };
 });
 console.log('skip banner:', JSON.stringify(banner));
 console.log('hud timer:', JSON.stringify(await page.evaluate(() => {
   const gs = window.game.scene.getScene('GameScene');
-  return { waveElapsed: gs.state.waveElapsed, clock: gs.state._waveClockStarted, hud: gs.hud ? gs.hud.waveCountdownText.text : '(no hud)' };
+  if (!gs || !gs.state) return '(no GameScene)';
+  const hud = gs.hud;
+  return { waveElapsed: +gs.state.waveElapsed.toFixed(2), clock: gs.state._waveClockStarted, hud: hud ? JSON.stringify(hud.waveCountdownText.text) : '(no hud)', wave: gs.state.waveManager.currentWave, active: gs.state.waveManager.waveActive };
 })));
 await page.waitForTimeout(300);
 try {
@@ -148,12 +154,15 @@ async function stepUntil(page, predSrc, { maxFrames = 20000, chunk = 240, label 
   let frames = 0, done = false;
   while (!done && frames < maxFrames) {
     const r = await page.evaluate((n) => {
+      // 页面若被 HMR/reload 重载，window.__stepN 会消失——明确报告而不是抛 TypeError
+      if (typeof window.__stepN !== 'function') return { lost: true, frames: 0 };
       for (let i = 0; i < n; i++) {
         window.__stepN(1);
         if (window.__pred()) return { done: true, frames: i + 1 };
       }
       return { done: false, frames: n };
     }, chunk);
+    if (r.lost) { console.log(`  [${label}] page context lost at ${frames}f (HMR reload?)`); return { done: false, frames, lost: true }; }
     frames += r.frames; done = r.done;
     if (!done && (frames / chunk) % 10 === 0) {
       const st = await page.evaluate(() => { const s = window.game.scene.getScene('GameScene').state; return { wave: s.waveManager.currentWave, active: s.waveManager.waveActive, over: s.gameOver, enemies: s.enemies.length }; });
