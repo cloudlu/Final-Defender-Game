@@ -98,6 +98,9 @@ export class LevelManager {
       elite,
       wallHp: lv.wallHp,
       totalWaves: lv.enemyWaves.length,
+      // v9.53m：首通钻石只从 levels.json 读——此前 GameScene 写 `diamondReward || 50`，
+      // 而运行时根本没带这个字段 → 全 200 关都发 50，配置里的 30~200 阶梯从未生效
+      diamondReward: lv.diamondReward ?? 0,
       stage: lv._stage ?? LevelManager.stageForLevelId(lv.id), // 全局序号（装备品阶依据）
     };
   }

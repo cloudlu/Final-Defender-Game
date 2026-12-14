@@ -130,6 +130,33 @@ describe('通关结算可靠性', () => {
     expect(s.levelManager.completeLevel).toHaveBeenCalledTimes(1);
   });
 
+  describe('首通钻石（v9.53m）', () => {
+    it('数值取自 levelRuntime.diamondReward（经 LevelManager.startLevel 从 levels.json 带入），不再恒发 50', () => {
+      const { s } = makeScene();
+      s.levelRuntime.diamondReward = 70;
+      runToCleared(s);
+      s._onLevelCleared();
+      expect(s.globalUpgradeSystem.save.diamond).toBe(70);
+    });
+
+    it('配置为 0 的关卡发 0（旧 `|| 50` 会把合法的 0 变成 50）', () => {
+      const { s } = makeScene();
+      s.levelRuntime.diamondReward = 0;
+      runToCleared(s);
+      s._onLevelCleared();
+      expect(s.globalUpgradeSystem.save.diamond).toBe(0);
+    });
+
+    it('精英难度同乘 rewardMultiplier（70 × 2 = 140）', () => {
+      const { s } = makeScene();
+      s.levelRuntime.elite = true;
+      s.levelRuntime.diamondReward = 70;
+      runToCleared(s);
+      s._onLevelCleared();
+      expect(s.globalUpgradeSystem.save.diamond).toBe(140);
+    });
+  });
+
   describe('剧情节点过场（storyUnlock）', () => {
     function storyScene() {
       const ctx = makeScene();

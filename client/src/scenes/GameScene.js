@@ -247,9 +247,9 @@ export class GameScene extends Phaser.Scene {
         ? (this.levelManager.elite?.rewardMultiplier || 2) : 1;
       // 金币闭环：局内金币结算进全局存档（供全局强化消费）
       this.globalUpgradeSystem.save.gold = (this.globalUpgradeSystem.save.gold || 0) + Math.round(this.state.gold * rewardMult);
-      // 钻石首奖（仅首次通关）· 精英同乘
+      // 钻石首奖（仅首次通关）· 精英同乘（v9.53m：数值唯一来源 levels.json，经 startLevel 带入运行时）
       const firstClear = !this.levelManager.save.cleared[this.levelRuntime.levelId];
-      let diamondReward = firstClear ? (this.levelRuntime.diamondReward || 50) : 0;
+      let diamondReward = firstClear ? (this.levelRuntime.diamondReward ?? 0) : 0;
       diamondReward = Math.round(diamondReward * rewardMult);
       this.globalUpgradeSystem.save.diamond = (this.globalUpgradeSystem.save.diamond || 0) + diamondReward;
       this._clearResult = {

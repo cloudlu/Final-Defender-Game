@@ -23,6 +23,7 @@ import { DailyRewardSystem } from './DailyRewardSystem.js';
 import { VipSystem, VIP_LEVELS } from './VipSystem.js';
 import vipData from '../../../shared/vipLevels.json';
 import balanceData from '../data/balance.json';
+import levelsData from '../data/levels.json';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const srcRoot = path.resolve(__dirname, '..');
@@ -175,5 +176,29 @@ describe('VIP 等级表：shared/vipLevels.json 跨端唯一来源（v9.53j）',
       .toEqual([0, 6, 30, 60, 120, 200, 300, 600, 1200, 2000, 4000, 6000, 12000, 20000, 28000, 40000]);
     expect(VIP_LEVELS).toBe(vipData.levels);
     expect(Object.keys(vipData.perkNames).length).toBe(9);
+  });
+});
+
+describe('首通钻石 / 服务端数据目录：各一个定义处（v9.53m）', () => {
+  it('首通钻石只来自 levels.json：GameScene 不再写 diamondReward || 50 的第二份默认值', () => {
+    // 旧实现：levelRuntime 根本没带该字段 → 200 关全发 50，配置阶梯从未生效；且 || 会把合法的 0 变 50
+    expect(grep(/diamondReward\s*\|\|/)).toEqual([]);
+  });
+
+  it('levels.json 每关都带 diamondReward，且是递增阶梯（不是常数）', () => {
+    const values = levelsData.levels.map(l => l.diamondReward);
+    expect(values.every(v => typeof v === 'number' && v > 0)).toBe(true);
+    expect(new Set(values).size).toBeGreaterThan(1);
+  });
+
+  it('服务端 LASTLINE_DATA_DIR 解析只在 dataDir.js（四个 service 不再各写一份）', () => {
+    const serverRoot = path.resolve(srcRoot, '../../server/src');
+    for (const f of ['services/SaveService.js', 'services/AuthService.js', 'services/VipService.js', 'services/CodeService.js']) {
+      const src = stripComments(fs.readFileSync(path.join(serverRoot, f), 'utf8'));
+      expect(src, `${f} 不应自己解析数据目录`).not.toMatch(/LASTLINE_DATA_DIR/);
+      expect(src).toMatch(/getDataDir/);
+    }
+    const dataDirSrc = stripComments(fs.readFileSync(path.join(serverRoot, 'dataDir.js'), 'utf8'));
+    expect(dataDirSrc).toMatch(/LASTLINE_DATA_DIR/);
   });
 });

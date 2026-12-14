@@ -70,6 +70,13 @@ describe('LevelManager', () => {
     expect(elite.elite).toBe(true);
   });
 
+  it('startLevel 带入 levels.json 的首通钻石（v9.53m）', () => {
+    // 旧实现：GameScene 读 this.levelRuntime.diamondReward || 50，而运行时压根没这个字段 → 200 关恒发 50
+    const save = { cleared: {}, stars: {}, eliteUnlocked: false };
+    const lm = new LevelManager(levelsData, save);
+    expect(lm.startLevel(L(1)).diamondReward).toBe(levelsData.levels[0].diamondReward);
+  });
+
   it('startLevel throws on locked or unknown level', () => {
     const lm = new LevelManager(levelsData, emptySave);
     expect(() => lm.startLevel(L(2))).toThrow();
