@@ -1,6 +1,6 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
-import { GemSystem } from '../engine/GemSystem.js';
-import { SLOT_NAMES } from '../engine/EquipmentForgeSystem.js';
+import { GemSystem, GEM_QUALITY_NAMES, GEM_QUALITY_COLORS } from '../engine/GemSystem.js';
+import { SLOT_NAMES, SLOT_ORDER } from '../engine/EquipmentForgeSystem.js';
 
 /**
  * GemPanel: 独立宝石面板（v9.40，主菜单 💎宝石 一次点击直达）。
@@ -15,9 +15,8 @@ import { SLOT_NAMES } from '../engine/EquipmentForgeSystem.js';
  * 装备弹窗保留"💎 宝石面板 ▸"跳转（关闭装备面板 → 打开本面板）。
  */
 // 部位名从 EquipmentForgeSystem.SLOT_NAMES 取（v9.53g 唯一定义）
-const SLOT_ORDER = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
-const GEM_Q = ['白', '绿', '蓝', '紫', '黄', '红', '至尊'];
-const GEM_QC = ['#aaaaaa', '#66cc66', '#4488ff', '#aa44ff', '#ffdd44', '#ff4444', '#ff44dd'];
+const GEM_Q = GEM_QUALITY_NAMES;
+const GEM_QC = GEM_QUALITY_COLORS;
 /** 可洗练的最低品质：引用引擎单一数据源（红=5）。原版：只洗红/至尊 */
 const REROLL_MIN_QUALITY = GemSystem.REROLL_MIN_QUALITY;
 

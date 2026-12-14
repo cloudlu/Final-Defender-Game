@@ -1,6 +1,7 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 import { affixCn } from './statNames.js';
-import { QUALITY_ORDER, QUALITY_NAMES, QUALITY_SKILL_BONUS, EQUIPMENT_SETS, SET_MIN_TIER, SLOT_NAMES, QUALITY_COLORS } from '../engine/EquipmentForgeSystem.js';
+import { QUALITY_ORDER, QUALITY_NAMES, QUALITY_SKILL_BONUS, EQUIPMENT_SETS, SET_MIN_TIER, SLOT_NAMES, SLOT_ORDER, QUALITY_COLORS } from '../engine/EquipmentForgeSystem.js';
+import { GEM_QUALITY_COLORS } from '../engine/GemSystem.js';
 
 // 品质色从 EquipmentForgeSystem.QUALITY_COLORS 取（v9.53g 唯一定义）；这里只补 CSS 字串形态供文本 fill 用
 const hexCss = (n) => `#${n.toString(16).padStart(6, '0')}`;
@@ -9,7 +10,7 @@ const RARITY_COLORS = Object.fromEntries(Object.entries(QUALITY_COLORS).map(([q,
 // 部位名/图标：名称从 EquipmentForgeSystem.SLOT_NAMES 取（v9.53g 唯一定义），图标是 UI 独有
 const SLOT_ICONS = { weapon: '⚔️', helmet: '🪖', coat: '🛡️', bracers: '🧤', pants: '👖', shoes: '👟' };
 
-const GEM_QC = ['#aaaaaa', '#66cc66', '#4488ff', '#aa44ff', '#ffdd44', '#ff4444', '#ff44dd'];
+const GEM_QC = GEM_QUALITY_COLORS;
 
 /** 词条值显示格式化：浮点尾数兜底（0.144*100=14.399999 类） */
 function fmtVal(a) {
@@ -146,7 +147,7 @@ export class ForgePanel {
     if (this.activeSlot) return;
 
     const cx = GAME_WIDTH / 2;
-    const SLOTS = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
+    const SLOTS = SLOT_ORDER;
     // 2 列 × 3 行（2×240+16=496 < 540 画布宽；旧 3 列 760 左右各溢出 110）
     const cardW = 240, cardH = 170;
     const colGap = 16, rowGap = 12;
@@ -627,7 +628,7 @@ export class ForgePanel {
 
   /** 一键穿戴最强（原版换装心智）：每部位装备池按战力分排序，穿最高件；部位强化自动继承无需顾虑 */
   _equipBestAll() {
-    const SLOTS = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
+    const SLOTS = SLOT_ORDER;
     let changed = 0;
     const details = [];
     for (const slot of SLOTS) {

@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 767 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 771 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，767 用例，约 5s）
+npm test              # = cd client && npm test（vitest，771 用例，约 5s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -43,7 +43,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 | `client/src/scenes/MenuScene.js` | 898 | 主菜单：两级选关/底部栅格/登录门控/_persistGlobalMenuSave | **_bootAuth/_createAfterAuth 拆分结构勿动** |
 | `client/src/engine/EquipmentForgeSystem.js` | 620 | 装备引擎：生成/洗练/精炼/合成/升品；`getEquippedModifiers`（管线词条）+ `getSpecials`（special 聚合，v9.47 接入战斗）；**v9.53 套装**：`EQUIPMENT_SETS`（6 系列对齐六系元素）+ `getSetBonuses`/`getSetTotals`，2 件元素+15% / 4 件全伤+8%+攻+20 / 6 件元素+30%+枪械+10%，档位累加 | **special 词条一律不进管线**，由 GameState `_mergeEquipSpecials` 并入 gemSpecials；套装两路都接（管线 + specials） |
 | `client/src/engine/PowerScale.js` | 40 | **战力折算唯一权重表**（v9.53f）：`PCT_POWER`/`DEFENSE_STATS`/`affixPower`。装备/宝石/GameState 都引用这里，源码里不许再出现内联权重数字（`PowerScale.test.js` 扫源码锁定） | 改折算数值只改这里 |
-| `client/src/engine/GemSystem.js` | 303 | 宝石引擎：生成/镶嵌/合成/洗练 `rerollAffix`/gemPower·gemSurvival/gemSpecials 聚合 | 新增特殊词条**必须在 getAllModifiers 聚合 + GameState 消费两处都加**（v9.39 发现 3 个漏聚合）；`gemPower` 的暴击/全伤/枪械等权重从 `PowerScale` 取 |
+| `client/src/engine/GemSystem.js` | 303 | 宝石引擎：生成/镶嵌/合成/洗练 `rerollAffix`/gemPower·gemSurvival/gemSpecials 聚合；`GEM_QUALITY_NAMES`/`GEM_QUALITY_COLORS` 唯一定义（v9.53i） | 新增特殊词条**必须在 getAllModifiers 聚合 + GameState 消费两处都加**（v9.39 发现 3 个漏聚合）；`gemPower` 的暴击/全伤/枪械等权重从 `PowerScale` 取 |
 | `client/src/engine/Player.js` | 349 | 技能表（单一数据源）/升级成长/三选一选项池 | **技能平衡只改这里+重跑 balance-report** |
 | `client/src/ui/EnemyRenderer.js` | 419 | 敌人渲染（28 种造型/BOSS 专属/精英金环/ENEMY_SCALE=1.35；v9.49 Q 版大头；v9.50 出场动画视觉 `_applySpawnVisual`）| |
 | `client/src/ui/TavernPanel.js` | 261 | 酒馆（佣兵招募/升级/上阵+枪械研发）| |
@@ -75,7 +75,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 12. **测试里的临时用户名 ≤ 20 字符**（服务端注册上限）：`'prefix_' + Date.now()` 是 13 位——前缀超过 7 字符就会注册失败，且 `registerAndLogin` 会静默退回 login 分支（v9.47 踩到）。
 13. **服务端校验器不得比引擎更严**：用**真实存档**跑一遍新校验再上线——v9.47 的存档白名单第一版会拒绝所有老玩家的档（`forgeLevels.accessory` 是旧 3 槽时代的惰性遗留键，引擎不读它但一直带着）。校验只断言"骨架形状"，未知键放行（向前兼容）。
 14. **敌人选目标一律用 `e.isTargetable()`，不用 `e.alive`**（v9.50）：出场动画中（钻地/空降/召唤/侧飞）的敌人 `alive=true` 但 `spawnDone=false`，不可被攻击、不可被弹道 `hitIds` 标记（否则穿透弹落地后打不到）。`_hitEnemy`/`_damageEnemy` 入口有 `spawnDone` 守卫兜底，但 `.filter(e => e.alive)` 的目标池若不改为 `isTargetable()`，会把出场中的敌人当锚点/目标。**alive 计数和清理（`this.enemies.filter(e => e.alive)` 回收）仍用 `alive`**。
-15. **数据表/骨架只有一个定义处**（v9.53g，用户："怎么会出现多种口径实现一种功能"的横向排查）：① 空存档骨架由各引擎 `static defaultSave()` 导出（`EquipmentForgeSystem/GemSystem/MercenarySystem/DailyRewardSystem/GlobalUpgradeSystem/VipSystem`），场景层/UI 只许 `save.x || XxxSystem.defaultSave()`，构造器逐键补全（只补 `undefined/null`，不覆盖已有值）；② 部位中文名 `SLOT_NAMES`、品质中文名 `QUALITY_NAMES`、品质色 `QUALITY_COLORS` 只在 `EquipmentForgeSystem.js` 定义，UI import；③ 精英怪等战斗参数进 `balance.json`，引擎不写字面量。**`SingleSource.test.js` 10 条结构测试**：去注释后扫源码 + 锁 `balance.elite`/`starThresholds`/`dailyRewards.cycle` + 断言各 `defaultSave()` 能被构造器直接消费。新增一种"每处都要抄一遍"的表，先问它该住在哪个引擎里。
+15. **数据表/骨架只有一个定义处**（v9.53g，用户："怎么会出现多种口径实现一种功能"的横向排查）：① 空存档骨架由各引擎 `static defaultSave()` 导出（`EquipmentForgeSystem/GemSystem/MercenarySystem/DailyRewardSystem/GlobalUpgradeSystem/VipSystem`），场景层/UI 只许 `save.x || XxxSystem.defaultSave()`，构造器逐键补全（只补 `undefined/null`，不覆盖已有值）；② 部位中文名 `SLOT_NAMES`、部位顺序 `SLOT_ORDER`、品质中文名 `QUALITY_NAMES`、品质色 `QUALITY_COLORS` 只在 `EquipmentForgeSystem.js` 定义，UI import；宝石品质名/色 `GEM_QUALITY_NAMES/GEM_QUALITY_COLORS` 只在 `GemSystem.js`，技能/抽卡 4 档稀有度色 `SKILL_RARITY_COLORS` 只在 `ui/SkillRarity.js`（别和装备 7 档品质混用）；③ 精英怪等战斗参数进 `balance.json`，引擎不写字面量。**`SingleSource.test.js` 14 条结构测试**：去注释后扫源码 + 锁 `balance.elite`/`starThresholds`/`dailyRewards.cycle` + 断言各 `defaultSave()` 能被构造器直接消费 + 六部位数组/宝石色/稀有度色不许有第二份。新增一种"每处都要抄一遍"的表，先问它该住在哪个引擎里。
 
 ## 五、高频坑（全部踩过，别再踩）
 

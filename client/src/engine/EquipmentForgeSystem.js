@@ -28,6 +28,8 @@ export const QUALITY_NAMES = { white: '白', green: '绿', blue: '蓝', purple: 
 export const QUALITY_SKILL_BONUS = { white: 0, green: 0.03, blue: 0.06, purple: 0.09, orange: 0.12, red: 0.15, rainbow: 0.18 };
 /** 部位中文名（v9.53g 唯一定义：此前 MenuScene/GameScene/LevelClearOverlay/ForgePanel/GemPanel 各一份内联） */
 export const SLOT_NAMES = Object.freeze({ weapon: '武器', helmet: '头盔', coat: '衣服', bracers: '护臂', pants: '腰饰', shoes: '鞋子' });
+/** 部位顺序（v9.53i 唯一定义：此前 MenuScene/GameScene/GemPanel/ForgePanel/GameState 各自内联数组） */
+export const SLOT_ORDER = Object.freeze(['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes']);
 /** 品质边框色（v9.53g 唯一定义：此前 ForgePanel/LevelClearOverlay 各一份。抽卡/技能的 4 档"稀有度"是另一个概念，见 UI 的 SKILL_RARITY_COLORS） */
 export const QUALITY_COLORS = Object.freeze({ white: 0xaaaaaa, green: 0x66cc66, blue: 0x4488ff, purple: 0xaa44ff, orange: 0xff8800, red: 0xff4444, rainbow: 0xff44dd });
 
@@ -58,7 +60,7 @@ export const SET_BONUS = {
 /** 旧 4 档存档映射 */
 const LEGACY_MAP = { white: 'white', blue: 'blue', purple: 'purple', orange: 'orange' };
 
-const SLOTS = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
+const SLOTS = SLOT_ORDER;
 const MAX_FORGE_LEVEL = 10;
 /** 不进管线的词条 stat（由 getSpecials 聚合到战斗事件消费）。历史存档词条可能缺 type 字段，按 stat 兜底 */
 const SPECIAL_STATS = new Set(['gunDamage', 'instantKill', 'teleport', 'debuffTargetDamage', 'highHpTargetDamage']);

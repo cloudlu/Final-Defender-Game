@@ -1,6 +1,11 @@
 import gemData from '../data/gems.json';
 import { PCT_POWER, DEFENSE_STATS } from './PowerScale.js';
 
+/** 宝石品质名（v9.53i 唯一定义：此前 GemPanel 手写一份，与 gems.json.qualities 重复） */
+export const GEM_QUALITY_NAMES = Object.freeze(gemData.qualities.slice());
+/** 宝石品质色（v9.53i 唯一定义：此前 GemPanel/ForgePanel 各一份；注意第 5 档是"黄"，与装备品质橙不同） */
+export const GEM_QUALITY_COLORS = Object.freeze(['#aaaaaa', '#66cc66', '#4488ff', '#aa44ff', '#ffdd44', '#ff4444', '#ff44dd']);
+
 /**
  * GemSystem: 宝石系统（v5.3 原版对齐）。
  * - 通用词条（所有部位）+ 部位专属词条池（头盔头选/裤子秒杀/护臂精英增伤等）

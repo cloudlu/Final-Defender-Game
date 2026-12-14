@@ -4,7 +4,7 @@ import { ChapterManager } from '../engine/ChapterManager.js';
 import { EndlessComposer, ENDLESS_CONFIG } from '../engine/EndlessComposer.js';
 import { GlobalUpgradeSystem } from '../engine/GlobalUpgradeSystem.js';
 import { GachaSystem } from '../engine/GachaSystem.js';
-import { EquipmentForgeSystem, QUALITY_NAMES, SLOT_NAMES } from '../engine/EquipmentForgeSystem.js';
+import { EquipmentForgeSystem, QUALITY_NAMES, SLOT_NAMES, SLOT_ORDER } from '../engine/EquipmentForgeSystem.js';
 import { MercenarySystem } from '../engine/MercenarySystem.js';
 import { GameState } from '../engine/GameState.js';
 import { VanguardPanel } from '../ui/VanguardPanel.js';
@@ -110,7 +110,7 @@ export class MenuScene extends Phaser.Scene {
     globalSave.equipped = globalSave.equipped || {};
     // 穿戴表消毒（同 GameScene）：单 uid + 合法六部位
     {
-      const VALID = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
+      const VALID = SLOT_ORDER;
       for (const k of Object.keys(globalSave.equipped)) {
         if (!VALID.includes(k)) { delete globalSave.equipped[k]; continue; }
         if (Array.isArray(globalSave.equipped[k])) globalSave.equipped[k] = globalSave.equipped[k][0] ?? null;
@@ -539,7 +539,7 @@ export class MenuScene extends Phaser.Scene {
       debuffTargetDamage: '对负面怪', highHpTargetDamage: '对高血怪', eliteDamage: '对精英',
       explodeDamage: '爆炸', lowHpWallDamage: '残墙',
     };
-    const equippedList = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'].map(slot => {
+    const equippedList = SLOT_ORDER.map(slot => {
       const uid = (this.globalUpgrades.save.equipped || {})[slot];
       const entry = uid != null ? this.forgeSystem.save.inventory.find(i => i.uid === uid) : null;
       if (!entry) return { slot: SLOT_N[slot], empty: true };

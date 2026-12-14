@@ -1,13 +1,5 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
-
-// v9.53g 改名：这是**技能/抽卡的 4 档稀有度**（普通/稀有/史诗/传说），不是装备的 7 档品质
-// （EquipmentForgeSystem.QUALITY_COLORS）。两个概念此前都叫 RARITY_COLORS，色值相同纯属派生关系。
-const SKILL_RARITY_COLORS = {
-  white: { border: 0xaaaaaa, label: '普通', color: '#aaaaaa' },
-  blue: { border: 0x4488ff, label: '稀有', color: '#4488ff' },
-  purple: { border: 0xaa44ff, label: '史诗', color: '#aa44ff' },
-  orange: { border: 0xff8800, label: '传说', color: '#ff8800' },
-};
+import { SKILL_RARITY_COLORS } from './SkillRarity.js';
 
 /**
  * GachaPanel: 抽卡弹层（主菜单入口）。

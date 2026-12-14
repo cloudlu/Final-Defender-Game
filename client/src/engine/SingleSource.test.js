@@ -13,8 +13,10 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EquipmentForgeSystem, SLOT_NAMES, QUALITY_NAMES, QUALITY_COLORS } from './EquipmentForgeSystem.js';
-import { GemSystem } from './GemSystem.js';
+import { EquipmentForgeSystem, SLOT_NAMES, SLOT_ORDER, QUALITY_NAMES, QUALITY_COLORS } from './EquipmentForgeSystem.js';
+import { GemSystem, GEM_QUALITY_NAMES, GEM_QUALITY_COLORS } from './GemSystem.js';
+import { SKILL_RARITY_COLORS } from '../ui/SkillRarity.js';
+import gemData from '../data/gems.json';
 import { MercenarySystem } from './MercenarySystem.js';
 import { GlobalUpgradeSystem } from './GlobalUpgradeSystem.js';
 import { DailyRewardSystem } from './DailyRewardSystem.js';
@@ -35,10 +37,11 @@ const rel = (p) => path.relative(srcRoot, p).replace(/\\/g, '/');
 const stripComments = (src) => src
   .replace(/\/\*[\s\S]*?\*\//g, '')
   .replace(/(^|[^:])\/\/.*$/gm, '$1');
-/** 去注释后按正则扫源码；dirs 限定目录（如只扫 scenes/ui） */
-const grep = (re, { dirs = null } = {}) => PROD_FILES
+/** 去注释后按正则扫源码；dirs 限定目录（如只扫 scenes/ui）；exclude 排除"定义处"本身 */
+const grep = (re, { dirs = null, exclude = [] } = {}) => PROD_FILES
   .map(p => [p, rel(p)])
   .filter(([, r]) => !dirs || dirs.some(d => r.startsWith(d + '/')))
+  .filter(([, r]) => !exclude.includes(r))
   .filter(([p]) => re.test(stripComments(fs.readFileSync(p, 'utf8'))))
   .map(([, r]) => r);
 
@@ -95,7 +98,8 @@ describe('部位名 / 品质名 / 品质色：EquipmentForgeSystem 唯一导出'
   });
 });
 
-describe('精英怪参数：balance.elite 唯一来源', () => {  it('balance.json 有完整的 elite 配置块', () => {
+describe('精英怪参数：balance.elite 唯一来源', () => {
+  it('balance.json 有完整的 elite 配置块', () => {
     expect(balanceData.elite).toEqual({ startProgress: 8, chance: 0.08, hpMult: 4, bountyMult: 3, wallDamageBonus: 1 });
   });
 
@@ -120,5 +124,33 @@ describe('签到 / 星级 / 佣兵被动：各自唯一来源（v9.53h）', () =
   it('佣兵每级攻击成长只有一处（6.5 常量），UI 走 getPassiveAttack', () => {
     expect(grep(/\(st\.level - 1\) \* 6\.5/)).toEqual([]);
     expect(MercenarySystem.LEVEL_ATK_PER_LEVEL).toBe(6.5);
+  });
+});
+
+describe('部位顺序 / 宝石品质表 / 技能稀有度色（v9.53i）', () => {
+  it('六部位顺序只在 SLOT_ORDER 定义，且与 SLOT_NAMES 键一致', () => {
+    expect([...SLOT_ORDER]).toEqual(['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes']);
+    expect(Object.keys(SLOT_NAMES)).toEqual([...SLOT_ORDER]);
+  });
+
+  it('场景层/UI/引擎不再内联六部位数组（唯一例外是 SLOT_ORDER 定义处）', () => {
+    expect(grep(/\['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'\]/, {
+      exclude: ['engine/EquipmentForgeSystem.js'],
+    })).toEqual([]);
+  });
+
+  it('宝石品质名/色只来自 GemSystem，内容与 gems.json 一致', () => {
+    expect([...GEM_QUALITY_NAMES]).toEqual(gemData.qualities);
+    expect(GEM_QUALITY_COLORS.length).toBe(gemData.qualities.length);
+    expect(grep(/\['白', '绿', '蓝', '紫', '黄', '红', '至尊'\]/)).toEqual([]);
+    expect(grep(/'#aaaaaa', '#66cc66', '#4488ff', '#aa44ff', '#ffdd44'/, { dirs: UI_DIRS })).toEqual([]);
+  });
+
+  it('技能/抽卡 4 档稀有度色只在 ui/SkillRarity.js 定义（两份字段各缺一半的副本已删）', () => {
+    expect(Object.keys(SKILL_RARITY_COLORS)).toEqual(['white', 'blue', 'purple', 'orange']);
+    for (const v of Object.values(SKILL_RARITY_COLORS)) {
+      expect(Object.keys(v).sort()).toEqual(['bg', 'border', 'color', 'label']);
+    }
+    expect(grep(/white: \{ border: 0xaaaaaa/, { dirs: UI_DIRS, exclude: ['ui/SkillRarity.js'] })).toEqual([]);
   });
 });

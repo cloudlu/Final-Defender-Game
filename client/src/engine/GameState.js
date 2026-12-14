@@ -8,6 +8,7 @@ import { GroundZoneSystem } from './GroundZoneSystem.js';
 import { BossManager } from './BossManager.js';
 import { LevelManager } from './LevelManager.js';
 import { MERC_COLORS } from './MercenarySystem.js';
+import { SLOT_ORDER } from './EquipmentForgeSystem.js';
 import { SeededRNG } from './SeededRNG.js';
 import { distanceCells, GRID } from './GridConstants.js';
 
@@ -705,7 +706,7 @@ export class GameState {
     if (drop) {
       // 原版语义：掉落即获得——立刻入锻造仓库（属性容器，v7.2）
       if (this.forgeSystem) {
-        const slots = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
+        const slots = SLOT_ORDER;
         const slot = slots[Math.floor(this.rng.next() * slots.length)];
         const qMap = { white: 'white', blue: 'blue', purple: 'purple', orange: 'orange' };
         const entry = this.forgeSystem.generate({ slot, tier: this._dropTier(), quality: qMap[drop.rarity] || 'white', rngLike: this.rng });

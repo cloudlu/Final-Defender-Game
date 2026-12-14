@@ -17,7 +17,7 @@ import { WorldRenderer } from '../ui/WorldRenderer.js';
 import { BossHpBar } from '../ui/BossHpBar.js';
 import { audio } from '../ui/AudioSystem.js';
 import { GlobalUpgradeSystem } from '../engine/GlobalUpgradeSystem.js';
-import { EquipmentForgeSystem, QUALITY_NAMES, SLOT_NAMES } from '../engine/EquipmentForgeSystem.js';
+import { EquipmentForgeSystem, QUALITY_NAMES, SLOT_NAMES, SLOT_ORDER } from '../engine/EquipmentForgeSystem.js';
 import { MercenarySystem } from '../engine/MercenarySystem.js';
 import { GemSystem } from '../engine/GemSystem.js';
 import { VipSystem } from '../engine/VipSystem.js';
@@ -347,7 +347,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 穿戴表消毒：值必须单 uid（历史版本可能写入数组）；key 必须是合法六部位 */
   _sanitizeEquipped(eq) {
-    const VALID = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
+    const VALID = SLOT_ORDER;
     for (const k of Object.keys(eq)) {
       if (!VALID.includes(k)) { delete eq[k]; continue; }
       if (Array.isArray(eq[k])) eq[k] = eq[k][0] ?? null;
