@@ -7,8 +7,8 @@ import bossesData from '../data/boss.json';
 function makeScene() {
   const tweens = [];
   const mk = () => {
-    const o = { x: 0, y: 0, angle: 0, alpha: 1, visible: true, list: [], __strokes: [] };
-    for (const m of ['setOrigin', 'setDepth', 'setAlpha', 'setAngle', 'setScale', 'setPosition', 'setX', 'setY', 'setSize', 'setVisible', 'setTint']) o[m] = (...a) => { if (m === 'setX') o.x = a[0]; if (m === 'setY') o.y = a[0]; if (m === 'setAngle') o.angle = a[0]; if (m === 'setSize') { o.width = a[0]; o.height = a[1]; } return o; };
+    const o = { x: 0, y: 0, angle: 0, alpha: 1, visible: true, scaleX: 1, scaleY: 1, list: [], __strokes: [] };
+    for (const m of ['setOrigin', 'setDepth', 'setAlpha', 'setAngle', 'setScale', 'setPosition', 'setX', 'setY', 'setSize', 'setVisible', 'setTint']) o[m] = (...a) => { if (m === 'setX') o.x = a[0]; if (m === 'setY') o.y = a[0]; if (m === 'setAngle') o.angle = a[0]; if (m === 'setScale') { o.scaleX = a[0]; o.scaleY = a[1] ?? a[0]; } if (m === 'setSize') { o.width = a[0]; o.height = a[1]; } if (m === 'setVisible') o.visible = a[0]; return o; };
     o.setFillStyle = (c) => { o.fill = c; return o; };
     o.setStrokeStyle = (...a) => { o.__strokes.push(a); return o; };
     o.add = (c) => { o.list.push(c); return o; };
@@ -257,6 +257,39 @@ describe('EnemyRenderer v9.23 程序化造型', () => {
     expect(r.sprites.length).toBe(1);
     r.destroyAll();
     expect(r.sprites.length).toBe(0);
+  });
+
+  // ---- v9.48 死亡淡出 + 血条变色 ----
+  it('prune：死亡不再瞬间 destroy，而是缩小+淡出 tween（onComplete 才 destroy）', () => {
+    const { scene, tweens } = makeScene();
+    const r = new EnemyRenderer(scene);
+    const e = mkEnemy('enemy_basic');
+    r.sync([e], 0);
+    const s = r.sprites[0];
+    r.prune([]);
+    expect(r.sprites.length).toBe(0);          // 立刻脱离同步列表
+    expect(s.container.destroyed).not.toBe(true); // 但还没销毁（destroyed 只在 destroy() 后置 true）
+    expect(s.hpBar.visible).toBe(false);       // 血条立刻隐藏（尸体不带血条）
+    const tw = tweens.find(t => t.targets === s.container);
+    expect(tw).toBeTruthy();
+    expect(tw.alpha).toBe(0);
+    expect(tw.scaleX).toBeLessThan(1);
+    tw.onComplete();
+    expect(s.container.destroyed).toBe(true);
+  });
+
+  it('sync：血条颜色随血量 绿(>60%) → 黄(30~60%) → 红(<30%)', () => {
+    const { scene } = makeScene();
+    const r = new EnemyRenderer(scene);
+    const e = mkEnemy('enemy_basic', { hp: 100, maxHp: 100 });
+    r.sync([e], 0);
+    const s = r.sprites[0];
+    expect(s.hpBar.fillColor).toBe(0x44ff44);
+    e.hp = 50; r.sync([e], 16);
+    expect(s.hpBar.fillColor).toBe(0xffcc44);
+    e.hp = 20; r.sync([e], 32);
+    expect(s.hpBar.fillColor).toBe(0xff4444);
+    expect(s.hpBar.width).toBeCloseTo(22 * 0.2, 5);
   });
 
   it('未知 configId 回退 basic 配方不炸', () => {

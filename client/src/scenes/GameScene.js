@@ -663,12 +663,26 @@ export class GameScene extends Phaser.Scene {
     for (const ev of this.state.consumeEvents()) {
       switch (ev.type) {
         case 'hit': {
-          if (!ev.target.alive) break;
+          // v9.48：致死一击也显示伤害（此前 !alive 直接 break，一击秒杀的敌人永远看不到数字）。
+          // 位置用事件里敌人的最终格子坐标（敌人已被 filter 掉也能画对位置）。
+          if (!ev.target) break;
           const pos = gridToPixel(ev.target.col, ev.target.row);
-          this.effects.floatingText(pos.x, pos.y - 12, `${Math.round(ev.damage)}`, ev.isCrit ? '#ffff00' : '#ffffff', ev.isCrit ? 14 : 10);
+          const dmgShown = Math.max(0, Math.round(ev.applied ?? ev.damage));
+          const isKill = !!ev.killed;
+          const isCrit = !!ev.isCrit;
+          // 普通：白 13px | 暴击：黄 18px 弹跳 停 0.9s | 致死：红 18px 弹跳（最后一击最该被看见）
+          // 秒杀：数字与"☠ 秒杀!"标签（pos.y-22）错开，数字放上方
+          const yOffset = ev.instakill ? -38 : -14;
+          this.effects.floatingText(
+            pos.x, pos.y + yOffset, `${dmgShown}`,
+            isKill ? '#ff5544' : isCrit ? '#ffff00' : '#ffffff',
+            isKill || isCrit ? 18 : 13,
+            { jitter: 10, pop: isKill || isCrit, duration: isKill || isCrit ? 0.9 : 0.6 }
+          );
           // v9.23：命中冲击（闪光 + 飞溅 + 暴击冲击波/震屏）替代单一火花
-          this.effects.hitImpact(pos.x, pos.y, SKILL_COLORS[ev.skill] || 0xffffff, ev.isCrit);
-          if (ev.isCrit) audio.crit();
+          this.effects.hitImpact(pos.x, pos.y, SKILL_COLORS[ev.skill] || 0xffffff, isCrit || (isKill && !ev.instakill));
+          if (ev.instakill) break; // 秒杀有自己的 ☠ 标签 + deathPoof + explode 音（见 instantKill 分支）
+          if (isCrit || isKill) audio.crit();
           else audio.hit();
           break;
         }

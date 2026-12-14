@@ -48,8 +48,7 @@ export class Enemy {
     this.driftChangeInterval = 2 + rand() * 3;
     this.bobOffset = rand() * Math.PI * 2;
     this.hitFlash = 0;
-
-    // 行为状态
+    this.lastDamageTaken = 0; // 最近一次 takeDamage 的实际扣血量（UI 飘字用）
     this.dashTimer = 3 + rand() * 2;   // dash: 周期倒计时
     this.dashing = 0;                  // dash: 冲刺剩余时间
     this.exploded = false;             // explode: 防重复结算
@@ -229,24 +228,28 @@ this.row += this.speed * speedMul * this.slowFactor * dt;
     // v9.9 狂暴无敌（原版：狂暴期间无敌 15 秒）
     if (this._rage && this.invulnerable) {
       this.hitFlash = 0.3;
+      this.lastDamageTaken = 0;
       return false;
     }
     // 弹道闪避（天线僵尸 50%）
     if (this.dodge > 0 && rngLike && rngLike.next() < this.dodge) {
       this.hitFlash = 0.5;
+      this.lastDamageTaken = 0;
       return false; // miss
     }
     let mult = 1;
-    if (this.elementImmune && element) return false; // 元素破解者：免疫所有元素伤害
+    if (this.elementImmune && element) { this.lastDamageTaken = 0; return false; } // 元素破解者：免疫所有元素伤害
     if (element) {
       if (this.resist[element]) mult -= this.resist[element];      // 抗性减免
       if (this.weak?.[element]) mult += this.weak[element];        // 弱点增伤
     }
     // v9.39 冻伤（至尊 iceRank）：每层受到伤害 +5%（6 层 = +30%），持续 5 秒
     if (this.frostStacks > 0) mult += this.frostStacks * 0.05;
+    const hpBefore = this.hp;
     const actual = Math.max(1, damage * mult - this.armor);
-    this.hp -= actual;
+    this.hp = Math.max(0, this.hp - actual); // 不落到负数：lastDamageTaken 致死时 = 剩余血量（飘字不显示 9999）
     this.hitFlash = 1;
+    this.lastDamageTaken = hpBefore - this.hp; // 实际扣血（含抗性/护甲/受击回血），供飘字显示真实扣血量
     // 深海巨兽：被冻结会回血；巨魔首领：受伤后回血
     if (this.freezeHeal && this.frozen) this.hp = Math.min(this.maxHp, this.hp + actual * 0.5);
     if (this.healOnHurt) this._healOnHurtTimer = 5; // 5 秒内持续回血标记

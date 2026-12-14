@@ -28,7 +28,11 @@ function makeScene() {
     return o;
   };
   const scene = {
-    add: { circle: mk, ellipse: mk, rectangle: mk, triangle: mk, line: mk, container: mk, star: mk, text: mk, graphics: mkGraphics },
+    add: {
+      circle: mk, ellipse: mk, rectangle: mk, triangle: mk, line: mk, container: mk, star: mk,
+      text: (x, y, str, style) => { const o = mk(); o.x = x; o.y = y; o.text = str; o.style = style; return o; },
+      graphics: mkGraphics,
+    },
     cameras: { main: { shake: (d, i) => shakes.push({ d, i }), flash() {} } },
     tweens: { add: (cfg) => { tweens.push(cfg); return {}; } },
     time: {
@@ -85,6 +89,51 @@ describe('EffectsLayer v9.23 打击感强化', () => {
     const fx = new EffectsLayer(scene);
     fx.hitSparks(0, 0, null, 0xff0000, 7);
     expect(objs.length).toBe(7);
+  });
+
+  // ---- v9.48 飘字增强 ----
+  it('floatingText：旧 4 参数调用完全兼容（无偏移、0.6s、不弹跳）', () => {
+    const { scene, tweens, objs } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.floatingText(100, 200, '123', '#ffffff', 10);
+    const t = objs[0];
+    expect(t.x).toBe(100); expect(t.y).toBe(200);
+    expect(t.scaleX).toBe(1);
+    expect(tweens.length).toBe(0); // 不弹跳就不建 tween
+    fx.update(0.6);
+    expect(t.destroyed).toBe(true);
+  });
+
+  it('floatingText pop：初始 1.8 倍并建回落 tween', () => {
+    const { scene, tweens, objs } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.floatingText(100, 200, '999', '#ff5544', 18, { pop: true });
+    const t = objs[0];
+    expect(t.scaleX).toBe(1.8); expect(t.scaleY).toBe(1.8);
+    expect(tweens.length).toBe(1);
+    expect(tweens[0].scaleX).toBe(1);
+    expect(tweens[0].ease).toBe('Back.Out');
+  });
+
+  it('floatingText jitter：水平偏移在 ±jitter 内，垂直在 ±jitter/2 内', () => {
+    for (let i = 0; i < 30; i++) {
+      const { scene, objs } = makeScene();
+      new EffectsLayer(scene).floatingText(100, 200, '5', '#fff', 13, { jitter: 10 });
+      const t = objs[0];
+      expect(Math.abs(t.x - 100)).toBeLessThanOrEqual(10);
+      expect(Math.abs(t.y - 200)).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it('floatingText duration：自定义停留时长，淡出按 duration 归一', () => {
+    const { scene, objs } = makeScene();
+    const fx = new EffectsLayer(scene);
+    fx.floatingText(100, 200, '7', '#fff', 13, { duration: 0.9 });
+    fx.update(0.45); // 过了一半
+    expect(objs[0].alpha).toBeCloseTo(0.5, 2);
+    expect(objs[0].destroyed).toBe(false);
+    fx.update(0.45);
+    expect(objs[0].destroyed).toBe(true);
   });
 
   it('fireZone：持续生成火苗，stop() 后停止并清理', () => {

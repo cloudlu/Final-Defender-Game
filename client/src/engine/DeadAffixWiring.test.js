@@ -292,3 +292,40 @@ describe('v9.39 弹道统一伤害入口（修复：弹道技能此前不吃宝�
     expect(ik).toBeGreaterThan(3); // 3% × 400 ≈ 12
   });
 });
+
+describe('v9.48 hit 事件携带 applied（实际扣血量，飘字用）', () => {
+  it('_hitEnemy 返回 applied = 经护甲后的实际扣血，致死时 = 剩余血量', () => {
+    const s = mkState();
+    const e = spawnEnemy(s, { hp: 100 });
+    e.armor = 3;
+    const r = s._hitEnemy(e, 20, { skill: 'attack' });
+    expect(r.killed).toBe(false);
+    expect(r.applied).toBe(17); // 20 - 3 护甲
+    expect(e.hp).toBe(83);
+    const r2 = s._hitEnemy(e, 9999, { skill: 'attack' });
+    expect(r2.killed).toBe(true);
+    expect(r2.applied).toBe(83); // 致死一击只显示真正扣掉的血，不是 9999
+  });
+
+  it('_damageEnemy 的 hit 事件带 applied；致死一击仍推 hit 事件（killed=true）', () => {
+    const s = mkState();
+    s.player.pendingStatMods.push({ id: 'nocrit', stat: 'critRate', type: 'add', value: -1 });
+    const e = spawnEnemy(s, { hp: 5 });
+    e.armor = 2;
+    s._damageEnemy(e, 10, { skillId: 'attack' });
+    const hit = s.events.find(ev => ev.type === 'hit');
+    expect(hit).toBeTruthy();          // 以前致死时事件仍在，但 UI 因 !alive 直接丢弃——现在 UI 不再丢弃
+    expect(hit.killed).toBe(true);
+    expect(hit.applied).toBe(5);       // 只剩 5 血，实际扣 5
+    expect(hit.damage).toBeGreaterThan(5); // 理论伤害 > 实际扣血，UI 应显示 applied
+  });
+
+  it('闪避（missed）不推 hit 事件', () => {
+    const s = mkState();
+    const e = spawnEnemy(s, { hp: 100 });
+    e.dodge = 1.0;
+    s._damageEnemy(e, 10, { skillId: 'attack' });
+    expect(s.events.some(ev => ev.type === 'hit')).toBe(false);
+    expect(s.events.some(ev => ev.type === 'miss')).toBe(true);
+  });
+});

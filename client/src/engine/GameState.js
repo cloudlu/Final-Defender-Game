@@ -172,9 +172,9 @@ export class GameState {
         if (!e.alive) continue;
         if (distanceCells(tx, ty, e.col, e.row) <= result.aoe) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
-          this._hitEnemy(e, damage, { element: skill.element, skill: skillId });
-          this.events.push({ type: 'hit', target: e, damage, isCrit, killed: !e.alive, skill: skillId });
-          if (!e.alive) this._onKill(e);
+          const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, applied: r.applied, isCrit, killed: r.killed, skill: skillId });
+          if (r.killed) this._onKill(e);
         }
       }
       this.events.push({ type: 'zoneEffect', skill: skillId, x: tx, y: ty, radius: result.aoe, color: this._getSkillColor(skillId) });
@@ -192,7 +192,7 @@ export class GameState {
         if (perp <= 0.7) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
           const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
-          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, applied: r.applied, isCrit, killed: r.killed, skill: skillId });
           if (result.effect) this._applyEffect(e, result.effect);
           if (r.killed) this._onKill(e);
         }
@@ -212,7 +212,7 @@ export class GameState {
           e.knockback(kbPower);
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
           const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
-          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, applied: r.applied, isCrit, killed: r.killed, skill: skillId });
           if (r.killed) this._onKill(e);
         }
       }
@@ -222,10 +222,10 @@ export class GameState {
       const target = this.enemies.filter(e => e.alive).sort((a, b) => b.hp - a.hp)[0];
       if (target) {
         const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: target });
-        this._hitEnemy(target, damage, { element: skill.element, skill: skillId });
-        this.events.push({ type: 'hit', target, damage, isCrit, killed: !target.alive, skill: skillId });
+        const r = this._hitEnemy(target, damage, { element: skill.element, isCrit, skill: skillId });
+        if (!r.missed) this.events.push({ type: 'hit', target, damage, applied: r.applied, isCrit, killed: r.killed, skill: skillId });
         if (result.effect && target.alive) this._applyEffect(target, result.effect);
-        if (!target.alive) this._onKill(target);
+        if (r.killed) this._onKill(target);
         this.events.push({ type: 'guidedEffect', skill: skillId, targetId: target.id, col: target.col, row: target.row });
       }
     } else if (result.type === 'sweep') {
@@ -236,7 +236,7 @@ export class GameState {
         if (Math.abs(e.col - col) <= result.aoe) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, e.row, { enemy: e });
           const r = this._hitEnemy(e, damage, { isCrit, skill: skillId });
-          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, applied: r.applied, isCrit, killed: r.killed, skill: skillId });
           if (result.effect && this.rng.next() < 0.05) this._applyEffect(e, result.effect); // 原版 18 级 5% 概率眩晕
           if (r.killed) this._onKill(e);
         }
@@ -249,7 +249,7 @@ export class GameState {
         if (distanceCells(tx, ty, e.col, e.row) <= result.aoe) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
           const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
-          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, applied: r.applied, isCrit, killed: r.killed, skill: skillId });
           if (r.killed) this._onKill(e);
         }
       }
@@ -263,7 +263,7 @@ export class GameState {
         if (Math.abs(e.col - col) <= 0.6) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
           const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
-          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, applied: r.applied, isCrit, killed: r.killed, skill: skillId });
           if (result.effect) this._applyEffect(e, result.effect);
           if (r.killed) this._onKill(e);
           hitAny = true;
@@ -281,7 +281,7 @@ export class GameState {
         if (distanceCells(bx, by, e.col, e.row) <= result.aoe) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: e });
           const r = this._hitEnemy(e, damage, { element: skill.element, isCrit, skill: skillId });
-          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, isCrit, killed: r.killed, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: e, damage, applied: r.applied, isCrit, killed: r.killed, skill: skillId });
           if (r.killed) this._onKill(e);
         }
       }
@@ -293,7 +293,7 @@ export class GameState {
         if (dist <= result.aoe) {
           const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy });
           const r = this._hitEnemy(enemy, damage, { element: skill.element, isCrit, skill: skillId });
-          if (!r.missed) this.events.push({ type: 'hit', target: enemy, damage, isCrit, killed: r.killed, skill: skillId });
+          if (!r.missed) this.events.push({ type: 'hit', target: enemy, damage, applied: r.applied, isCrit, killed: r.killed, skill: skillId });
           affected.push({ enemy, killed: r.killed });
           if (result.effect) this._applyEffect(enemy, result.effect);
           if (r.killed) this._onKill(enemy);
@@ -311,7 +311,7 @@ export class GameState {
         // 锚点敌人吃满第一跳伤害
         const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy: anchor });
         const r = this._hitEnemy(anchor, damage, { element: skill.element, isCrit, skill: skillId });
-        if (!r.missed) this.events.push({ type: 'hit', target: anchor, damage, isCrit, killed: r.killed, chain: true, chainFrom: { col: cx, row: cy }, skill: skillId });
+        if (!r.missed) this.events.push({ type: 'hit', target: anchor, damage, applied: r.applied, isCrit, killed: r.killed, chain: true, chainFrom: { col: cx, row: cy }, skill: skillId });
         affected.push({ enemy: anchor, killed: r.killed });
         if (r.killed) this._onKill(anchor);
         cx = anchor.col; cy = anchor.row;
@@ -325,7 +325,7 @@ export class GameState {
         hit.add(enemy.id);
         const { damage, isCrit } = this._rollDamageWithCrit(stats, skill.damage, ty, { element: skill.element, skillId, enemy });
         const r = this._hitEnemy(enemy, damage, { element: skill.element, isCrit, skill: skillId });
-        if (!r.missed) this.events.push({ type: 'hit', target: enemy, damage, isCrit, killed: r.killed, chain: true, chainFrom: { col: cx, row: cy }, skill: skillId });
+        if (!r.missed) this.events.push({ type: 'hit', target: enemy, damage, applied: r.applied, isCrit, killed: r.killed, chain: true, chainFrom: { col: cx, row: cy }, skill: skillId });
         affected.push({ enemy, killed: r.killed });
         if (r.killed) this._onKill(enemy);
         cx = enemy.col; cy = enemy.row;
@@ -544,11 +544,11 @@ export class GameState {
     const r = this._hitEnemy(enemy, damage, { element, isCrit, skill: skillId, isProc });
     if (r.missed) return { damage: 0, isCrit: false, killed: false, missed: true };
     if (r.instantKill) {
-      this.events.push({ type: 'hit', target: enemy, damage: enemy.maxHp, isCrit: false, killed: true, skill: skillId, instakill: true });
+      this.events.push({ type: 'hit', target: enemy, damage: enemy.maxHp, applied: enemy.maxHp, isCrit: false, killed: true, skill: skillId, instakill: true });
       this._onKill(enemy);
       return { damage: enemy.maxHp, isCrit: false, killed: true, instakill: true };
     }
-    this.events.push({ type: 'hit', target: enemy, damage, isCrit, killed: r.killed, skill: skillId });
+    this.events.push({ type: 'hit', target: enemy, damage, applied: r.applied, isCrit, killed: r.killed, skill: skillId });
     if (r.killed) this._onKill(enemy);
     return { damage, isCrit, killed: r.killed, teleported: r.teleported };
   }
@@ -580,7 +580,7 @@ export class GameState {
     if (sp.airstrikeShock && skillId === 'airstrike' && enemy.shocked) {
       const pctDmg = enemy.maxHp * sp.airstrikeShock / 100 * (enemy.isBoss ? 0.5 : 1);
       const k2 = enemy.takeDamage(pctDmg);
-      this.events.push({ type: 'hit', target: enemy, damage: pctDmg, isCrit: false, killed: k2, skill: 'airstrikeShock' });
+      this.events.push({ type: 'hit', target: enemy, damage: pctDmg, applied: enemy.lastDamageTaken || pctDmg, isCrit: false, killed: k2, skill: 'airstrikeShock' });
       if (k2) this._onKill(enemy);
     }
     // 冰暴减冷却：icestorm 命中 → 本次 CD 减 80%（每波首次；empierce/dryice 的 cdReduce 走通用路径）
@@ -721,7 +721,7 @@ export class GameState {
         if (!other.alive || other === enemy) continue;
         if (distanceCells(enemy.col, enemy.row, other.col, other.row) <= 1.0) {
           const killed = other.takeDamage(dmg);
-          this.events.push({ type: 'hit', target: other, damage: dmg, isCrit: false, killed, skill: 'chainboom' });
+          this.events.push({ type: 'hit', target: other, damage: dmg, applied: other.lastDamageTaken || dmg, isCrit: false, killed, skill: 'chainboom' });
           if (killed) this._onKill(other);
         }
       }
@@ -991,7 +991,7 @@ export class GameState {
               if (splitLv > 0) { p._splitDone = true; this._spawnHitSplits(p, splitLv); }
             }
             const killed = e.takeDamage(p.damage);
-            this.events.push({ type: 'hit', target: e, damage: p.damage, isCrit: false, killed, skill: p.skillId });
+            this.events.push({ type: 'hit', target: e, damage: p.damage, applied: e.lastDamageTaken || p.damage, isCrit: false, killed, skill: p.skillId });
             if (killed) this._onKill(e);
           }
         }
@@ -1233,9 +1233,12 @@ export class GameState {
       teleported = true;
       this.events.push({ type: 'teleport', target: enemy, x: enemy.col, y: enemy.row });
     }
+    const hpBefore = enemy.hp;
     const killed = enemy.takeDamage(damage, element, this.rng);
     if (!killed) this._onHitProcs(enemy, { skillId: skill, element, killed, isProc });
-    return { killed, missed: false, instantKill: false, teleported };
+    // applied = 实际扣血量（takeDamage 内部经抗性/护甲/受击回血计算；不可用时回退到理论伤害或 hp 差值）
+    const applied = enemy.lastDamageTaken > 0 ? enemy.lastDamageTaken : Math.max(0, hpBefore - enemy.hp) || damage;
+    return { killed, missed: false, instantKill: false, teleported, applied };
   }
 
   /** 佣兵出战技能：single 单体 / spread 扇形 / aoe 范围 / pierce 直线。

@@ -58,6 +58,41 @@ describe('Enemy', () => {
     expect(e.hp).toBe(200 - 7); // 10 - 3 = 7
   });
 
+  // ---- v9.48 实际扣血量（飘字显示真实扣血，而非理论伤害） ----
+  it('lastDamageTaken = 经护甲后的实际扣血量', () => {
+    const e = new Enemy(tankConfig, 5, 0, 1.0);
+    e.takeDamage(10);
+    expect(e.lastDamageTaken).toBe(7); // 不是 10，是扣掉护甲后的 7
+    expect(e.hp).toBe(200 - e.lastDamageTaken);
+  });
+
+  it('lastDamageTaken：抗性/弱点计入实际扣血', () => {
+    const cfg = { ...basicConfig, hp: 1000, resist: { fire: 0.5 }, weak: { ice: 1.0 } };
+    const e = new Enemy(cfg, 5, 0, 1.0);
+    e.takeDamage(100, 'fire');
+    expect(e.lastDamageTaken).toBe(50); // 火抗 50% → 实际 50
+    e.takeDamage(100, 'ice');
+    expect(e.lastDamageTaken).toBe(200); // 冰弱 100% → 实际 200
+  });
+
+  it('lastDamageTaken：致死一击不超过剩余血量', () => {
+    const e = new Enemy(basicConfig, 5, 0, 1.0); // 30 血
+    const killed = e.takeDamage(9999);
+    expect(killed).toBe(true);
+    expect(e.lastDamageTaken).toBe(30); // 飘字不会显示 9999
+  });
+
+  it('lastDamageTaken：闪避/免疫时为 0（UI 据此不飘字）', () => {
+    const dodgeCfg = { ...basicConfig, dodge: 1.0 }; // 100% 闪避
+    const e = new Enemy(dodgeCfg, 5, 0, 1.0, { next: () => 0 });
+    const killed = e.takeDamage(10, null, { next: () => 0 });
+    expect(killed).toBe(false);
+    expect(e.lastDamageTaken).toBe(0);
+    const immune = new Enemy({ ...basicConfig, elementImmune: true }, 5, 0, 1.0);
+    immune.takeDamage(10, 'fire');
+    expect(immune.lastDamageTaken).toBe(0);
+  });
+
   it('reaches end at row 12', () => {
     const e = new Enemy(basicConfig, 5, 0, 1.0);
     e.row = 12;

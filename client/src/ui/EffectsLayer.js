@@ -321,20 +321,37 @@ export class EffectsLayer {
 
   // ==================== 飘字 ====================
 
-  floatingText(x, y, text, color = '#ffffff', fontSize = 10) {
-    const t = this.scene.add.text(x, y, text, {
+  /**
+   * 飘字。v9.48 打击感增强：
+   * - 伤害数字默认字号 10→13，暴击 14→18（540 画布上 10px 在手机上几乎看不清）
+   * - opts.jitter：水平随机偏移，避免高攻速时同一敌人的数字完全重叠成一坨
+   * - opts.pop：出场从 1.8 倍弹回 1 倍（暴击/致死用），比静态大字更抓眼
+   * - opts.duration：停留时长（默认 0.6s，暴击 0.9s）
+   * 前 4 个参数与旧调用完全兼容（opts 可省略）。
+   * @param {object} [opts] { jitter?: number, pop?: boolean, duration?: number }
+   */
+  floatingText(x, y, text, color = '#ffffff', fontSize = 10, opts = {}) {
+    const { jitter = 0, pop = false, duration = 0.6 } = opts;
+    const jx = jitter ? (Math.random() * 2 - 1) * jitter : 0;
+    const jy = jitter ? (Math.random() * 2 - 1) * jitter * 0.5 : 0;
+    const t = this.scene.add.text(x + jx, y + jy, text, {
       fontSize: `${fontSize}px`, fill: color, fontFamily: 'Arial', fontStyle: 'bold',
-      stroke: '#000000', strokeThickness: 2,
+      stroke: '#000000', strokeThickness: pop ? 3 : 2,
     }).setOrigin(0.5).setDepth(200);
-    this.floatingTexts.push({ text: t, timer: 0.6, startY: y });
+    if (pop && this.scene.tweens?.add) {
+      // 弹跳：先放大再回落到 1 倍（Back.Out 自带过冲，数字有"砸下来"的感觉）
+      t.setScale(1.8);
+      this.scene.tweens.add({ targets: t, scaleX: 1, scaleY: 1, duration: 260, ease: 'Back.Out' });
+    }
+    this.floatingTexts.push({ text: t, timer: duration, startY: y + jy, duration });
   }
 
   update(dt) {
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const f = this.floatingTexts[i];
-      f.timer -= dt; f.startY -= 20 * dt;
+      f.timer -= dt; f.startY -= 28 * dt;
       f.text.setPosition(f.text.x, f.startY);
-      f.text.setAlpha(Math.max(0, f.timer / 0.6));
+      f.text.setAlpha(Math.max(0, f.timer / f.duration));
       if (f.timer <= 0) { f.text.destroy(); this.floatingTexts.splice(i, 1); }
     }
   }

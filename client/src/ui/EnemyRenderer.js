@@ -92,8 +92,10 @@ export class EnemyRenderer {
         s.bodyGroup.setAngle(0);
       }
 
-      // 血条
-      s.hpBar.setSize(s.hpBarW * Math.max(0, e.hp / e.maxHp), 3);
+      // 血条（v9.48：低于 30% 由绿转红，与"身体颤动"同步给出濒死信号）
+      const hpRatio = Math.max(0, e.hp / e.maxHp);
+      s.hpBar.fillColor = hpRatio < 0.3 ? 0xff4444 : hpRatio < 0.6 ? 0xffcc44 : 0x44ff44;
+      s.hpBar.setSize(s.hpBarW * hpRatio, 3); // setSize 触发 updateRenderData，fillColor 改动随之生效
 
       // 受击反馈：闪白 + 短暂向后顿
       if (e.hitFlash > 0) {
@@ -113,11 +115,19 @@ export class EnemyRenderer {
     }
   }
 
-  /** 移除并销毁已经不存在的敌人精灵 */
+  /** 移除已经不存在的敌人精灵。v9.48：死亡不再瞬间消失——容器 150ms 缩小+淡出，让"被打死"有一个可感知的收尾 */
   prune(enemies) {
+    const aliveIds = new Set(enemies.map(e => e.id));
     this.sprites = this.sprites.filter(s => {
-      if (!enemies.find(e => e.id === s.enemyId)) { s.container.destroy(); return false; }
-      return true;
+      if (aliveIds.has(s.enemyId)) return true;
+      const c = s.container;
+      s.hpBar?.setVisible(false);
+      if (this.scene.tweens?.add) {
+        this.scene.tweens.add({ targets: c, scaleX: c.scaleX * 0.3, scaleY: c.scaleY * 0.3, alpha: 0, angle: 20, duration: 150, onComplete: () => c.destroy() });
+      } else {
+        c.destroy();
+      }
+      return false;
     });
   }
 
