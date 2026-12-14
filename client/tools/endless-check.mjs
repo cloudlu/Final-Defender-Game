@@ -135,6 +135,11 @@ const banner = await page.evaluate(() => {
   return { probe };
 });
 console.log('skip banner:', JSON.stringify(banner));
+if (banner && banner.lost) {
+  console.log('page context lost before banner (HMR reload?)');
+  await browser.close();
+  process.exit(2);
+}
 console.log('hud timer:', JSON.stringify(await page.evaluate(() => {
   const gs = window.game.scene.getScene('GameScene');
   if (!gs || !gs.state) return '(no GameScene)';
@@ -163,10 +168,16 @@ async function stepUntil(page, predSrc, { maxFrames = 20000, chunk = 240, label 
       }
       return { done: false, frames: n };
     }, chunk);
-    if (r.lost) { console.log(`  [${label}] page context lost at ${frames}f (HMR reload?)`); return { done: false, frames, lost: true }; }
-    frames += r.frames; done = r.done;
-    if (!done && (frames / chunk) % 10 === 0) {
-      const st = await page.evaluate(() => { const s = window.game.scene.getScene('GameScene').state; return { wave: s.waveManager.currentWave, active: s.waveManager.waveActive, over: s.gameOver, enemies: s.enemies.length }; });
+    if (r.lost) {
+    console.log(`  [${label}] page context lost at ${frames}f (HMR reload?源码在跑的过程中被改动)`);
+    console.log('errors:', errors.length);
+    errors.slice(0, 6).forEach(e => console.log(e));
+    await browser.close();
+    process.exit(2);
+  }
+  frames += r.frames; done = r.done;
+  if (!done && (frames / chunk) % 10 === 0) {
+    const st = await page.evaluate(() => { const s = window.game.scene.getScene('GameScene').state; return { wave: s.waveManager.currentWave, active: s.waveManager.waveActive, over: s.gameOver, enemies: s.enemies.length }; });
       console.log(`  [${label}] ${frames}f wave=${st.wave} active=${st.active} enemies=${st.enemies}${st.over ? ' GAMEOVER' : ''}`);
     }
   }

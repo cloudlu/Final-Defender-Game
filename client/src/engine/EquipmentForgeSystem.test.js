@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { EquipmentForgeSystem, QUALITY_ORDER, QUALITY_NAMES, ROLL_POOL } from './EquipmentForgeSystem.js';
+import { GameState } from './GameState.js';
 import { SeededRNG } from './SeededRNG.js';
 import equipmentData from '../data/equipment.json';
+import enemiesData from '../data/enemies.json';
+import balanceData from '../data/balance.json';
 
 const freshSave = () => ({
   inventory: [], nextUid: 1, forgeLevels: {}, forgeStones: 100,
@@ -414,56 +417,86 @@ describe('EquipmentForgeSystem (v7.2 属性容器重构)', () => {
   });
 });
 
-describe('v9.53b 装备战力评分：底盘攻击 1:1 计入（用户：16 阶武器分数反而更低）', () => {
-  const S = () => new EquipmentForgeSystem(equipmentData, freshSave());
-  const mk = (s, tier, quality, affixes) => {
-    const e = s.generate({ slot: 'weapon', tier, quality, rngLike: rng01, setId: false });
+describe('v9.53e 战力唯一口径：scoreEntry = powerContribution = getTotalPower 的装备部分', () => {
+  // 传 balance：forgeAtkPerLevel 从 balance.attackPower 读（实战口径），与 GameState 一致
+  const S = () => new EquipmentForgeSystem(equipmentData, freshSave(), balanceData);
+  const mk = (s, tier, quality, affixes, slot = 'weapon') => {
+    const e = s.generate({ slot, tier, quality, rngLike: rng01, setId: false });
     e.affixes = affixes.map(a => ({ ...a }));
     return e;
   };
   const A = (stat, value, pct = false) => ({ id: stat, name: stat, stat, type: pct ? 'mul_pct' : 'add', value, pct });
 
-  it('用户场景：16 阶白板 vs 5 阶紫装带暴击/攻击词条 → 16 阶必须更高（底盘 160 vs 50 = +110，词条最多追回 ~35）', () => {
+  it('用户场景（v9.53b）：16 阶白板 vs 5 阶紫装带词条 → 16 阶更高（底盘 +100 > 词条 37.5 − 品质技能加成差 3）', () => {
     const s = S();
-    const hi = mk(s, 16, 'green', []);                                   // 底盘 160+5
-    const lo = mk(s, 5, 'purple', [A('critRate', 5, true), A('baseAttack', 12), A('damage', 8, true)]); // 底盘 50+15
-    const hiScore = s.scoreEntry(hi), loScore = s.scoreEntry(lo);
-    expect(hiScore).toBeGreaterThan(loScore);
-    // 修复前：hi = 0 + 12 + 48 = 60；lo = 17.5+12+8 + 36+15 = 88.5 → 显示"换上 +28"但实战攻击力掉 103
-    expect(hiScore - loScore).toBeGreaterThan(50);
+    const hi = mk(s, 16, 'green', []);                                   // 底盘 165 + 品质加成 3
+    const lo = mk(s, 5, 'purple', [A('critRate', 5, true), A('baseAttack', 12), A('damage', 8, true)]); // 底盘 65 + 词条 37.5 + 品质加成 9
+    const d = s.scoreEntry(hi) - s.scoreEntry(lo);
+    expect(d).toBeGreaterThan(50);
+    // 各自 round 再相减：hi = 165+3 = 168；lo = 65+37.5+9 = 111.5 → 112 → 差 56（偏导一致，无魔数）
+    expect(d).toBe(56);
   });
 
-  it('底盘按 1:1 进评分：同词条同品质，tier 每 +1 = +10 分（与攻击力词条同口径）', () => {
+  it('品阶的实战价值 = 底盘（tier×10），不再有 tier×3 固定分；攻击词条与底盘等价', () => {
     const s = S();
     const t1 = mk(s, 1, 'blue', [A('baseAttack', 10)]);
     const t2 = mk(s, 2, 'blue', [A('baseAttack', 10)]);
-    const t11 = mk(s, 11, 'blue', [A('baseAttack', 10)]);
-    expect(s.scoreEntry(t2) - s.scoreEntry(t1)).toBe(13);   // 底盘 +10 + 品阶固定分 +3
-    expect(s.scoreEntry(t11) - s.scoreEntry(t1)).toBe(130);
-  });
-
-  it('攻击力词条与底盘攻击等价：+10 词条 = +1 阶底盘（都是 +10 分）', () => {
-    const s = S();
+    expect(s.scoreEntry(t2) - s.scoreEntry(t1)).toBe(10); // 纯底盘差
     const viaAffix = mk(s, 3, 'blue', [A('baseAttack', 10)]);
     const viaTier = mk(s, 4, 'blue', []);
-    expect(s.scoreEntry(viaAffix)).toBe(s.scoreEntry(viaTier) - 3); // 只差品阶固定分
+    expect(s.scoreEntry(viaAffix)).toBe(s.scoreEntry(viaTier)); // +10 词条 = +1 阶，完全等价
   });
 
-  it('防御词条仍不计战力；品质固定分 +12/档保留', () => {
+  it('品质的实战价值 = 技能伤害加成 ×100（彩 18 / 红 15 / 紫 9 / 蓝 6），不再有 ×12 固定分；底盘品质 +5/档 仍在', () => {
     const s = S();
-    const wall = mk(s, 3, 'blue', [A('wallHp', 999)]);
-    const plain = mk(s, 3, 'blue', []);
-    expect(s.scoreEntry(wall)).toBe(s.scoreEntry(plain));
     const q1 = mk(s, 3, 'green', []), q2 = mk(s, 3, 'blue', []);
-    expect(s.scoreEntry(q2) - s.scoreEntry(q1)).toBe(17); // 底盘 +5 + 品质 +12
+    // 底盘品质 +5（1 档）+ 技能加成 (6−3)=3 → 8
+    expect(s.scoreEntry(q2) - s.scoreEntry(q1)).toBe(8);
+    const rainbow = mk(s, 3, 'rainbow', []);
+    // 底盘品质 5 档 = 25 + 技能加成 (18−3)=15 → 40
+    expect(s.scoreEntry(rainbow) - s.scoreEntry(q1)).toBe(40);
   });
 
-  it('scoreEntry 与实战 attackPower 同向：16 阶白板换 5 阶紫，评分差 ≈ 底盘差 × 1 + 词条差', () => {
+  it('强化按实战 forgeAtkPerLevel(5) 算，不是旧的 ×4；防御词条不计战力', () => {
     const s = S();
-    const hi = mk(s, 16, 'green', []);
-    const lo = mk(s, 5, 'purple', [A('critRate', 5, true), A('baseAttack', 12), A('damage', 8, true)]);
-    // 实战底盘差 = (160+5) − (50+15) = 100；评分差 = 100 − 词条分(17.5+12+8) + 品阶分差(33) − 品质分差(green→purple 2 档 = 24)
-    expect(s.scoreEntry(hi) - s.scoreEntry(lo)).toBe(71);
+    const plain = mk(s, 3, 'blue', []);
+    expect(s.scoreEntry(plain, 10) - s.scoreEntry(plain, 0)).toBe(50);
+    const wall = mk(s, 3, 'blue', [A('wallHp', 999)]);
+    expect(s.scoreEntry(wall)).toBe(s.scoreEntry(plain));
+  });
+
+  it('亮亮场景：16 阶彩武 vs 10 阶彩武（词条各异）——总战力变化 必须 等于 单件分差（偏导一致）', () => {
+    // 两件同品质，底盘差 60；16 阶词条差一点。换装后总战力变化应严格 = scoreEntry 差
+    const forge = S();
+    const hi = mk(forge, 16, 'rainbow', [A('critRate', 3, true), A('baseAttack', 6)]);
+    const lo = mk(forge, 10, 'rainbow', [A('critRate', 4, true), A('baseAttack', 8), A('damage', 5, true)]);
+    const RT = { levelId: 'S1-01', stage: 1, enemyWaves: [['enemy_basic']], difficulty: 0.5, elite: false, wallHp: 20, totalWaves: 99 };
+    const mkState = (uid) => {
+      const eq = {};
+      for (const slot of ['helmet', 'coat', 'bracers', 'pants', 'shoes']) eq[slot] = null;
+      eq.weapon = uid;
+      const st = new GameState(enemiesData, balanceData, [], RT, { rngSeed: 1, forgeSystem: forge, equippedMap: eq });
+      return st;
+    };
+    const withHi = mkState(hi.uid), withLo = mkState(lo.uid);
+    const totalDiff = withHi.getTotalPower() - withLo.getTotalPower();
+    const pieceDiff = forge.scoreEntry(hi) - forge.scoreEntry(lo);
+    expect(totalDiff).toBe(pieceDiff);
+    // 修复前：单件差 +52，总战力差 −20（两套公式）
+  });
+
+  it('总战力不重复计算品质技能加成：dmgMultPower 扣掉装备品质部分', () => {
+    const forge = S();
+    const eq = {};
+    for (const slot of ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes']) eq[slot] = mk(forge, 3, 'rainbow', [], slot).uid;
+    const RT = { levelId: 'S1-01', stage: 1, enemyWaves: [['enemy_basic']], difficulty: 0.5, elite: false, wallHp: 20, totalWaves: 99 };
+    const st = new GameState(enemiesData, balanceData, [], RT, { rngSeed: 1, forgeSystem: forge, equippedMap: eq });
+    const stats = st.getResolvedStats();
+    // stats.damage − 1 应 = 六件彩装品质加成之和 1.08（无其他来源）
+    expect(stats.damage - 1).toBeCloseTo(1.08, 6);
+    // 总战力 = Σ 单件分（品质加成每件 18 已在单件里）+ dmgMultPower(扣掉 1.08 → 0)
+    const sumPieces = Object.entries(eq).reduce((t, [slot, uid]) => t + forge.scoreEntry(forge.save.inventory.find(i => i.uid === uid), forge.getSlotLevel(slot)), 0);
+    expect(st.getTotalPower()).toBe(sumPieces);
   });
 });
 

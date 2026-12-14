@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 736 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 749 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，736 用例，约 5s）
+npm test              # = cd client && npm test（vitest，749 用例，约 5s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -42,7 +42,8 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 | `client/src/scenes/GameScene.js` | 1076 | 战斗场景：update 驱动/事件路由/UI 面板调度 | |
 | `client/src/scenes/MenuScene.js` | 898 | 主菜单：两级选关/底部栅格/登录门控/_persistGlobalMenuSave | **_bootAuth/_createAfterAuth 拆分结构勿动** |
 | `client/src/engine/EquipmentForgeSystem.js` | 620 | 装备引擎：生成/洗练/精炼/合成/升品；`getEquippedModifiers`（管线词条）+ `getSpecials`（special 聚合，v9.47 接入战斗）；**v9.53 套装**：`EQUIPMENT_SETS`（6 系列对齐六系元素）+ `getSetBonuses`/`getSetTotals`，2 件元素+15% / 4 件全伤+8%+攻+20 / 6 件元素+30%+枪械+10%，档位累加 | **special 词条一律不进管线**，由 GameState `_mergeEquipSpecials` 并入 gemSpecials；套装两路都接（管线 + specials） |
-| `client/src/engine/GemSystem.js` | 303 | 宝石引擎：生成/镶嵌/合成/洗练 `rerollAffix`/gemPower·gemSurvival/gemSpecials 聚合 | 新增特殊词条**必须在 getAllModifiers 聚合 + GameState 消费两处都加**（v9.39 发现 3 个漏聚合） |
+| `client/src/engine/PowerScale.js` | 40 | **战力折算唯一权重表**（v9.53f）：`PCT_POWER`/`DEFENSE_STATS`/`affixPower`。装备/宝石/GameState 都引用这里，源码里不许再出现内联权重数字（`PowerScale.test.js` 扫源码锁定） | 改折算数值只改这里 |
+| `client/src/engine/GemSystem.js` | 303 | 宝石引擎：生成/镶嵌/合成/洗练 `rerollAffix`/gemPower·gemSurvival/gemSpecials 聚合 | 新增特殊词条**必须在 getAllModifiers 聚合 + GameState 消费两处都加**（v9.39 发现 3 个漏聚合）；`gemPower` 的暴击/全伤/枪械等权重从 `PowerScale` 取 |
 | `client/src/engine/Player.js` | 349 | 技能表（单一数据源）/升级成长/三选一选项池 | **技能平衡只改这里+重跑 balance-report** |
 | `client/src/ui/EnemyRenderer.js` | 419 | 敌人渲染（28 种造型/BOSS 专属/精英金环/ENEMY_SCALE=1.35；v9.49 Q 版大头；v9.50 出场动画视觉 `_applySpawnVisual`）| |
 | `client/src/ui/TavernPanel.js` | 261 | 酒馆（佣兵招募/升级/上阵+枪械研发）| |
@@ -67,7 +68,9 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 7. **UI/scene 文件每次编辑后 `npm run lint`**（v9.47 接入 ESLint，只开 no-undef 等白屏级规则）：`node --check` 只抓语法错误，抓不到悬空引用（v8.17/18/19 三连事故那类）——lint 一秒抓到。
 8. **面板 onClose 不要 scene.restart()**：纯远端架构下数据在内存已同步，重启导致签到循环弹（v9.3c）。
 9. **所有存档/充值/VIP/账号接口必须带 token**（v9.38；v9.47 补齐改密/删号）：客户端统一走 `repository/authHeaders.js`；服务端 `save/recharge` 全路由 + `auth` 的改密/删号已挂 `requireAuth`，slotId 必须 = token 的 userId，身份一律取 `req.auth`。新增服务端接口**先加中间件再写逻辑**——v9.38 盘点时存档接口零鉴权已存在一个月。
-10. **新增特殊词条（宝石或装备）两处都要加**：引擎聚合（`GemSystem.getAllModifiers` 或 `EquipmentForgeSystem.getSpecials`）**和** `GameState` 消费（`_rollDamageWithCrit`/`_onHitProcs`/`_hitEnemy`）——只加一处 = 有评分无效果。**装备 special 词条永远不进 `getEquippedModifiers`**：`ModifierPipeline.resolve` 只认 add/mul_pct/mul，其它 type 被静默丢弃（v9.39 发现 22 个死词条；v9.47 又发现装备侧 7 个 special 中 5 个被推进管线丢弃——"合成不生效"的根因）。
+10. **新增特殊词条（宝石或装备）两处都要加**：引擎聚合（`GemSystem.getAllModifiers` 或 `EquipmentForgeSystem.getSpecials`）**和** `GameState` 消费（`_rollDamageWithCrit`/`_onHitProcs`/`_hitEnemy`）——只加一处 = 有评分无效果。**装备 special 词条永远不进 `getEquippedModifiers`**：`ModifierPipeline.resolve` 只认 add/mul_pct/mul，其它 type 被静默丢弃（v9.39 发现 22 个死词条；v9.47 又发现装备侧 7 个 special 中 5 个被推进管线丢弃——"合成不生效"的根因）。**注意这条说的是"接线"（数据→消费）要两处都连，不是"公式"可以有两份**——见下一条 10b。
+10b. **同一指标只能有一个定义**（v9.53f，用户："16 阶武器分数反而更低"→"怎么会出现多种口径实现一种功能"）：战力 = `PowerScale.js` 唯一权重表 + 各子系统唯一贡献函数（`EquipmentForgeSystem.powerContribution` / `GemSystem.gemPower`），`scoreEntry` 与 `getTotalPower` 只做加法。**结构性约束而非口头约定**：`PowerScale.test.js` ① 用 `toBe` 锁引用同一对象 ② 扫源码禁止 `critRate: 3.5` 类内联字面量 ③ 偏导一致 `Δ总战力 ≡ Δ单件分` ④ 同词条装备/宝石折算相同。新增折算代码先过这四关。
+10c. **新增"自带贡献函数"的来源（新子系统/新 source）必须加进 `GameState.DOUBLE_COUNTED_DAMAGE_SOURCES`**——否则它的 damage 乘区会在面板乘区项里被再算一次（有测试锁定）。
 11. **伤害结算只走 `_damageEnemy`（弹道）/ `_hitEnemy`（结算尾段）**，不要手写 `takeDamage + events.push`——v9.39 发现弹道路径 4 处各自结算，导致弹道类技能不吃任何宝石增伤。
 12. **测试里的临时用户名 ≤ 20 字符**（服务端注册上限）：`'prefix_' + Date.now()` 是 13 位——前缀超过 7 字符就会注册失败，且 `registerAndLogin` 会静默退回 login 分支（v9.47 踩到）。
 13. **服务端校验器不得比引擎更严**：用**真实存档**跑一遍新校验再上线——v9.47 的存档白名单第一版会拒绝所有老玩家的档（`forgeLevels.accessory` 是旧 3 槽时代的惰性遗留键，引擎不读它但一直带着）。校验只断言"骨架形状"，未知键放行（向前兼容）。
@@ -89,7 +92,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 - **实验性：布局 bug 盲调三次不如实测一次**——`window.game` 已暴露，控制台遍历 scene 树打印坐标（v9.31 方法论）。`client/tools/visual-check.mjs`（v9.49）用 Playwright 直达 GameScene 截图 + 收集 console error：`cd client && node tools/visual-check.mjs`（需 dev server 在 :30000；`VISUAL_OUT` 环境变量指定输出目录）。**headless 实机验证三个坑（v9.50b，脚本已处理）**：① headless 下 rAF 只有 ~2fps，Phaser `TimeStep.smoothDelta` 把 >`_min` 的真实 delta 替换成 16ms → 游戏时间几乎冻结（倒计时不动、简报不淡出）；解法：`loop.sleep()` 后用 `game.headlessStep(t, DT)` 手动推进（跳过渲染，纯模拟）。② `TweenManager.getDelta` 基于 **`Date.now()`** 不是帧 delta → 模拟跑得快时 tween 不动；解法：`tweens.paused=true` 后每帧手动跑 `TweenManager.step` 核心循环（`tween.update(delta)`，**delta 单位是毫秒**——传秒会慢 1000 倍）。③ 升级三选一会打断 `GameScene.update`，headless 无人点击 → 永远卡住；脚本每 30 帧检测 `upgradeOverlay.isVisible()` 自动点第一张卡。**别靠"等 N 秒截图"判断动画是否正确**——先探针 `state.waveCountdown`/`enemies.length` 确认模拟真的在走。
 - **颜色工具函数必须同时认 `#hex` 和 `rgb()`**（v9.50b）：`BackgroundPainter` 的 `qday`/`qgreen` 输出 `rgb(r,g,b)` 字符串，旧 `mixHex`/`hexToRgba` 只 `parseInt(slice(1), 16)` → NaN → 草地顶部被混成深棕（截图里像"远处变暗的纵深"，其实是 bug）。统一走 `parseColor()`；`BackgroundPainter.test.js` 锁定了两种输入等价。
 - **"修复"死代码前先确认它为什么是死的**（v9.50b）：原版远景 skyline `baseY=H*0.42` 在地面之下、被后画的 `fillRect` 盖住——从来没显示过。v9.49 把它"修"到地平线上，结果 60px 天空带塞满房子挤掉太阳/月亮（用户："顶部多了很多奇怪的房子"）。**死代码可能就是设计**（或至少是玩家已习惯的样子），还原比修复安全。
-- **同一指标只能有一个口径**（v9.53b，用户："16 阶武器分数反而更低，换上却 +20"）：单件评分 `scoreEntry` 的品阶/品质权重是 v9.20 底盘接入实战**之前**定的（tier×3/品质×12），而主菜单总战力 `getTotalPower` 一直把底盘 1:1 算进去——两个数字对同一件事给出相反结论。修法：底盘 `getBaseAttack` 按 1:1 进 `scoreEntry`，与 `getTotalPower`/`gemPower` 同锚点。**新增任何"折算"公式前先 grep 已有的同名指标**（`getTotalPower`/`gemPower`/`scoreEntry`），锚点必须一致。
+- **同一指标只能有一个定义**（v9.53b→f，用户："16 阶武器分数反而更低，换上却 +20" → 追问"怎么会出现多种口径实现一种功能"）：单件评分 `scoreEntry` 的品阶/品质权重是 v9.20 底盘接入实战**之前**定的（tier×3/品质×12），而主菜单总战力 `getTotalPower` 一直把底盘 1:1 算进去——两个数字对同一件事给出相反结论（亮亮 16 阶彩武 404 vs 10 阶 352，总战力却只掉 20）。**v9.53b 只补了底盘 = 局部修补，用户第二组数字证明公式仍是两份**。v9.53f 根治：`PowerScale.js` 唯一权重表，`powerContribution` 唯一贡献函数，`getTotalPower` 只做加法——铁律 10b/10c + `PowerScale.test.js` 四条结构测试。**教训：补丁前先问"为什么会有第二个公式"，而不是把第二份也补一遍。**
 
 ## 六、控制台调试（玩家可配合输出）
 

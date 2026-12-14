@@ -1363,38 +1363,48 @@ export class GameState {
    * 全局战力（原版语义：战力 = 总攻击力聚合，装备/宝石/佣兵/全局强化全部折算成一个数字）。
    * 镶嵌/拆卸宝石、换装、强化都会即时改变此值——玩家唯一的"变强"指标。
    */
+  /**
+   * 全局战力（原版语义：战力 = 总攻击力聚合，装备/宝石/佣兵/全局强化全部折算成一个数字）。
+   * 镶嵌/拆卸宝石、换装、强化都会即时改变此值——玩家唯一的"变强"指标。
+   *
+   * v9.53e/f 结构约束（偏导一致性测试锁定）：**换一件装备，总战力的变化 ≡ 新件 scoreEntry − 旧件 scoreEntry**。
+   * 做法是每个子系统只暴露一个"贡献"函数，这里只做加法，不含任何折算公式：
+   *   装备 Σ forgeSystem.powerContribution / 宝石 gemSystem.getTotalGemPower / 佣兵 getTotalPassiveAttack
+   * 全局强化 g_attack 每级 +5 攻（balance 口径）。面板伤害乘区（升级卡/宝石/套装）折算时**必须扣掉
+   * 已在子系统贡献里算过的来源**（POWER_SOURCES_IN_PIECES），否则同一事实算两次。
+   */
   getTotalPower() {
-    // 1) 装备侧：六部位 基础攻击(品阶×10+品质×5) + 部位强化加成 + 词条折算
     let equipmentPower = 0;
     if (this.forgeSystem) {
       const equipped = this.equippedMap || {};
-      const QUALITY_IDX = { white: 0, green: 1, blue: 2, purple: 3, orange: 4, red: 5, rainbow: 6 };
-      // 词条折算：与 GemSystem.gemPower 同锚点（v9.36 对齐原版：战力=攻击力聚合，防御不计入）
-      // 暴击 1% ≈ 3.5 攻（暴伤 cap 4.5 的期望边际，替代旧值 12）；血量/格挡 → 生存评分
-      const FULL = { critRate: 3.5, damage: 1, gunDamage: 1, eliteDamage: 0.8, debuffTargetDamage: 0.7, highHpTargetDamage: 0.7, lowHpWallDamage: 0.7, explodeDamage: 0.8 };
       for (const [slot, uid] of Object.entries(equipped)) {
         const entry = this.forgeSystem.save.inventory.find(i => i.uid === uid);
-        if (!entry) continue;
-        equipmentPower += this.forgeSystem.getBaseAttack(entry); // 基础攻击 1:1
-        for (const a of entry.affixes || []) {
-          if (a.stat === 'wallHp' || a.stat === 'wallBlock') continue;    // 防御词条不计战力
-          if (a.pct) equipmentPower += a.value * (FULL[a.stat] ?? 1);      // 百分比词条 × 基准攻
-          else if (a.stat !== 'baseAttack') equipmentPower += a.value;     // add 型攻击 1:1（baseAttack 在底盘里）
-        }
-        equipmentPower += this.forgeSystem.getSlotLevel(slot) * this.forgeSystem.forgeAtkPerLevel; // 部位强化（与战斗管线同锚点）
+        equipmentPower += this.forgeSystem.powerContribution(entry, this.forgeSystem.getSlotLevel(slot));
       }
     }
-    // 2) 宝石侧：已镶宝石折算 + 套装
     const gemPower = this.gemSystem ? this.gemSystem.getTotalGemPower() : 0;
-    // 3) 佣兵被动（拥有即加攻——原版 1:1 攻击）
     const mercPower = this.mercenarySystem ? this.mercenarySystem.getTotalPassiveAttack() : 0;
-    // 4) 全局强化攻击档（g_attack 每级 +5% → ×100 基准攻折算）
     const globalAtkLv = this.globalUpgrades?.getLevel('g_attack') || 0;
     const globalPower = globalAtkLv * 5;
-    // 5) 面板伤害乘区（升级卡/品质技能加成等聚合）折算
+    // 面板伤害乘区里**没在别处算过**的部分 ×100（1% 全伤害 = 1 攻）
     const stats = this.getResolvedStats();
-    const dmgMultPower = Math.round((stats.damage - 1) * 100);
+    const dmgMultPower = Math.round((stats.damage - 1 - this._doubleCountedDamage()) * 100);
     return Math.max(0, Math.round(equipmentPower + gemPower + mercPower + globalPower + dmgMultPower));
+  }
+
+  /**
+   * 已在子系统"贡献"里折算过的 damage 乘区来源（v9.53f）：
+   *   equipment/quality → powerContribution 按件算了；gem         → gemPower 按颗算了（damage/gunDamage 等乘区词条）
+   * 升级卡(upgrade)/套装(set)/全局(global) 没有按件函数，留在 getTotalPower 的乘区项里。
+   * 新增一个"自带贡献函数"的来源时必须加进这里——有测试锁定（PowerScale.test.js）。
+   */
+  static DOUBLE_COUNTED_DAMAGE_SOURCES = Object.freeze(new Set(['equipment', 'quality', 'gem']));
+
+  /** 面板 damage 乘区中属于 DOUBLE_COUNTED_DAMAGE_SOURCES 的 mul_pct 之和 */
+  _doubleCountedDamage() {
+    return this._collectAllMods()
+      .filter(m => m.stat === 'damage' && m.type === 'mul_pct' && GameState.DOUBLE_COUNTED_DAMAGE_SOURCES.has(m.source))
+      .reduce((t, m) => t + m.value, 0);
   }
 
   /** 加成来源明细（📊 先锋官面板数据源）：结构化对象（UI 层负责玩家语言渲染）。

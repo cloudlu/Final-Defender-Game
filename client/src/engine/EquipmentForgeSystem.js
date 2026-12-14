@@ -1,4 +1,5 @@
 import gemData from '../data/gems.json';
+import { PCT_POWER, DEFENSE_STATS, affixPower } from './PowerScale.js';
 
 /**
  * 装备词条池（v7.2 原版对齐：装备=部位×品阶×品质+随机词条容器，去具名化）。
@@ -181,27 +182,42 @@ export class EquipmentForgeSystem {
   }
 
   /**
-   * 装备战力评分（v9.46 从 ForgePanel.score 下沉为引擎方法，供结算页批量比较复用——单一数据源）。
-   * 与 GemSystem.gemPower 同锚点；v9.36 对齐原版：攻击力聚合，防御词条不计战力。
-   * v9.53b：底盘攻击力（tier×10 + 品质×5）按 1:1 计入——v9.20 起底盘走 attackMult 真实乘区，
-   * 此前评分只给品阶 ×3/品质 ×12（v9.20 前底盘零实战效果时的权重），导致"16 阶白板比 5 阶带词条的
-   * 分数低 → 换上后实战攻击力掉了 110，评分却显示 +20"。品阶/品质的固定分保留（品质含技能伤害加成）。
-   * @param {object} entry 仓库条目
-   * @param {number} [slotLevel] 部位强化等级（同部位所有装备相同，比较时可省略）
+   * 百分比词条 → 等效攻击力的折算权重。**唯一定义在 PowerScale.PCT_POWER**（v9.53f）——
+   * 此前 GameState 里有一份复制品（FULL），两处漂移过。这里只是引用，不要在这里写数字。
    */
-  scoreEntry(entry, slotLevel = this.getSlotLevel(entry.slot)) {
-    let score = 0;
-    const PCT = { critRate: 3.5, damage: 1, gunDamage: 1, eliteDamage: 0.8, debuffTargetDamage: 0.7, highHpTargetDamage: 0.7, lowHpWallDamage: 0.7, explodeDamage: 0.8 };
+  static PCT_POWER = PCT_POWER;
+  /** 防御类词条：进生存评分（gemSurvival），不计战力 */
+  static DEFENSE_STATS = DEFENSE_STATS;
+
+  /**
+   * 单件装备对总战力的贡献（v9.53e 唯一定义）：
+   *   底盘攻击（tier×10 + 品质×5）1:1
+   * + 词条折算（攻击力 add 1:1，百分比 × PCT_POWER，防御不计）
+   * + 品质技能伤害加成折算（QUALITY_SKILL_BONUS × 100，与 getTotalPower 的 dmgMultPower 同口径）
+   * + 部位强化（forgeAtkPerLevel × 等级，与战斗管线同锚点）
+   * **不含**旧版的 品质×12 / 品阶×3 固定分：品阶的实战价值就是底盘（已 1:1），
+   * 品质的实战价值就是技能伤害加成（已折算），再加固定分 = 同一事实算两次。
+   * getTotalPower 的装备部分 = Σ powerContribution；换装时总战力变化 = 新件分 − 旧件分（偏导一致）。
+   * @param {object} entry 仓库条目
+   * @param {number} [slotLevel] 部位强化等级
+   */
+  powerContribution(entry, slotLevel = this.getSlotLevel(entry?.slot)) {
+    if (!entry) return 0;
+    let score = this.getBaseAttack(entry);
     for (const a of entry.affixes || []) {
-      if (a.stat === 'wallHp' || a.stat === 'wallBlock') continue; // 防御词条不计战力
-      if (a.pct) score += a.value * (PCT[a.stat] ?? 1);
-      else score += a.value;
+      score += affixPower(a.stat, a.value, a.pct);
     }
-    score += this.getBaseAttack(entry); // v9.53b 底盘攻击 1:1（与攻击力词条同口径）
-    score += QUALITY_ORDER.indexOf(entry.quality) * 12;
-    score += (entry.tier || 1) * 3;
-    score += slotLevel * 4;
-    return Math.round(score);
+    score += (QUALITY_SKILL_BONUS[entry.quality] || 0) * 100;
+    score += slotLevel * this.forgeAtkPerLevel;
+    return score;
+  }
+
+  /**
+   * 装备战力评分（v9.46 从 ForgePanel.score 下沉；v9.53e 改为 = powerContribution，不四舍五入到整数以外）。
+   * 面板 ⚡ 与总战力同口径：换装时总战力的变化 = 新件 scoreEntry − 旧件 scoreEntry。
+   */
+  scoreEntry(entry, slotLevel = this.getSlotLevel(entry?.slot)) {
+    return Math.round(this.powerContribution(entry, slotLevel));
   }
 
   generate({ slot, tier = 1, quality = 'white', rngLike = null, setId = undefined }) {

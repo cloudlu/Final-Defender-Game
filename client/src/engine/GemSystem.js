@@ -1,4 +1,5 @@
 import gemData from '../data/gems.json';
+import { PCT_POWER, DEFENSE_STATS } from './PowerScale.js';
 
 /**
  * GemSystem: 宝石系统（v5.3 原版对齐）。
@@ -21,8 +22,8 @@ export class GemSystem {
 
   /** 百分比折算攻击的单位（12% 全伤害 ≈ 12 攻，与 gemPower 锚点一致） */
   static BASE_POWER_UNIT = 1;
-  /** 1% 暴击折算等效攻击（按暴伤 cap 4.5 的期望边际 = cap-1；旧值 12 对应 1300% 暴伤，严重高估） */
-  static CRIT_POWER_WEIGHT = 3.5;
+  /** 1% 暴击折算等效攻击——引用 PowerScale（唯一定义处），不再是 GemSystem 自己的数字 */
+  static CRIT_POWER_WEIGHT = PCT_POWER.critRate;
 
   _allAffixes() {
     return [...this.config.generalAffixes, ...Object.values(this.config.slotAffixes).flat()];
@@ -105,16 +106,11 @@ export class GemSystem {
     const v = this.gemValue(gem);
     if (v <= 0) return 0;
     const st = affix.stat;
-    const BASE_ATK = 100; // 百分比词条折算锚点（中期面板攻击量级）
-    if (st === 'wallHp' || st === 'wallBlock') return 0;     // 防御属性 → 生存评分，不计战力
-    if (st === 'baseAttack') return v;                       // add 型 1:1
-    if (st === 'critRate') return v * GemSystem.CRIT_POWER_WEIGHT; // 1% 暴击 ≈ 3.5 攻（暴伤 cap 4.5 的期望边际）
-    if (st === 'damage') return v * BASE_ATK / 100;          // 全伤害百分比
-    if (st?.startsWith('element_') || st?.startsWith('skill_')) return v * BASE_ATK / 100 * 1.2; // 系伤/技能伤略高于泛用
-    if (st === 'gunDamage') return v * BASE_ATK / 100;
-    if (st === 'eliteDamage') return v * BASE_ATK / 100 * 0.8;   // 限目标打折
-    if (st === 'debuffTargetDamage' || st === 'highHpTargetDamage' || st === 'lowHpWallDamage') return v * BASE_ATK / 100 * 0.7;
-    if (st === 'explodeDamage') return v * BASE_ATK / 100 * 0.8;
+    const BASE_ATK = GemSystem.BASE_POWER_UNIT * 100; // 百分比词条折算锚点（中期面板攻击量级）
+    if (DEFENSE_STATS.has(st)) return 0;               // 防御属性 → 生存评分，不计战力
+    if (st === 'baseAttack') return v;                 // add 型 1:1
+    if (PCT_POWER[st] !== undefined) return v * PCT_POWER[st]; // 暴击/全伤/枪械/精英/对负面/对高血/爆炸：与装备同一张表（PowerScale）
+    if (st?.startsWith('element_') || st?.startsWith('skill_')) return v * BASE_ATK / 100 * 1.2; // 系伤/技能伤略高于泛用（宝石独有）
     if (st === 'cdReduce') return v * 15;                    // 1% 冷却 ≈ 15 攻（循环价值）
     if (st === 'gunPierce') return v * 60;
     if (st === 'gunVolley') return v * 150;
