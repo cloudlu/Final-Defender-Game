@@ -453,6 +453,11 @@ describe('v9.52 无尽跳关：GameState 集成', () => {
 
   it('计时从首只怪出场起算：出怪前 waveElapsed 不走，首只出场后归零再累加', () => {
     const { s } = mkEndless();
+    // v9.53d：字段在构造器就定义——首波倒计时期间（startWave 前）HUD/脚本就会读
+    expect(s.waveElapsed).toBe(0);
+    expect(s._waveClockStarted).toBe(false);
+    expect(s.leakedThisWave).toBe(0);
+    expect(s.pendingSkip).toBeNull();
     s.startWave();
     expect(s._waveClockStarted).toBe(false);
     // 出怪间隔（1x：游戏秒 = 真实秒）→ 首只在 ceil(interval×30) 帧出场

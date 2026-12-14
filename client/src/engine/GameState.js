@@ -99,6 +99,13 @@ export class GameState {
     // 自动出波：首波 3 秒，波间 5 秒
     this.autoWave = balanceConfig.autoWave || { firstWaveDelay: 3, interWaveDelay: 5 };
     this.waveCountdown = this.autoWave.firstWaveDelay;
+    // v9.52 跳关计时的字段在构造器就定义（startWave 会重置）：HUD/实机脚本在首波倒计时期间就会读，
+    // 不能依赖"一定先 startWave"——undefined.toFixed / undefined > 0 这类只在特定时序炸
+    this.waveElapsed = 0;
+    this._waveClockStarted = false;
+    this.leakedThisWave = 0;
+    this.killedThisWave = 0;
+    this.pendingSkip = null;
   }
 
   startWave() {

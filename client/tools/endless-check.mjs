@@ -127,7 +127,7 @@ const banner = await page.evaluate(() => {
   for (let i = 0; i < 60 * 12; i++) {
     if (typeof window.__stepN !== 'function') return { lost: true };
     window.__stepN(1);
-    if (i % 120 === 0) probe.push({ f: i, wave: gs.state.waveManager.currentWave, active: gs.state.waveManager.waveActive, clock: gs.state._waveClockStarted, elapsed: +gs.state.waveElapsed.toFixed(2), enemies: gs.state.enemies.length, countdown: +gs.state.waveCountdown.toFixed(2) });
+    if (i % 120 === 0) probe.push({ f: i, wave: gs.state.waveManager.currentWave, active: gs.state.waveManager.waveActive, clock: !!gs.state._waveClockStarted, elapsed: +(gs.state.waveElapsed || 0).toFixed(2), enemies: gs.state.enemies.length, countdown: +(gs.state.waveCountdown || 0).toFixed(2) });
     const t = window.__findText('清波 · 跳过');
     if (t) return { wave: gs.state.waveManager.currentWave, text: t.text, alpha: t.parentContainer ? t.parentContainer.alpha : t.alpha, probe };
   }
@@ -138,7 +138,7 @@ console.log('hud timer:', JSON.stringify(await page.evaluate(() => {
   const gs = window.game.scene.getScene('GameScene');
   if (!gs || !gs.state) return '(no GameScene)';
   const hud = gs.hud;
-  return { waveElapsed: +gs.state.waveElapsed.toFixed(2), clock: gs.state._waveClockStarted, hud: hud ? JSON.stringify(hud.waveCountdownText.text) : '(no hud)', wave: gs.state.waveManager.currentWave, active: gs.state.waveManager.waveActive };
+  return { waveElapsed: +(gs.state.waveElapsed || 0).toFixed(2), clock: !!gs.state._waveClockStarted, hud: hud ? JSON.stringify(hud.waveCountdownText.text) : '(no hud)', wave: gs.state.waveManager.currentWave, active: gs.state.waveManager.waveActive };
 })));
 await page.waitForTimeout(300);
 try {
