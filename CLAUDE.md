@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 789 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 798 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，789 用例，约 5s）
+npm test              # = cd client && npm test（vitest，798 用例，约 5s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -26,6 +26,10 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 
 # 调试模式（战斗内调试面板）
 浏览器打开 http://localhost:30000/?debug=1   # 滑杆调伤害/敌血/敌速倍率+清屏跳波按钮
+
+# 实机脚本（Playwright headless，需 dev server 在 :30000；输出到 Temp/opencode/）
+cd client && node tools/fx-level-check.mjs     # 特效三档各跑 20s，打印 shake/flash/飘字计数（v9.54）
+cd client && node tools/endless-check.mjs      # 无尽跳关横幅/HUD/BOSS 不越过/里程碑结算（v9.52）
 ```
 
 - **测试账号**：亮亮（**VIP15 重氪测试号**，含全部测试进度）、贝贝（第二个号）。**密码和真实姓名不写在任何入库文件里**（仓库是 public——v9.47c 清除了全部明文，包括登录页提示、自动补种、本文档旧版）。这两个号是本地 `users.json` 里已存在的账号，不是系统预置：全新数据目录启动后零账号，新号用 `/api/auth/register` 正常注册；忘记密码用 `resetPassword.js`。**调数值别只看亮亮**：贝贝只有 VIP5/6，keep=旧 cap 的设计就是为保证小V零变化。
@@ -77,6 +81,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 13. **服务端校验器不得比引擎更严**：用**真实存档**跑一遍新校验再上线——v9.47 的存档白名单第一版会拒绝所有老玩家的档（`forgeLevels.accessory` 是旧 3 槽时代的惰性遗留键，引擎不读它但一直带着）。校验只断言"骨架形状"，未知键放行（向前兼容）。
 14. **敌人选目标一律用 `e.isTargetable()`，不用 `e.alive`**（v9.50）：出场动画中（钻地/空降/召唤/侧飞）的敌人 `alive=true` 但 `spawnDone=false`，不可被攻击、不可被弹道 `hitIds` 标记（否则穿透弹落地后打不到）。`_hitEnemy`/`_damageEnemy` 入口有 `spawnDone` 守卫兜底，但 `.filter(e => e.alive)` 的目标池若不改为 `isTargetable()`，会把出场中的敌人当锚点/目标。**alive 计数和清理（`this.enemies.filter(e => e.alive)` 回收）仍用 `alive`**。v9.53k：`GroundZoneSystem` 的区域圈内过滤也改 `isTargetable()`（此前出场中的敌人会被火区提前点燃）。
 15. **数据表/骨架只有一个定义处**（v9.53g，用户："怎么会出现多种口径实现一种功能"的横向排查）：① 空存档骨架由各引擎 `static defaultSave()` 导出（`EquipmentForgeSystem/GemSystem/MercenarySystem/DailyRewardSystem/GlobalUpgradeSystem/VipSystem`），场景层/UI 只许 `save.x || XxxSystem.defaultSave()`，构造器逐键补全（只补 `undefined/null`，不覆盖已有值）；② 部位中文名 `SLOT_NAMES`、部位顺序 `SLOT_ORDER`、品质中文名 `QUALITY_NAMES`、品质色 `QUALITY_COLORS` 只在 `EquipmentForgeSystem.js` 定义，UI import；宝石品质名/色 `GEM_QUALITY_NAMES/GEM_QUALITY_COLORS` 只在 `GemSystem.js`，技能/抽卡 4 档稀有度色 `SKILL_RARITY_COLORS` 只在 `ui/SkillRarity.js`（别和装备 7 档品质混用）；③ 精英怪等战斗参数进 `balance.json`，引擎不写字面量；④ **跨端表**（VIP 等级/特权/中文名）放仓库根 `shared/vipLevels.json`——client 直接 import JSON，server `fs.readFileSync` 同一份（`PERKS` 由 levels 派生）；Vite 需 `server.fs.allow` 放开仓库根（已在 `client/vite.config.js` 配好）。⑤ 属性中文名 `STAT_NAMES`（长名）/`STAT_NAMES_SHORT`（卡片短名）只在 `client/src/data/statNames.js`，`ui/statNames.js` 只 re-export + 格式化助手，引擎（`GameState.getBonusBreakdown`/`EquipmentForgeSystem._migrateLegacy`）和场景（`MenuScene`/`GameScene` 的 `AFFIX_CN`）一律 import；⑥ 首通钻石只在 `levels.json.diamondReward`，经 `LevelManager.startLevel` 带进运行时，`GameScene` 不许再写 `|| 50` 兜底；⑦ 服务端数据目录解析只在 `server/src/dataDir.js` 的 `getDataDir()`（函数而非模块级常量——测试用 `import('...?cachebust')` 只重载 service 不重载依赖，常量会让隔离目录失效）。**`SingleSource.test.js` 21 条结构测试**：去注释后扫源码 + 锁 `balance.elite`/`starThresholds`/`dailyRewards.cycle`/VIP 15 档 + 断言各 `defaultSave()` 能被构造器直接消费 + 六部位数组/宝石色/稀有度色/VIP 表/属性名表/`LASTLINE_DATA_DIR` 解析/`diamondReward` 兜底不许有第二份。新增一种"每处都要抄一遍"的表，先问它该住在哪个引擎里（跨端 → `shared/`）。
+16. **震屏/全屏闪光/飘字/粒子密度只走 `ui/FxSettings.js` 的 `fx.shake/flash/particles/showPlainDamageNumber`**（v9.54，玩家："特效太晃"）：此前 26 处 `cameras.main.shake/flash` 散在 7 个文件，开关无处可加。三档 `full/reduced/off` 持久化在 `localStorage.lastline_fx`（纯显示偏好，不进存档）；**高频触发的震屏（每次暴击/短 CD 技能/每次击杀）必须标 `{ highFreq: true }`**——reduced 档直接不触发，这是"一直在晃"的主因；低频大事件（BOSS 狂暴/死亡/撞墙）不标，减弱但保留反馈。`FxSettings.test.js` 扫源码：生产代码里 `cameras.main.shake/flash(` 只允许出现在 `FxSettings.js`。实机对比：同一关 20s，full 17 次震屏/1920ms → reduced 11 次/792ms → off 0 次（`tools/fx-level-check.mjs`）。
 
 ## 五、高频坑（全部踩过，别再踩）
 
@@ -99,6 +104,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 - **兜底表一定会漂移**（v9.53h）：`DailyRewardSystem` 曾内联一份 7 日签到表当 `balanceConfig` 缺失时的兜底，早已和 `balance.json` 变成两个游戏（day4 钻石100 vs 锻造石30、day6 钻石200 vs 图纸10）。修法是**兜底直接引用同一份 JSON**（`const cfg = balanceConfig?.dailyRewards || balanceData.dailyRewards`），不是"记得两边一起改"。同轮：星级阈值从 `completeLevel` 内联 0.8/0.5 改为读 `balance.json.starThresholds`（并删掉键名不一致的死 `static`）；佣兵 `6.5` 公式收进 `MercenarySystem.getPassiveAttack()`，酒馆显示不再手抄。**任何"先写一份默认值、以后再读配置"的设计，默认值都要指向配置文件本身。**
 - **跨包常量 = 两份，迟早不同步**（v9.53j）：VIP 门槛/特权在 client `VipSystem` 与 server `VipService` 各一份（服务端还多一张 `PERKS`，且客户端 `perks` getter 根本不读服务端回来的 perks）。修法不是加对比测试，而是仓库根 `shared/vipLevels.json` 一份——client import、server `fs.readFileSync`（服务端 PERKS 从 levels 派生）。**跨端共享表放 `shared/`，客户端构建/开发服务器要放开 `server.fs.allow`。**
 - **同一"扣墙血"只能有一个折算函数**（v9.53k）：`wallHp` 词条减伤原先只在"敌人撞墙"分支实现（`const wallReduce = …`），solarFlare 环境灼烧和 BOSS 远程弹各自 `lives -= x` 直扣——同一件装备对"谁打的墙"给出两种结果。修法是把减伤收进 `_wallDamageAfterReduce()`，三处调用；**新增墙伤来源（新 BOSS 技能/新环境）必须过这个函数，别写 `lives -=`**。
+- **headless 实机脚本别用 `waitUntil: 'networkidle'` 进游戏页**（v9.54）：Vite 的 HMR WebSocket 让网络永远不 idle，`page.goto` 必超时；用 `domcontentloaded` + `waitForFunction(window.game…)`。另：两个 headless 脚本不要并行跑（抢 CPU，`endless-check` 的 27 波推进会慢到像卡死）；项目没有 favicon，浏览器每次加载的 404 不是业务错误，脚本里要过滤。
 - **部署路径/展示文案也是"同一概念"**（v9.53l~n）：`LASTLINE_DATA_DIR` 曾在四个 service 各解析一份（改部署要改四处，且测试里 `import('...?cachebust')` 只重载 AuthService 不重载它的依赖 → 隔离目录失效，**所以解析必须是函数 `getDataDir()` 而不是模块级常量**）；`diamondReward` 每关都配在 levels.json，但 `startLevel` 从没带进运行时 → `|| 50` 兜底让 200 关恒发 50（`||` 还会把合法的 0 变 50）；属性中文名（`wallHp`/`element_*`/`debuffTargetDamage`…）在 6 处内联且说法互斥（城墙血量/防线血量、火系/火系伤害）。现分别收口到 `server/src/dataDir.js`、`LevelManager.startLevel`（唯一来源 levels.json）、`client/src/data/statNames.js`（长名 `STAT_NAMES` + 短名 `STAT_NAMES_SHORT`，`ui/statNames.js` 只 re-export 格式化助手）。**排查"多口径"时连默认值和文案一起查——同一 stat/字段在 UI、引擎、数据表三处的说法都算一份定义。**
 
 ## 六、控制台调试（玩家可配合输出）
