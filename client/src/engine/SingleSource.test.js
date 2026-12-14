@@ -20,7 +20,8 @@ import gemData from '../data/gems.json';
 import { MercenarySystem } from './MercenarySystem.js';
 import { GlobalUpgradeSystem } from './GlobalUpgradeSystem.js';
 import { DailyRewardSystem } from './DailyRewardSystem.js';
-import { VipSystem } from './VipSystem.js';
+import { VipSystem, VIP_LEVELS } from './VipSystem.js';
+import vipData from '../../../shared/vipLevels.json';
 import balanceData from '../data/balance.json';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -152,5 +153,27 @@ describe('部位顺序 / 宝石品质表 / 技能稀有度色（v9.53i）', () =
       expect(Object.keys(v).sort()).toEqual(['bg', 'border', 'color', 'label']);
     }
     expect(grep(/white: \{ border: 0xaaaaaa/, { dirs: UI_DIRS, exclude: ['ui/SkillRarity.js'] })).toEqual([]);
+  });
+});
+
+describe('VIP 等级表：shared/vipLevels.json 跨端唯一来源（v9.53j）', () => {
+  const serverVipSrc = stripComments(fs.readFileSync(
+    path.resolve(srcRoot, '../../server/src/services/VipService.js'), 'utf8',
+  ));
+
+  it('两端都不许再内联门槛/特权表，且都指向同一份 JSON', () => {
+    expect(grep(/requiredYuan:\s*6\b/)).toEqual([]);          // client 生产源码
+    expect(serverVipSrc).not.toMatch(/requiredYuan:\s*\d/);     // server 源码
+    expect(serverVipSrc).not.toMatch(/const PERKS = \{/);       // 第二张特权表已删
+    expect(serverVipSrc).toMatch(/vipLevels\.json/);
+    const clientVipSrc = stripComments(fs.readFileSync(path.join(srcRoot, 'engine/VipSystem.js'), 'utf8'));
+    expect(clientVipSrc).toMatch(/shared\/vipLevels\.json/);
+  });
+
+  it('15 档阈值锁定，client 引用与 JSON 是同一对象', () => {
+    expect(vipData.levels.map(l => l.requiredYuan))
+      .toEqual([0, 6, 30, 60, 120, 200, 300, 600, 1200, 2000, 4000, 6000, 12000, 20000, 28000, 40000]);
+    expect(VIP_LEVELS).toBe(vipData.levels);
+    expect(Object.keys(vipData.perkNames).length).toBe(9);
   });
 });

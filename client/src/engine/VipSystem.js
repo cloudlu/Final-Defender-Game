@@ -1,41 +1,16 @@
 /**
  * VipSystem: VIP 等级与特权（Meta 层，v7.10 原版对齐）。
- * - 累充门槛：6/30/60/120/200/300/600/1200/2000/4000/6000/12000/20000/28000/40000 元（共 15 档）
+ * - 累充门槛/特权/中文名唯一来源：shared/vipLevels.json（v9.53j，服务端 VipService 读同一份）
  * - 原版 VIP 是**功能性特权**（次数/栏位/扫荡/佣兵加速），不给数值加成——数值膨胀靠宝石/装备
  * - VIP12 开放「尊爵特权」
  * 纯逻辑；等级信息由服务端 /api/recharge/vip/info 提供，客户端缓存。
  */
-export const VIP_LEVELS = [
-  { level: 0, requiredYuan: 0, perks: [] },
-  { level: 1, requiredYuan: 6, perks: ['fastBattle+1'] },
-  { level: 2, requiredYuan: 30, perks: ['fastBattle+1', 'bossChallengeBuy'] },
-  { level: 3, requiredYuan: 60, perks: ['goldBuyPlus'] },
-  { level: 4, requiredYuan: 120, perks: ['goldBuyPlus', 'premiumShop'] },
-  { level: 5, requiredYuan: 200, perks: ['mercSpeedUp'] },
-  { level: 6, requiredYuan: 300, perks: ['mercSpeedUp', 'bossChest'] },
-  { level: 7, requiredYuan: 600, perks: ['sweepUnlock'] },
-  { level: 8, requiredYuan: 1200, perks: ['sweepUnlock', 'fastBattlePlus'] },
-  { level: 9, requiredYuan: 2000, perks: [] },
-  { level: 10, requiredYuan: 4000, perks: [] },
-  { level: 11, requiredYuan: 6000, perks: [] },
-  { level: 12, requiredYuan: 12000, perks: ['premiumPass'] }, // 尊爵特权
-  { level: 13, requiredYuan: 20000, perks: [] },
-  { level: 14, requiredYuan: 28000, perks: [] },
-  { level: 15, requiredYuan: 40000, perks: [] },
-];
+import vipData from '../../../shared/vipLevels.json';
+
+export const VIP_LEVELS = vipData.levels;
 
 /** 特权中文名（UI 显示） */
-export const PERK_NAMES = {
-  'fastBattle+1': '快速战斗次数+1',
-  fastBattlePlus: '快速战斗次数大幅增加',
-  bossChallengeBuy: '购买 BOSS 挑战次数',
-  goldBuyPlus: '购买金币次数增加',
-  premiumShop: '高级商品栏位解锁',
-  mercSpeedUp: '佣兵培养加速',
-  bossChest: '击败 BOSS 额外发现宝箱',
-  sweepUnlock: '扫荡功能解锁',
-  premiumPass: '尊爵特权',
-};
+export const PERK_NAMES = vipData.perkNames;
 
 export class VipSystem {
   /** VIP 空存档骨架（v9.53g 唯一定义：此前 MenuScene×2/GameScene 各写一份，且与 VipSystem 自身的两键形状不一致） */

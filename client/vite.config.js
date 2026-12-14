@@ -1,8 +1,12 @@
 import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   server: {
     port: 30000,
+    // v9.53j：VIP 等级表唯一来源在仓库根 shared/（client import + server fs 读同一份）。
+    // Vite 默认只允许 root（client/）内的文件，这里放开到仓库根。
+    fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] },
     proxy: {
       '/api': 'http://localhost:30001',
     },

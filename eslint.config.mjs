@@ -39,6 +39,11 @@ export default [
     files: ['client/**/*.test.js'],
     languageOptions: { globals: { ...globals.vitest } },
   },
+  // Vite 配置（Node 环境跑；v9.53j 起用 URL 计算 shared/ 白名单）
+  {
+    files: ['client/vite.config.js'],
+    languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: { ...globals.node } },
+  },
   // 服务端：Node ESM（Node 18+ 自带 fetch/console 等）
   {
     files: ['server/**/*.js'],
