@@ -179,10 +179,22 @@ describe('v9.53 套装条（ForgePanel._buildSetStrip）', () => {
     expect(t.some(s => s.includes('3 阶及以上装备带套装系列'))).toBe(false);
   });
 
-  it('老存档（无 setId）零回归：不显示套装行，只显示引导', () => {
-    const forge = new EquipmentForgeSystem([], freshSave());
-    for (const s of SLOTS) forge.save.inventory.push({ uid: `old_${s}`, slot: s, tier: 5, quality: 'purple', affixes: [] });
-    for (const s of SLOTS) forge.save.equipped[s] = `old_${s}`;
+  it('老存档（v9.53 前无 setId）：构造时补发系列 → 已穿戴的显示套装行，不再显示引导', () => {
+    const save = freshSave();
+    for (const s of SLOTS) save.inventory.push({ uid: `old_${s}`, slot: s, tier: 5, quality: 'purple', affixes: [] });
+    for (const s of SLOTS) save.equipped[s] = `old_${s}`;
+    const forge = new EquipmentForgeSystem([], save); // 迁移在构造器里跑（真实登录顺序）
+    const { created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: forge.save.equipped });
+    const t = textsOf(created);
+    expect(t.some(s => s.includes('3 阶及以上装备带套装系列'))).toBe(false);
+    expect(t.some(s => /\/6$/.test(s))).toBe(true);
+  });
+
+  it('全低阶装备（tier < 3，补发规则与生成一致不补）：不显示套装行，只显示引导', () => {
+    const save = freshSave();
+    for (const s of SLOTS) save.inventory.push({ uid: `old_${s}`, slot: s, tier: 2, quality: 'purple', affixes: [] });
+    for (const s of SLOTS) save.equipped[s] = `old_${s}`;
+    const forge = new EquipmentForgeSystem([], save);
     const { created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: forge.save.equipped });
     const t = textsOf(created);
     expect(t.some(s => s.includes('3 阶及以上装备带套装系列'))).toBe(true);

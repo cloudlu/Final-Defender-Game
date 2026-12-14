@@ -40,7 +40,7 @@ export const QUALITY_COLORS = Object.freeze({ white: 0xaaaaaa, green: 0x66cc66, 
  *  - 4 件：所有伤害 +8%（管线 mul_pct）+ 攻击力 +20（管线 add）
  *  - 6 件：该系元素伤害再 +30% + 枪械伤害 +10%（special）
  * 系列分配：tier ≥ SET_MIN_TIER 的装备生成时随机 6 选 1；合成升档继承多数系列（3 件里 ≥2 件同系列）。
- * 老存档装备无 setId = 无套装，零回归。
+ * 老存档（v9.53 前产出、无 setId）：v9.55 起构造时一次性补发（_migrateSets，同规则 tier ≥ 3），setsMigrated 标记防重复。
  */
 export const SET_MIN_TIER = 3;
 export const EQUIPMENT_SETS = {
@@ -107,6 +107,7 @@ export class EquipmentForgeSystem {
       forgeStones: 0,
       gunNotes: 0,     // 枪械图纸（研发消耗）
       gunResearch: { level: 0 },
+      setsMigrated: false, // 套装补发标记（v9.55）：老存档 tier ≥ 3 无 setId 的装备只补发一次
     };
   }
 
@@ -175,6 +176,29 @@ export class EquipmentForgeSystem {
       if (entry.tier === undefined) entry.tier = 1;
       entry.affixes = entry.affixes || [];
     }
+    this._migrateSets();
+  }
+
+  /**
+   * 套装补发（v9.55，用户："亮亮账号里有些装备有特殊前缀，有些没有"→"修复所有已经存在账号的装备"）。
+   * v9.53 套装上线时按"老存档无 setId = 无套装，零回归"设计——结果是老玩家仓库里 36 件 ≥4 阶彩装（含身上 6 件）
+   * 永远没有前缀，而之后掉落的同阶装备有：同一件 16 阶彩武，新老口径不同。
+   * 规则对齐 generate()：tier ≥ SET_MIN_TIER 且 setId 缺失 → 随机 6 选 1；tier < 3 与 generate 一致不补。
+   * **只跑一次**（setsMigrated 标记）：v9.53 引擎 `generate({ setId: false })` 是有意不带套装（测试隔离底盘/强化），
+   * 没有"_migrateLegacy 每次构造都跑"和"有意不带"的区分，二次构造（MenuScene _rebindSystems）会把它们误补上。
+   * 不动显式 setId=false 的存档语义：标记存在 = 这份档已被 v9.55 引擎处理过，之后缺 setId 就是有意的。
+   */
+  _migrateSets() {
+    if (this.save.setsMigrated) return 0;
+    let patched = 0;
+    for (const entry of this.save.inventory) {
+      if (entry.setId !== undefined) continue;
+      if ((entry.tier || 1) < SET_MIN_TIER) continue;
+      entry.setId = SET_IDS[Math.floor(Math.random() * SET_IDS.length)];
+      patched++;
+    }
+    this.save.setsMigrated = true;
+    return patched;
   }
 
   getSlotLevel(slot) {

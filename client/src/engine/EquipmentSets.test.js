@@ -14,7 +14,7 @@ import equipmentData from '../data/equipment.json';
  *  1. 生成：tier ≥ 3 随机带系列；低阶不带；显式 setId 优先
  *  2. 合成：3 件里 ≥2 件同系列 → 继承；否则随机
  *  3. 聚合：2/4/6 件档**累加**（不是只取最高档）；元素/枪械进 getSpecials，伤害%/攻击进管线——两处都接（铁律 10）
- *  4. 战斗：元素档真实乘到对应元素技能上；老存档（无 setId）零回归
+ *  4. 战斗：元素档真实乘到对应元素技能上；老存档 tier ≥ 3 构造时一次性补发（v9.55），tier < 3 零变化
  */
 
 const SLOTS = ['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes'];
@@ -160,15 +160,45 @@ describe('v9.53 套装：聚合', () => {
     expect(f.getSetBonuses(f.save.equipped).counts.blaze).toBe(2);
   });
 
-  it('老存档零回归：无 setId 的装备 getSet 为 null、聚合为空、mods 不含 set_bonus', () => {
-    const f = mkForge();
-    // 模拟老存档：手工塞 6 件 tier 5 紫装但没有 setId 字段
-    for (let i = 0; i < 6; i++) f.save.inventory.push({ uid: `old${i}`, slot: SLOTS[i], tier: 5, quality: 'purple', affixes: [] });
+  it('老存档（v9.53 前无 setId）tier ≥ 3 → 构造时一次性补发系列；tier < 3 不补（对齐 generate 规则）', () => {
+    // 真实老存档形状：先有装备数据、无 setsMigrated 标记，再被构造器加载
+    const save = freshSave();
+    for (let i = 0; i < 6; i++) save.inventory.push({ uid: `old${i}`, slot: SLOTS[i], tier: 5, quality: 'purple', affixes: [] });
+    save.inventory.push({ uid: 'oldlow1', slot: 'weapon', tier: 1, quality: 'white', affixes: [] });
+    save.inventory.push({ uid: 'oldlow2', slot: 'coat', tier: SET_MIN_TIER - 1, quality: 'green', affixes: [] });
+    const g = new EquipmentForgeSystem(equipmentData, save, balanceData);
+    expect(g.save.setsMigrated).toBe(true);
+    for (let i = 0; i < 6; i++) expect(SET_IDS).toContain(g.save.inventory[i].setId);
+    expect(g.save.inventory[6].setId).toBeUndefined();
+    expect(g.save.inventory[7].setId).toBeUndefined();
+    // 词条/品阶/品质不被迁移改动
+    expect(g.save.inventory[0]).toMatchObject({ uid: 'old0', slot: 'weapon', tier: 5, quality: 'purple' });
+  });
+
+  it('补发只跑一次：二次构造不改已补的系列，也不补 setId=false 有意不带的装备', () => {
+    const save = freshSave();
+    const legacy = { uid: 'legacy', slot: 'weapon', tier: 5, quality: 'red', affixes: [] };
+    save.inventory.push(legacy);
+    const f = new EquipmentForgeSystem(equipmentData, save, balanceData);
+    const assigned = legacy.setId;
+    expect(SET_IDS).toContain(assigned);
+    // 引擎有意不带套装的装备（测试隔离底盘/强化）：构造器之后生成，标记已置位 → 不会被二次构造误补
+    const isolated = f.generate({ slot: 'coat', tier: 5, quality: 'red', rngLike: rng0, setId: false });
+    expect(isolated.setId).toBeUndefined();
+    new EquipmentForgeSystem(equipmentData, f.save, balanceData);
+    expect(legacy.setId).toBe(assigned);
+    expect(isolated.setId).toBeUndefined();
+  });
+
+  it('补发后仍有"无套装"的合法状态：tier < 3 装备 getSet 为 null、聚合为空、mods 不含 set_bonus', () => {
+    const save = freshSave();
+    for (let i = 0; i < 6; i++) save.inventory.push({ uid: `old${i}`, slot: SLOTS[i], tier: 1, quality: 'purple', affixes: [] });
     const map = Object.fromEntries(SLOTS.map((s, i) => [s, `old${i}`]));
-    expect(f.getSetBonuses(map)).toEqual({ counts: {}, active: [] });
-    expect(f.getSetTotals(map)).toEqual({ element: {}, damagePct: 0, baseAttack: 0, gunDamage: 0, sets: [] });
-    expect(f.getEquippedModifiers(map).some(m => m.id.startsWith('set_bonus'))).toBe(false);
-    expect(f.getSpecials(map)).toEqual({ instantKill: 0, teleport: 0, gunDamage: 0, debuffTargetDamage: 0, highHpTargetDamage: 0, elements: {} });
+    const g = new EquipmentForgeSystem(equipmentData, save, balanceData);
+    expect(g.getSetBonuses(map)).toEqual({ counts: {}, active: [] });
+    expect(g.getSetTotals(map)).toEqual({ element: {}, damagePct: 0, baseAttack: 0, gunDamage: 0, sets: [] });
+    expect(g.getEquippedModifiers(map).some(m => m.id.startsWith('set_bonus'))).toBe(false);
+    expect(g.getSpecials(map)).toEqual({ instantKill: 0, teleport: 0, gunDamage: 0, debuffTargetDamage: 0, highHpTargetDamage: 0, elements: {} });
   });
 
   it('穿 1 件：counts 记 1 但不激活、不进任何乘区', () => {
