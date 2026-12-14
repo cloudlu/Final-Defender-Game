@@ -29,7 +29,7 @@ export class ForgePanel {
   /** 钻石换锻造石档位（本作扩展：签到/关卡送钻，给免费玩家一条补石通道） */
   static STONE_PACK = { diamond: 100, stones: 50 };
 
-  constructor(scene, forgeSystem, globalSave, { onClose, onPersist, gemSystem = null, vipSystem = null, onOpenGems = null, initialSlot = null } = {}) {
+  constructor(scene, forgeSystem, globalSave, { onClose, onPersist, gemSystem = null, vipSystem = null, onOpenGems = null, initialSlot = null, onPopupToggle = null } = {}) {
     this.scene = scene;
     this.forge = forgeSystem;
     this.save = globalSave;
@@ -39,8 +39,10 @@ export class ForgePanel {
     this.onClose = onClose;
     this.onPersist = onPersist;
     this.onOpenGems = onOpenGems; // v9.40：跳转独立宝石面板（MenuScene 注入）
+    this.onPopupToggle = onPopupToggle; // v9.56：部位弹窗开/关通知（MenuScene 用来藏主菜单战力条——它与弹窗底栏 y 重合）
     this.activeSlot = initialSlot;  // null = 主页；'weapon' 等 = 部位弹窗
     this.selectedUid = initialSlot ? (this.save.equipped[initialSlot] ?? null) : null; // 弹窗内选中的装备
+    this._transferPickUid = null; // v9.56：系列选择条展开中的装备 uid（null=收起）
     this._page = 1;
     this.build();
   }
@@ -137,6 +139,7 @@ export class ForgePanel {
     this.resText.setText(`💰 ${this.save.gold || 0}  💎 ${this.save.diamond || 0}  ⚒️ ${this.forge.save.forgeStones || 0}  📜 ${this.forge.save.gunResearch?.level || 0}级`);
     this._buildPage();
     this._buildPopup();
+    this.onPopupToggle?.(!!this.activeSlot);
   }
 
   // ================= 主页：6 部位卡 =================
@@ -254,7 +257,7 @@ export class ForgePanel {
     this.pageContainer.add(this.scene.add.text(cx - 240, top, '🧬 套装', {
       fontSize: '13px', fill: '#ffcc44', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
-    this.pageContainer.add(this.scene.add.text(cx - 180, top, `${SET_MIN_TIER} 阶起带系列 · 2 件 元素+15% · 4 件 伤害+8%/攻击+20 · 6 件 元素+30%/枪械+10%`, {
+    this.pageContainer.add(this.scene.add.text(cx - 180, top, `${SET_MIN_TIER} 阶起带系列 · 2 件 元素+15% · 4 件 伤害+8%/攻击+20 · 6 件 元素+30%/枪械+10% · 转移在部位弹窗`, {
       fontSize: '10px', fill: '#778899', fontFamily: 'Arial',
     }).setOrigin(0, 0.5));
     if (worn.length === 0) {
@@ -473,6 +476,9 @@ export class ForgePanel {
     // v9.19：删除 tierMult 显示倍率——原版品阶只影响基础攻击，词条数值与品阶无关；
     // 此前显示按 ×(1+0.1×(阶-1)) 放大但引擎不放大，造成"显示 ≠ 实际生效"
     const shownAffixes = sel.affixes || [];
+    // v9.56 系列选择条：点「🧬转系列」后在词条区上方展开 6 选 1（锚点 dY-62，高 24 → 底 dY-50，
+    // 与分页按钮底缘 dY-32 留 18px；标题行 dY-80 在列表末卡之下）
+    if (this._transferPickUid === sel.uid) this._buildTransferPicker(px, dY - 62, sel);
     // v9.36 收益递减可视化：该 stat 已达递减区间 → 词条标灰 + ⚠（注入的 statFilter 与 roll 排除同源）
     let dimSet = new Set();
     try { dimSet = this.forge.statFilter?.() || new Set(); } catch { dimSet = new Set(); }
@@ -613,10 +619,57 @@ export class ForgePanel {
       this.refresh();
       this._toast(`♻️ +${r.gold}G +⚒️${r.stones}`, '#ffcc88');
     }, !equipped, '穿戴中不能分解');
-    // 4 换宝石（v9.40：跳转独立 GemPanel，定位到本部位）
-    if (this.gems) {
-      mkOp(4, '💎 换宝石', 0x2a5566, () => this._openGems(slot), true);
-    }
+    // 4 系列转移（v9.56）：确定性换系列。此前这格是「💎 换宝石」跳转——弹窗顶部已有「💎 宝石面板 ▸」
+    //    同功能入口，这里让位给系列转移。
+    //    无系列装备（tier<3 或显式关闭）禁用并说明原因：按生成规则它们本来就不带系列，不许凭空造
+    const transferCost = selSet ? this.forge.getTransferCost(sel.tier, this._rerollDiscount) : null;
+    const stones = this.forge.save.forgeStones || 0;
+    const transferReason = !selSet ? `${sel.tier}阶装备无套装系列（${SET_MIN_TIER} 阶起才有）`
+      : stones < transferCost ? `锻造石不足（需${transferCost}）` : null;
+    mkOp(4, selSet ? `🧬转系列 ⚒️${transferCost}` : '🧬转系列',
+      selSet ? (stones >= transferCost ? 0x6a4a9a : 0x3a3a44) : 0x333a44,
+      () => { this._transferPickUid = this._transferPickUid === sel.uid ? null : sel.uid; this.refresh(); },
+      !transferReason, transferReason);
+  }
+
+  /**
+   * 系列选择条（v9.56）：6 个系列小按钮横排，点中即转移（锻造石，确定性）。
+   * 显示在词条区上方（dY-50），当前系列高亮且不可选；每格 68 宽 × 6 + 间距 = 428 < 452 弹窗内宽。
+   */
+  _buildTransferPicker(px, y, sel) {
+    const cur = this.forge.getSet(sel);
+    const stones = this.forge.save.forgeStones || 0;
+    const W = 68, GAP = 4;
+    const x0 = px - (6 * W + 5 * GAP) / 2 + W / 2;
+    this.popupContainer.add(this.scene.add.text(px - 228, y - 18, `🧬 转移到哪个系列？（当前 ${cur.icon}${cur.name} · 每次 ⚒️${this.forge.getTransferCost(sel.tier, this._rerollDiscount)}）`,
+      { fontSize: '10px', fill: '#cc99ff', fontFamily: 'Arial' }).setOrigin(0, 0.5));
+    Object.values(EQUIPMENT_SETS).forEach((set, i) => {
+      const x = x0 + i * (W + GAP);
+      const isCur = set.id === cur.id;
+      const cost = this.forge.getTransferCost(sel.tier, this._rerollDiscount);
+      const can = !isCur && stones >= cost;
+      const b = this.scene.add.rectangle(x, y, W, 24, isCur ? set.rgb : can ? 0x2a2240 : 0x1a1a24)
+        .setInteractive({ useHandCursor: can });
+      b.setStrokeStyle(1, set.rgb, isCur ? 1 : 0.7);
+      this.popupContainer.add(b);
+      this.popupContainer.add(this.scene.add.text(x, y, `${set.icon}${set.name}`, {
+        fontSize: '10px', fill: isCur ? '#fff' : can ? set.color : '#555', fontFamily: 'Arial', fontStyle: 'bold',
+      }).setOrigin(0.5));
+      b.on('pointerdown', () => {
+        if (isCur) { this._toast(`${set.icon} 已是${set.name}系列`, '#88ddff'); return; }
+        if (!can) { this._toast(`⚠ 锻造石不足（需${cost}，持有${stones}）`, '#ffaa66'); return; }
+        const r = this.forge.transferSet(sel.uid, set.id, this._rerollDiscount);
+        if (r.success) {
+          this._transferPickUid = null;
+          this.onPersist?.();
+          this.refresh();
+          fx.flash(this.scene, 200, 120, 255, 120);
+          this._toast(`🧬 ${EQUIPMENT_SETS[r.prevSet].name} → ${set.icon}${set.name} · 花 ${r.cost}⚒️`, '#cc99ff');
+        } else if (r.reason === 'poor_stones') {
+          this._toast(`⚠ 锻造石不足（需${r.cost}，持有${this.forge.save.forgeStones || 0}）`, '#ffaa66');
+        }
+      });
+    });
   }
 
   /** 跳转独立宝石面板（v9.40）：关闭本面板后由 MenuScene 打开 GemPanel；未注入回调时静默 */

@@ -520,6 +520,44 @@ export class EquipmentForgeSystem {
     return true;
   }
 
+  // ===== 系列转移（v9.56）=====
+
+  /**
+   * 系列转移价（锻造石）：20 + tier × 5（3 阶 35 / 10 阶 70 / 16 阶 100），吃 VIP 折扣，向上取整。
+   * 定价锚点：精炼 15⚒️（随机数值）/ 合成 3 件→1 件定向（继承多数）。转移是**确定性换系列**，
+   * 必须明显贵于随机洗练、又不能贵过"100💎→50⚒️"折算后让免费玩家望而却步——按品阶递增让高阶装备的转移有分量。
+   */
+  static TRANSFER_BASE = 20;
+  static TRANSFER_PER_TIER = 5;
+
+  getTransferCost(tier = 1, discount = 1) {
+    const base = EquipmentForgeSystem.TRANSFER_BASE + (tier || 1) * EquipmentForgeSystem.TRANSFER_PER_TIER;
+    return Math.max(1, Math.ceil(base * discount));
+  }
+
+  /**
+   * 把一件装备的套装系列换成玩家指定的目标系列（v9.56，用户："能不能通过钻石刷新出同一种"→ 低阶转移）。
+   * 与洗练/合成的区别：**确定性、玩家指定**、不动词条。只允许"有系列 → 另一个系列"，
+   * tier < SET_MIN_TIER 的装备按生成规则本来就不带系列，不允许凭空造（与补发规则一致）。
+   * @param {string} uid
+   * @param {string} targetSetId EQUIPMENT_SETS 的 key
+   * @returns {{ success: true, entry, prevSet, cost }|{ success: false, reason, cost? }}
+   *   reason: no_entry | no_set（无系列可转）| same_set | bad_target | poor_stones
+   */
+  transferSet(uid, targetSetId, discount = 1) {
+    const entry = this.save.inventory.find(i => i.uid === uid);
+    if (!entry) return { success: false, reason: 'no_entry' };
+    if (!entry.setId || !EQUIPMENT_SETS[entry.setId]) return { success: false, reason: 'no_set' };
+    if (!EQUIPMENT_SETS[targetSetId]) return { success: false, reason: 'bad_target' };
+    if (entry.setId === targetSetId) return { success: false, reason: 'same_set' };
+    const cost = this.getTransferCost(entry.tier, discount);
+    if ((this.save.forgeStones || 0) < cost) return { success: false, reason: 'poor_stones', cost };
+    this.save.forgeStones -= cost;
+    const prevSet = entry.setId;
+    entry.setId = targetSetId;
+    return { success: true, entry, prevSet, cost };
+  }
+
   // ===== 合成：3 同部位同品质 → 同部位高两档品质（词条全重新 roll）=====
 
   combine(uids) {

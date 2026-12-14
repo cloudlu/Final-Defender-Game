@@ -201,3 +201,84 @@ describe('v9.53 套装条（ForgePanel._buildSetStrip）', () => {
     expect(t.some(s => /\/6$/.test(s))).toBe(false);
   });
 });
+
+describe('v9.56 系列转移（ForgePanel 操作行 + 6 选 1 选择条）', () => {
+  const findText = (created, re) => created.find(o => o.kind === 'text' && re.test(o.text));
+  const findRectAt = (created, x, y) => created.find(o => o.kind === 'rect' && o.x === x && o.y === y);
+
+  function openWithEntry(entry, stones = 1000) {
+    const save = freshSave();
+    save.inventory.push(entry);
+    save.equipped.weapon = entry.uid;
+    save.forgeStones = stones;
+    const forge = new EquipmentForgeSystem([], save);
+    const { panel, created, onPersist } = mkPanel(forge, { gold: 0, diamond: 0, equipped: save.equipped });
+    panel.activeSlot = 'weapon';
+    panel.selectedUid = entry.uid;
+    panel.refresh();
+    return { panel, created, onPersist, forge };
+  }
+
+  it('有系列装备：操作行显示「🧬转系列 ⚒️价」；点击展开 6 系列选择条，当前系列不可选', () => {
+    const { panel, created, forge } = openWithEntry({ uid: 'w1', slot: 'weapon', tier: 10, quality: 'rainbow', affixes: [], setId: 'blaze' });
+    const op = findText(created, /🧬转系列 ⚒️70/);
+    expect(op).toBeTruthy();
+    // 选择条未展开
+    expect(findText(created, /转移到哪个系列/)).toBeUndefined();
+    // 点操作按钮（与文字同坐标的 rect）
+    const opRect = findRectAt(created, op.x, op.y);
+    opRect.click();
+    panel.refresh();
+    expect(findText(created, /转移到哪个系列.*烈焰/)).toBeTruthy();
+    // created 跨 refresh 累积（真实 Phaser removeAll(true) 会销毁旧对象）——取最后一次 refresh 后的 6 个
+    const opt = created.filter(o => o.kind === 'text' && /^(🔥烈焰|❄️寒霜|⚡雷霆|🌪️狂风|🛡️破甲|💠聚能)$/.test(o.text)).slice(-6);
+    expect(opt.length).toBe(6);
+    // 当前系列 blaze 按钮无手势（不可点）
+    const blazeRect = findRectAt(created, opt[0].x, opt[0].y);
+    expect(blazeRect.setInteractive.mock.calls[0][0].useHandCursor).toBe(false);
+  });
+
+  it('点击目标系列 → 引擎 transferSet 扣费、setId 改变、选择条收起、onPersist 被调', () => {
+    const { panel, created, onPersist, forge } = openWithEntry({ uid: 'w1', slot: 'weapon', tier: 10, quality: 'rainbow', affixes: [], setId: 'blaze' });
+    panel._transferPickUid = 'w1';
+    panel.refresh();
+    const frost = created.find(o => o.kind === 'text' && o.text === '❄️寒霜');
+    findRectAt(created, frost.x, frost.y).click();
+    expect(forge.save.inventory[0].setId).toBe('frost');
+    expect(forge.save.forgeStones).toBe(1000 - 70);
+    expect(panel._transferPickUid).toBeNull();
+    expect(onPersist).toHaveBeenCalled();
+  });
+
+  it('无系列装备（tier<3）：按钮禁用并说明原因，点击只 toast 不展开', () => {
+    const { panel, created } = openWithEntry({ uid: 'w1', slot: 'weapon', tier: 2, quality: 'purple', affixes: [] });
+    const op = findText(created, /^🧬转系列$/);
+    expect(op).toBeTruthy();
+    const rect = findRectAt(created, op.x, op.y);
+    rect.click();
+    const toast = created.filter(o => o.kind === 'text' && /无套装系列/.test(o.text));
+    expect(toast.length).toBeGreaterThan(0);
+    expect(panel._transferPickUid).toBeNull();
+  });
+
+  it('锻造石不足：按钮禁用、提示需多少', () => {
+    const { created } = openWithEntry({ uid: 'w1', slot: 'weapon', tier: 10, quality: 'rainbow', affixes: [], setId: 'blaze' }, 69);
+    const op = findText(created, /🧬转系列 ⚒️70/);
+    findRectAt(created, op.x, op.y).click();
+    expect(created.some(o => o.kind === 'text' && /锻造石不足（需70）/.test(o.text))).toBe(true);
+  });
+
+  it('onPopupToggle：弹窗开 → true，关回主页 → false（MenuScene 据此藏主菜单战力条，它与弹窗底栏 y=840 重合）', () => {
+    const save = freshSave();
+    save.inventory.push({ uid: 'w1', slot: 'weapon', tier: 10, quality: 'rainbow', affixes: [], setId: 'blaze' });
+    const forge = new EquipmentForgeSystem([], save);
+    const { scene } = makeScene();
+    const onPopupToggle = vi.fn();
+    const panel = new ForgePanel(scene, forge, save, { onClose: vi.fn(), onPersist: vi.fn(), onPopupToggle });
+    expect(onPopupToggle.mock.calls.at(-1)[0]).toBe(false); // 构造时主页
+    panel.activeSlot = 'weapon'; panel.refresh();
+    expect(onPopupToggle.mock.calls.at(-1)[0]).toBe(true);
+    panel.activeSlot = null; panel.refresh();
+    expect(onPopupToggle.mock.calls.at(-1)[0]).toBe(false);
+  });
+});

@@ -113,6 +113,67 @@ describe('v9.53 套装：生成与合成', () => {
   });
 });
 
+describe('v9.56 系列转移（确定性换系列，锻造石）', () => {
+  const mkWith = (setId, tier = 5) => {
+    const f = mkForge();
+    const e = f.generate({ slot: 'weapon', tier, quality: 'purple', rngLike: rng0, setId });
+    e.affixes = [{ poolId: 'atk', name: '攻击力', stat: 'baseAttack', type: 'add', value: 12, pct: false, locked: false }];
+    f.save.forgeStones = 1000;
+    return { f, e };
+  };
+
+  it('定价 20 + tier×5，吃 VIP 折扣向上取整', () => {
+    const f = mkForge();
+    expect(f.getTransferCost(3)).toBe(35);
+    expect(f.getTransferCost(10)).toBe(70);
+    expect(f.getTransferCost(16)).toBe(100);
+    expect(f.getTransferCost(10, 0.7)).toBe(49);
+    expect(f.getTransferCost(undefined)).toBe(25); // tier 缺失按 1
+    expect(f.getTransferCost(10, 0)).toBe(1); // 折扣下限
+  });
+
+  it('成功：系列换成目标、词条一字不动、扣费精确', () => {
+    const { f, e } = mkWith('blaze', 10);
+    const before = JSON.stringify(e.affixes);
+    const r = f.transferSet(e.uid, 'frost');
+    expect(r).toMatchObject({ success: true, prevSet: 'blaze', cost: 70 });
+    expect(e.setId).toBe('frost');
+    expect(JSON.stringify(e.affixes)).toBe(before);
+    expect(f.save.forgeStones).toBe(930);
+  });
+
+  it('拒绝：同系列 / 未知目标 / 无系列（tier<3 不许凭空造）/ 锻造石不足——全部不扣费', () => {
+    const { f, e } = mkWith('blaze', 5);
+    const stones = f.save.forgeStones;
+    expect(f.transferSet(e.uid, 'blaze')).toMatchObject({ success: false, reason: 'same_set' });
+    expect(f.transferSet(e.uid, 'nope')).toMatchObject({ success: false, reason: 'bad_target' });
+    expect(f.transferSet(e.uid, undefined)).toMatchObject({ success: false, reason: 'bad_target' });
+    expect(f.transferSet('ghost', 'frost')).toMatchObject({ success: false, reason: 'no_entry' });
+    const low = f.generate({ slot: 'coat', tier: 1, quality: 'purple', rngLike: rng0 });
+    expect(f.transferSet(low.uid, 'frost')).toMatchObject({ success: false, reason: 'no_set' });
+    expect(f.save.forgeStones).toBe(stones);
+    // 显式关掉套装的高阶装备同样无系列可转
+    const off = f.generate({ slot: 'pants', tier: 5, quality: 'red', rngLike: rng0, setId: false });
+    expect(f.transferSet(off.uid, 'frost').reason).toBe('no_set');
+    f.save.forgeStones = 44;
+    expect(f.transferSet(e.uid, 'frost')).toMatchObject({ success: false, reason: 'poor_stones', cost: 45 });
+    expect(f.save.forgeStones).toBe(44);
+    expect(e.setId).toBe('blaze'); // 未被改动
+  });
+
+  it('实战：转移后穿戴聚合按新系列算，旧系列计数归零', () => {
+    const { f, e } = mkWith('blaze');
+    // 再穿 1 件烈焰 → 2 件档激活
+    const e2 = f.generate({ slot: 'helmet', tier: 5, quality: 'purple', rngLike: rng0, setId: 'blaze' });
+    f.save.equipped = { weapon: e.uid, helmet: e2.uid };
+    expect(f.getSetTotals(f.save.equipped).element).toEqual({ fire: 15 });
+    f.transferSet(e.uid, 'frost');
+    const t = f.getSetTotals(f.save.equipped);
+    expect(t.element).toEqual({});
+    expect(t.sets).toEqual([]); // 烈焰剩 1 件、寒霜 1 件，都不激活
+  });
+});
+
 describe('v9.53 套装：聚合', () => {
   it('getSetBonuses：按穿戴表计数；<2 件不激活；active 记最高档', () => {
     const f = mkForge();

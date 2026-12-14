@@ -490,12 +490,19 @@ export class MenuScene extends Phaser.Scene {
   /** 🔧 装备面板（v9.40：宝石已拆出为独立 GemPanel；装备弹窗内保留"💎 宝石面板 ▸"跳转） */
   _openForgePanel(initialSlot = null) {
     if (this._forgePanel) return;
+    // v9.56：主菜单战力条（depth 801/802，y=842）与部位弹窗底栏（y=840，最后一格 x 416~508）完全重合——
+    // v9.42 把它提到面板之上时弹窗底栏还是 4 格"换宝石"，一直被压着没人注意。弹窗开→藏，关→显。
+    const setPowerVisible = (v) => {
+      this.menuPowerBg?.setVisible(v);
+      this.menuPowerText?.setVisible(v);
+    };
     this._forgePanel = new ForgePanel(this, this.forgeSystem, this.globalUpgrades.save, {
       gemSystem: this.gemSystem,
       vipSystem: this.vipSystem, // VIP 洗练折扣
-      onClose: () => { this._forgePanel = null; this._refreshPowerText(); },
+      onClose: () => { this._forgePanel = null; setPowerVisible(true); this._refreshPowerText(); },
       onPersist: () => this._persistGlobalMenuSave(),
       onOpenGems: (slot) => this._openGemPanel(slot),
+      onPopupToggle: (open) => setPowerVisible(!open),
       initialSlot,
     });
   }
