@@ -10,14 +10,17 @@ import { PCT_POWER, DEFENSE_STATS } from './PowerScale.js';
  * - 特殊词条（秒杀/传送/枪械/各系/精英增伤等）由 GameState 单独消费
  */
 export class GemSystem {
+  /** 宝石子系统的空存档骨架（v9.53g 唯一定义：此前 GameScene/MenuScene 各自手写 `{ collection: {}, sockets: {}, nextUid: 1 }`） */
+  static defaultSave() {
+    return { collection: {}, sockets: {}, nextUid: 1 };
+  }
+
   constructor(config = gemData, save = null) {
     this.config = config;
-    this.save = save || {
-      collection: {},
-      sockets: {},
-      nextUid: 1,
-    };
-    this.save.sockets = this.save.sockets || {};
+    this.save = save || GemSystem.defaultSave();
+    for (const [k, v] of Object.entries(GemSystem.defaultSave())) {
+      if (this.save[k] === undefined || this.save[k] === null) this.save[k] = v;
+    }
   }
 
   /** 百分比折算攻击的单位（12% 全伤害 ≈ 12 攻，与 gemPower 锚点一致） */

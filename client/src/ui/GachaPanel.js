@@ -1,6 +1,8 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 
-const RARITY_COLORS = {
+// v9.53g 改名：这是**技能/抽卡的 4 档稀有度**（普通/稀有/史诗/传说），不是装备的 7 档品质
+// （EquipmentForgeSystem.QUALITY_COLORS）。两个概念此前都叫 RARITY_COLORS，色值相同纯属派生关系。
+const SKILL_RARITY_COLORS = {
   white: { border: 0xaaaaaa, label: '普通', color: '#aaaaaa' },
   blue: { border: 0x4488ff, label: '稀有', color: '#4488ff' },
   purple: { border: 0xaa44ff, label: '史诗', color: '#aa44ff' },
@@ -47,7 +49,7 @@ export class GachaPanel {
     // 概率公示（合规）
     const rates = this.gacha.getPublishedRates('gold');
     const rateText = Object.entries(rates)
-      .map(([r, p]) => `${RARITY_COLORS[r].label} ${(p * 100).toFixed(0)}%`)
+      .map(([r, p]) => `${SKILL_RARITY_COLORS[r].label} ${(p * 100).toFixed(0)}%`)
       .join('  ');
     this.container.add(this.scene.add.text(cx, 330, `概率公示：${rateText}`, {
       fontSize: '11px', fill: '#8888aa', fontFamily: 'Arial',
@@ -139,7 +141,7 @@ export class GachaPanel {
       const col = i % cols, row = Math.floor(i / cols);
       const x = cx + (col - (cols - 1) / 2) * (cellW + 6);
       const y = baseY + row * (cellH + 8);
-      const rc = RARITY_COLORS[res.item.rarity] || RARITY_COLORS.white;
+      const rc = SKILL_RARITY_COLORS[res.item.rarity] || SKILL_RARITY_COLORS.white;
       const card = this.scene.add.rectangle(x, y, cellW, cellH, 0x1a2030);
       card.setStrokeStyle(2, rc.border);
       this.resultContainer.add(card);

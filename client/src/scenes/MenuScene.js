@@ -4,7 +4,7 @@ import { ChapterManager } from '../engine/ChapterManager.js';
 import { EndlessComposer, ENDLESS_CONFIG } from '../engine/EndlessComposer.js';
 import { GlobalUpgradeSystem } from '../engine/GlobalUpgradeSystem.js';
 import { GachaSystem } from '../engine/GachaSystem.js';
-import { EquipmentForgeSystem } from '../engine/EquipmentForgeSystem.js';
+import { EquipmentForgeSystem, QUALITY_NAMES, SLOT_NAMES } from '../engine/EquipmentForgeSystem.js';
 import { MercenarySystem } from '../engine/MercenarySystem.js';
 import { GameState } from '../engine/GameState.js';
 import { VanguardPanel } from '../ui/VanguardPanel.js';
@@ -105,8 +105,8 @@ export class MenuScene extends Phaser.Scene {
     this.eliteMode = false;
 
     // 全局强化（Meta 层）——远端到达前用空骨架，远端到达后覆盖并重启场景
-    let globalSave = { levels: {} };
-    globalSave.equipment = globalSave.equipment || { inventory: [], nextUid: 1 };
+    let globalSave = GlobalUpgradeSystem.defaultSave();
+    globalSave.equipment = globalSave.equipment || EquipmentForgeSystem.defaultSave();
     globalSave.equipped = globalSave.equipped || {};
     // 穿戴表消毒（同 GameScene）：单 uid + 合法六部位
     {
@@ -117,8 +117,8 @@ export class MenuScene extends Phaser.Scene {
         if (globalSave.equipped[k] == null) delete globalSave.equipped[k];
       }
     }
-    globalSave.daily = globalSave.daily || { lastClaimDate: null, streakDay: 0 };
-    globalSave.vip = globalSave.vip || { vipLevel: 0, vipExp: 0, goldBonus: 0 };
+    globalSave.daily = globalSave.daily || DailyRewardSystem.defaultSave();
+    globalSave.vip = globalSave.vip || VipSystem.defaultSave();
     this.globalUpgrades = new GlobalUpgradeSystem(cfg.globalUpgrades, globalSave);
     this._rebindSystems(cfg);
     this.vipSystem = new VipSystem(globalSave.vip);
@@ -314,15 +314,15 @@ export class MenuScene extends Phaser.Scene {
    */
   _rebindSystems(cfg) {
     const globalSave = this.globalUpgrades.save;
-    globalSave.equipment = globalSave.equipment || { inventory: [], nextUid: 1 };
+    globalSave.equipment = globalSave.equipment || EquipmentForgeSystem.defaultSave();
     globalSave.equipped = globalSave.equipped || {};
-    globalSave.mercs = globalSave.mercs || { owned: {}, deployed: [null, null] };
-    globalSave.gems = globalSave.gems || { collection: {}, sockets: {}, nextUid: 1 };
-    globalSave.daily = globalSave.daily || { lastClaimDate: null, streakDay: 0 };
-    globalSave.vip = globalSave.vip || { vipLevel: 0, vipExp: 0, goldBonus: 0 };
+    globalSave.mercs = globalSave.mercs || MercenarySystem.defaultSave();
+    globalSave.gems = globalSave.gems || GemSystem.defaultSave();
+    globalSave.daily = globalSave.daily || DailyRewardSystem.defaultSave();
+    globalSave.vip = globalSave.vip || VipSystem.defaultSave();
     // 历史双写修复：顶层孤儿锻造石/图纸并入 equipment（锻造系统读写位置）
     EquipmentForgeSystem.absorbOrphanMaterials(globalSave);
-    this.forgeSystem = new EquipmentForgeSystem(cfg.equipment, globalSave.equipment, cfg.balance);
+    this.forgeSystem = new EquipmentForgeSystem(cfg.equipment, globalSave.equipment, cfg.balance, globalSave.equipped);
     this.mercenarySystem = new MercenarySystem(cfg.mercenaries, globalSave.mercs);
     this.gemSystem = new GemSystem(undefined, globalSave.gems);
     // GachaSystem(equipmentConfigs, save, config, forgeSystem, mercenarySystem, gemSystem)
@@ -528,8 +528,8 @@ export class MenuScene extends Phaser.Scene {
     });
     const breakdown = lightState.getBonusBreakdown(); // 结构化对象 { power, stats, sources }
     // 穿戴摘要（结构化数组，面板内两列网格渲染）
-    const SLOT_N = { weapon: '武器', helmet: '头盔', coat: '衣服', bracers: '护臂', pants: '腰饰', shoes: '鞋子' };
-    const QN = { white: '白', green: '绿', blue: '蓝', purple: '紫', orange: '橙', red: '红', rainbow: '彩' };
+    const SLOT_N = SLOT_NAMES;
+    const QN = QUALITY_NAMES;
     const QN_COLOR = { white: '#aaaaaa', green: '#66cc66', blue: '#4488ff', purple: '#aa44ff', orange: '#ff8800', red: '#ff4444', rainbow: '#ff44dd' };
     const AFFIX_CN = {
       damage: '伤害', attackSpeed: '攻速', critRate: '暴击率', critDamage: '暴击伤害',

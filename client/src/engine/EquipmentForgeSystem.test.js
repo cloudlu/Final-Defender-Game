@@ -360,11 +360,10 @@ describe('EquipmentForgeSystem (v7.2 属性容器重构)', () => {
     expect(s.save.inventory.length).toBe(1);
   });
 
-  it('combine rejects equipped materials', () => {
-    const s = new EquipmentForgeSystem(equipmentData, freshSave());
+  it('combine rejects equipped materials（穿戴表经构造器第 4 参传入——生产代码唯一接线方式）', () => {
+    const s = new EquipmentForgeSystem(equipmentData, freshSave(), null, { weapon: null });
     const a = s.generate({ slot: 'weapon', tier: 1, quality: 'white', rngLike: rng01 });
-    s.save.equipped.weapon = a.uid;
-    s.setEquippedMap(s.save.equipped);
+    s._equippedMap.weapon = a.uid; // 同一引用：场景层改 equipped，引擎立刻看到
     const b = s.generate({ slot: 'weapon', tier: 1, quality: 'white', rngLike: rng01 });
     const c = s.generate({ slot: 'weapon', tier: 1, quality: 'white', rngLike: rng01 });
     expect(s.combine([a.uid, b.uid, c.uid]).reason).toBe('equipped');

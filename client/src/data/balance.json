@@ -32,6 +32,13 @@
     "forgeAtkPerLevel": 5
   },
   "eliteTierBonus": 1,
+  "elite": {
+    "startProgress": 8,
+    "chance": 0.08,
+    "hpMult": 4,
+    "bountyMult": 3,
+    "wallDamageBonus": 1
+  },
   "waveDrops": {
     "stoneBase": [1, 2],
     "stoneBonusChance": 0.35,

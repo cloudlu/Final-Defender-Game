@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 749 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 761 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，749 用例，约 5s）
+npm test              # = cd client && npm test（vitest，761 用例，约 5s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -75,6 +75,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 12. **测试里的临时用户名 ≤ 20 字符**（服务端注册上限）：`'prefix_' + Date.now()` 是 13 位——前缀超过 7 字符就会注册失败，且 `registerAndLogin` 会静默退回 login 分支（v9.47 踩到）。
 13. **服务端校验器不得比引擎更严**：用**真实存档**跑一遍新校验再上线——v9.47 的存档白名单第一版会拒绝所有老玩家的档（`forgeLevels.accessory` 是旧 3 槽时代的惰性遗留键，引擎不读它但一直带着）。校验只断言"骨架形状"，未知键放行（向前兼容）。
 14. **敌人选目标一律用 `e.isTargetable()`，不用 `e.alive`**（v9.50）：出场动画中（钻地/空降/召唤/侧飞）的敌人 `alive=true` 但 `spawnDone=false`，不可被攻击、不可被弹道 `hitIds` 标记（否则穿透弹落地后打不到）。`_hitEnemy`/`_damageEnemy` 入口有 `spawnDone` 守卫兜底，但 `.filter(e => e.alive)` 的目标池若不改为 `isTargetable()`，会把出场中的敌人当锚点/目标。**alive 计数和清理（`this.enemies.filter(e => e.alive)` 回收）仍用 `alive`**。
+15. **数据表/骨架只有一个定义处**（v9.53g，用户："怎么会出现多种口径实现一种功能"的横向排查）：① 空存档骨架由各引擎 `static defaultSave()` 导出（`EquipmentForgeSystem/GemSystem/MercenarySystem/DailyRewardSystem/GlobalUpgradeSystem/VipSystem`），场景层/UI 只许 `save.x || XxxSystem.defaultSave()`，构造器逐键补全（只补 `undefined/null`，不覆盖已有值）；② 部位中文名 `SLOT_NAMES`、品质中文名 `QUALITY_NAMES`、品质色 `QUALITY_COLORS` 只在 `EquipmentForgeSystem.js` 定义，UI import；③ 精英怪等战斗参数进 `balance.json`，引擎不写字面量。**`SingleSource.test.js` 7 条结构测试**：去注释后扫源码 + 锁 `balance.elite` + 断言各 `defaultSave()` 能被构造器直接消费。新增一种"每处都要抄一遍"的表，先问它该住在哪个引擎里。
 
 ## 五、高频坑（全部踩过，别再踩）
 
@@ -93,6 +94,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 - **颜色工具函数必须同时认 `#hex` 和 `rgb()`**（v9.50b）：`BackgroundPainter` 的 `qday`/`qgreen` 输出 `rgb(r,g,b)` 字符串，旧 `mixHex`/`hexToRgba` 只 `parseInt(slice(1), 16)` → NaN → 草地顶部被混成深棕（截图里像"远处变暗的纵深"，其实是 bug）。统一走 `parseColor()`；`BackgroundPainter.test.js` 锁定了两种输入等价。
 - **"修复"死代码前先确认它为什么是死的**（v9.50b）：原版远景 skyline `baseY=H*0.42` 在地面之下、被后画的 `fillRect` 盖住——从来没显示过。v9.49 把它"修"到地平线上，结果 60px 天空带塞满房子挤掉太阳/月亮（用户："顶部多了很多奇怪的房子"）。**死代码可能就是设计**（或至少是玩家已习惯的样子），还原比修复安全。
 - **同一指标只能有一个定义**（v9.53b→f，用户："16 阶武器分数反而更低，换上却 +20" → 追问"怎么会出现多种口径实现一种功能"）：单件评分 `scoreEntry` 的品阶/品质权重是 v9.20 底盘接入实战**之前**定的（tier×3/品质×12），而主菜单总战力 `getTotalPower` 一直把底盘 1:1 算进去——两个数字对同一件事给出相反结论（亮亮 16 阶彩武 404 vs 10 阶 352，总战力却只掉 20）。**v9.53b 只补了底盘 = 局部修补，用户第二组数字证明公式仍是两份**。v9.53f 根治：`PowerScale.js` 唯一权重表，`powerContribution` 唯一贡献函数，`getTotalPower` 只做加法——铁律 10b/10c + `PowerScale.test.js` 四条结构测试。**教训：补丁前先问"为什么会有第二个公式"，而不是把第二份也补一遍。**
+- **"接线"漏一处 = 功能静默失效**（v9.53g）：`EquipmentForgeSystem.setEquippedMap()` 从 v9.3x 起就存在，但**生产代码零调用**，`combine()` 的"已穿戴不可合成"守卫读 `save.equipped`（生产从来不存在）→ 守卫从未生效。修法不是补一处调用，而是**构造器第 4 参直接接 `globalSave.equipped`**——"必须记得调"的 API 就是会被遗忘的 API。同一类还有：`g_attack` 每级被算两次（显式 ×5 + 未登记进 `DOUBLE_COUNTED_DAMAGE_SOURCES` 的乘区 ≈5）。**结构化守卫要用测试锁"每个入口都走同一路径"，不是靠注释提醒。**
 
 ## 六、控制台调试（玩家可配合输出）
 
@@ -115,7 +117,7 @@ console.table(out);
 ## 七、游戏系统速查
 
 - **技能**：16 主动（枪械 0.3s CD 是 DPS 基准 66.7，技能合理带 8%~50%）+ 6 被动（连射=发射期扇形/分裂=命中后溅射 40% 小弹/穿透/弹射/巨大化/连锁爆炸）。等级成长 ×1.25 伤 ×0.90 CD；控场技能（icestorm 冻结+0.2s、drone 减速+0.1s、cyclone 击退+0.3）升级涨控不涨伤。
-- **敌人**：28 种 12 类被动行为（explode/fly/dash/heal_aura/burrow/revive3/enrage/vampire/bandage_heal/dodge/免疫系/抗性系）。**精英怪**：累计波次≥8 起每只 8% 概率，血×4 赏金×3 金环。**出场方式**（v9.50，`GameState._applySpawnStyle` 随机分流）：飞行系 80% 侧飞/20% 顶部；精英固定预警圈召唤；地面怪 顶部 45%/钻地 30%（row 1~3）/空降 25%（带伞，落点 row 1~2.5）。**出发行 ≤3 是行程平衡约束**（普通僵尸到墙 ≥6s vs 顶部 8s，有直达测试锁定）。出场中 `isTargetable()=false`，推 `spawnWarn` 事件给 `EffectsLayer.spawnWarn` 画地面预警圈/边缘箭头。
+- **敌人**：28 种 12 类被动行为（explode/fly/dash/heal_aura/burrow/revive3/enrage/vampire/bandage_heal/dodge/免疫系/抗性系）。**精英怪**（v9.53g 修复"累计进度"口径）：进度 **剧情=全局关卡序号 `levelRuntime.stage`（S1-08 起）/ 无尽=局内波数 `currentWave`（第 8 波起）**，达到 `balance.elite.startProgress` 后每只 `elite.chance` 概率 → 血×`hpMult` 赏金×`bountyMult` 撞墙+`wallDamageBonus` 金环。此前剧情分支写 `(currentWave-1)*totalWaves+currentWave`（只用关内波数，任何 ≥8 波的关第 1 波就出精英，且对 w 平方增长）；无尽用 composer 关卡档（第 4 波就 ≥4）。参数全部读 `balance.json` 的 `elite` 块，**有直达测试**（`GameState.integration.test.js` 剧情 stage=2/10、无尽第 7/8 波）。**出场方式**（v9.50，`GameState._applySpawnStyle` 随机分流）：飞行系 80% 侧飞/20% 顶部；精英固定预警圈召唤；地面怪 顶部 45%/钻地 30%（row 1~3）/空降 25%（带伞，落点 row 1~2.5）。**出发行 ≤3 是行程平衡约束**（普通僵尸到墙 ≥6s vs 顶部 8s，有直达测试锁定）。出场中 `isTargetable()=false`，推 `spawnWarn` 事件给 `EffectsLayer.spawnWarn` 画地面预警圈/边缘箭头。
 - **布局**（v9.50c）：`GRID.CELL_SIZE=60, OFFSET_X=30, OFFSET_Y=172`（v9.48 原 56/46/160）；`Player.y=12`（墙下方那格中心，原 12.7）。战斗区 720×480（原 672×448，+14.8%），敌人区 y=172~892，城墙 y=892，墙下 **68px**（原 128），玩家中心 = 墙+30、脚离底 22。顶部天空带 y=48~128（**80px**，原版 82）：太阳/月亮 r=30、云 40~68px **按天空带高度等比缩放**（`band = OFFSET_Y-44-48`）。简报面板 y=52~148（临时 2.8s）。右侧 SkillBar `x=GAME_WIDTH-20`（与敌人区重叠 6px 可忽略）。**三者零和**（画布 960 固定）：天空↑要 OFFSET_Y↓、墙下↓要 OFFSET_Y↑——解法是把玩家从"墙后 0.7 格"改到"墙下那格中心"（12.7→12），墙下只需 68px，省出的全给天空。**约束有直达测试**（`GridConstants.test.js` 10 条：宽度=540、玩家脚离底 20~30、头顶不压墙、墙 y=892、天空带≥78、面积≥+14%、敌人区右边≤510）。
 - **章节背景**（v9.51）：**8 套 Q 版主题**（`client/src/ui/BgThemes.js`，`CHAPTER_THEME` 把 20 章按叙事分组）：晴野(1,2)/毒雾林(3,16,18)/火焰(4,6,7)/风暴(5,12)/灰烬废墟(8,10,11,15,19)/紫异空间(9,17,20)/新生(13)/翠谷(14)。每套：天空三色+草地两色+太阳色+远景剪影类型（远山/蘑菇/火山/电塔/断墙/水晶/樱花丘/风车）+中景+花色。**不再从 chapters.json 的暗夜色推导**（v9.50 的 `qday` 把 20 章统一抬到晴天基准后只剩色相 ±38/255，玩家看不出来）；`chapters.json` 不动，原 bg 仍供 AmbientLayer 天气层。远景约束：露出高度 ≤ band×0.5、太阳（x=W×0.74）正下方压低 45%、夜空主题不画云。`BgThemes.test.js` 7 条锁定映射完整性（漏章/拼错 key 会被抓到——第 16 章就是测试抓出来的）。实机验证：`cd client && node tools/bg-themes-check.mjs`（8 章各开一页截 `bgtheme-<章>-<主题>.png`，headless 推进 4s 让简报淡出+自动点升级卡）。
 - **BOSS**：10 个（boss.json），技能 summon/speedBurst/roar/rangedAttack + **狂暴**（v9.18：存活 6 分钟触发，**血量触发已禁用**（hpTriggerPct=null），无敌+×2 速 10s，每场一次）+ **环境效果 9/10**（v9.40：darkFog 弹速×0.55~0.7 / solarFlare 墙灼烧 / empField CD×1.2~1.3，死亡解除；gluttony 无环境=首个 BOSS 新手梯度）+ 免疫/弱点表全配。

@@ -8,7 +8,8 @@ import { FONT_ROUND } from './FontKit.js';
  * v9.15 刷新：底部两个按钮——📝 做题刷新（每局 1 次，答对免费）/ 💎 钻石刷新（20 起翻倍）。
  * 选项由 onRefresh 回调重新生成并原位重绘（不销毁弹层，避免与 pendingLevelUp 状态机打架）。
  */
-const RARITY_COLORS = {
+// v9.53g 改名：技能卡的 4 档稀有度（普通/稀有/史诗/传说），不是装备的 7 档品质（EquipmentForgeSystem.QUALITY_COLORS）
+const SKILL_RARITY_COLORS = {
   white: { border: 0xaaaaaa, bg: 0x2a2a3a, label: '普通' },
   blue: { border: 0x4488ff, bg: 0x1a2a4a, label: '稀有' },
   purple: { border: 0xaa44ff, bg: 0x2a1a4a, label: '史诗' },
@@ -81,7 +82,7 @@ export class UpgradeOverlay {
       const opt = options[i];
       const x = startX + i * (cardWidth + spacing);
       const y = height / 2 + 20;
-      const rc = RARITY_COLORS[opt.rarity] || RARITY_COLORS.white;
+      const rc = SKILL_RARITY_COLORS[opt.rarity] || SKILL_RARITY_COLORS.white;
 
       const cardBg = this.scene.add.rectangle(x, y, cardWidth, cardHeight, rc.bg);
       cardBg.setStrokeStyle(2, rc.border);

@@ -16,10 +16,12 @@ import { PCT_POWER, DEFENSE_STATS, affixPower } from './PowerScale.js';
 import { EquipmentForgeSystem } from './EquipmentForgeSystem.js';
 import { GemSystem } from './GemSystem.js';
 import { GameState } from './GameState.js';
+import { GlobalUpgradeSystem } from './GlobalUpgradeSystem.js';
 import equipmentData from '../data/equipment.json';
 import enemiesData from '../data/enemies.json';
 import balanceData from '../data/balance.json';
 import gemData from '../data/gems.json';
+import globalUpgradesData from '../data/globalUpgrades.json';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rng01 = { next: () => 0 };
@@ -97,7 +99,8 @@ describe('PowerScale：偏导一致——换装 Δ总战力 ≡ Δ单件分', ()
     for (const slot of ['helmet', 'coat', 'bracers', 'pants', 'shoes']) eq[slot] = null;
     const w = mkEquip(forge, tier, quality, weaponAffixes);
     eq.weapon = w.uid;
-    const st = new GameState(enemiesData, balanceData, [], RT, { rngSeed: 1, forgeSystem: forge, equippedMap: eq, gemSystem: gems });
+    const gu = new GlobalUpgradeSystem(globalUpgradesData.upgrades, GlobalUpgradeSystem.defaultSave());
+    const st = new GameState(enemiesData, balanceData, [], RT, { rngSeed: 1, forgeSystem: forge, equippedMap: eq, gemSystem: gems, globalUpgrades: gu });
     return { forge, st, w };
   };
 
@@ -135,6 +138,15 @@ describe('PowerScale：偏导一致——换装 Δ总战力 ≡ Δ单件分', ()
     const withGem = build([], 10, 'rainbow', gems);
     const noGem = build([], 10, 'rainbow');
     expect(withGem.st.getTotalPower() - noGem.st.getTotalPower()).toBe(gems.getTotalGemPower());
+  });
+
+  it('g_attack 全局强化只算一次：每级 +5%（配置 perLevel）= +5 分，不是 显式 5 + 乘区 ≈5 = 10（v9.53g 修双计）', () => {
+    const a = build([], 10), b = build([], 10);
+    b.st.globalUpgrades.upgrade('g_attack', 1e9);
+    b.st.globalUpgrades.upgrade('g_attack', 1e9);
+    expect(b.st.globalUpgrades.getLevel('g_attack')).toBe(2);
+    expect(b.st.getResolvedStats().damage - a.st.getResolvedStats().damage).toBeCloseTo(0.10, 6); // 实战乘区确实 +10%
+    expect(b.st.getTotalPower() - a.st.getTotalPower()).toBe(10);                               // 战力 = 10，不是 20
   });
 
   it('升级卡的 damage（source upgrade）没有按件函数，留在乘区项里：+20% → +20', () => {

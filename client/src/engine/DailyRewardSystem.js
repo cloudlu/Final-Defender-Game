@@ -5,6 +5,11 @@
  * 纯逻辑。日期由注入的 nowFn 提供（可测）。
  */
 export class DailyRewardSystem {
+  /** 签到子系统的空存档骨架（v9.53g 唯一定义：此前 MenuScene 手写） */
+  static defaultSave() {
+    return { lastClaimDate: null, streakDay: 0 };
+  }
+
   constructor(balanceConfig, save = null, nowFn = () => new Date()) {
     this.cycle = balanceConfig?.dailyRewards?.cycle || [
       { day: 1, type: 'gold', amount: 500 },
@@ -16,7 +21,7 @@ export class DailyRewardSystem {
       { day: 7, type: 'diamond', amount: 300 },
     ];
     this.breakHours = balanceConfig?.dailyRewards?.streakBreakHours ?? 48;
-    this.save = save || { lastClaimDate: null, streakDay: 0 };
+    this.save = save || DailyRewardSystem.defaultSave();
     this._nowFn = nowFn;
   }
 

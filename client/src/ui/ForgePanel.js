@@ -1,18 +1,12 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 import { affixCn } from './statNames.js';
-import { QUALITY_ORDER, QUALITY_NAMES, QUALITY_SKILL_BONUS, EQUIPMENT_SETS, SET_MIN_TIER } from '../engine/EquipmentForgeSystem.js';
+import { QUALITY_ORDER, QUALITY_NAMES, QUALITY_SKILL_BONUS, EQUIPMENT_SETS, SET_MIN_TIER, SLOT_NAMES, QUALITY_COLORS } from '../engine/EquipmentForgeSystem.js';
 
-const RARITY_COLORS = {
-  white: { border: 0xaaaaaa, color: '#aaaaaa', label: '白' },
-  green: { border: 0x66cc66, color: '#66cc66', label: '绿' },
-  blue: { border: 0x4488ff, color: '#4488ff', label: '蓝' },
-  purple: { border: 0xaa44ff, color: '#aa44ff', label: '紫' },
-  orange: { border: 0xff8800, color: '#ff8800', label: '橙' },
-  red: { border: 0xff4444, color: '#ff4444', label: '红' },
-  rainbow: { border: 0xff44dd, color: '#ff44dd', label: '彩' },
-};
+// 品质色从 EquipmentForgeSystem.QUALITY_COLORS 取（v9.53g 唯一定义）；这里只补 CSS 字串形态供文本 fill 用
+const hexCss = (n) => `#${n.toString(16).padStart(6, '0')}`;
+const RARITY_COLORS = Object.fromEntries(Object.entries(QUALITY_COLORS).map(([q, border]) => [q, { border, color: hexCss(border) }]));
 
-const SLOT_NAMES = { weapon: '武器', helmet: '头盔', coat: '衣服', bracers: '护臂', pants: '腰饰', shoes: '鞋子' };
+// 部位名/图标：名称从 EquipmentForgeSystem.SLOT_NAMES 取（v9.53g 唯一定义），图标是 UI 独有
 const SLOT_ICONS = { weapon: '⚔️', helmet: '🪖', coat: '🛡️', bracers: '🧤', pants: '👖', shoes: '👟' };
 
 const GEM_QC = ['#aaaaaa', '#66cc66', '#4488ff', '#aa44ff', '#ffdd44', '#ff4444', '#ff44dd'];

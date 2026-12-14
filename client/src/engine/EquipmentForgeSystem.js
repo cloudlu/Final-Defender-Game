@@ -26,6 +26,10 @@ export const ROLL_POOL = [
 export const QUALITY_ORDER = ['white', 'green', 'blue', 'purple', 'orange', 'red', 'rainbow'];
 export const QUALITY_NAMES = { white: '白', green: '绿', blue: '蓝', purple: '紫', orange: '橙', red: '红', rainbow: '彩' };
 export const QUALITY_SKILL_BONUS = { white: 0, green: 0.03, blue: 0.06, purple: 0.09, orange: 0.12, red: 0.15, rainbow: 0.18 };
+/** 部位中文名（v9.53g 唯一定义：此前 MenuScene/GameScene/LevelClearOverlay/ForgePanel/GemPanel 各一份内联） */
+export const SLOT_NAMES = Object.freeze({ weapon: '武器', helmet: '头盔', coat: '衣服', bracers: '护臂', pants: '腰饰', shoes: '鞋子' });
+/** 品质边框色（v9.53g 唯一定义：此前 ForgePanel/LevelClearOverlay 各一份。抽卡/技能的 4 档"稀有度"是另一个概念，见 UI 的 SKILL_RARITY_COLORS） */
+export const QUALITY_COLORS = Object.freeze({ white: 0xaaaaaa, green: 0x66cc66, blue: 0x4488ff, purple: 0xaa44ff, orange: 0xff8800, red: 0xff4444, rainbow: 0xff44dd });
 
 /**
  * 套装表（v9.53）。6 系列对齐六系元素 special 词条——不引入新 stat，全部复用现有乘区：
@@ -84,20 +88,35 @@ export class EquipmentForgeSystem {
     return { stones: topStones, notes: topNotes };
   }
 
-  constructor(equipmentConfigs = [], save = null, balance = null) {
-    this.equipmentConfigs = equipmentConfigs; // 兼容旧签名保留（不再消费具名表）
-    this.save = save || {
+  /**
+   * 装备子系统的空存档骨架（v9.53g 唯一定义）。
+   * 此前 MenuScene/GameScene 各自手写 `{ inventory: [], nextUid: 1 }` 当"空骨架"——漏了 forgeLevels/
+   * forgeStones/gunResearch/gunNotes，每个入口漏的不一样（validateSave 事故、实机脚本 undefined 同根）。
+   * 场景层只允许 `save.equipment || EquipmentForgeSystem.defaultSave()`，不许再写字面量。
+   * **不含 equipped**：穿戴表在全局档顶层（`globalSave.equipped`），引擎通过 setEquippedMap() 拿引用——
+   * v9.53g 之前 combine() 读的是不存在的 `save.equipped`，"已穿戴不可合成"守卫从未生效。
+   */
+  static defaultSave() {
+    return {
       inventory: [],   // [{ uid, slot, tier, quality, affixes: [{poolId,name,stat,type,value,pct,locked}] }]
       nextUid: 1,
       forgeLevels: {}, // { slot: lv } 部位强化（替换继承）
       forgeStones: 0,
+      gunNotes: 0,     // 枪械图纸（研发消耗）
       gunResearch: { level: 0 },
     };
-    this.save.forgeLevels = this.save.forgeLevels || {};
-    this.save.forgeStones = this.save.forgeStones || 0;
-    this.save.gunNotes = this.save.gunNotes || 0; // 枪械图纸（研发消耗）
-    this.save.gunResearch = this.save.gunResearch || { level: 0 };
-    this.save.equipped = this.save.equipped || {};
+  }
+
+  constructor(equipmentConfigs = [], save = null, balance = null, equippedMap = null) {
+    this.equipmentConfigs = equipmentConfigs; // 兼容旧签名保留（不再消费具名表）
+    // 穿戴表引用（顶层 globalSave.equipped，与场景层共享同一对象）。combine() 用它拦截"已穿戴不可合成"。
+    // v9.53g：此前只有 setEquippedMap() 一条路且生产代码从未调用 → 守卫从未生效。现在构造器直接接。
+    this._equippedMap = equippedMap || {};
+    this.save = save || EquipmentForgeSystem.defaultSave();
+    // 逐键补全：老存档/场景层传入的部分骨架（只补缺失键，不用 Object.assign——显式 undefined 会覆盖默认值）
+    for (const [k, v] of Object.entries(EquipmentForgeSystem.defaultSave())) {
+      if (this.save[k] === undefined || this.save[k] === null) this.save[k] = v;
+    }
     this.statFilter = null; // v9.34：可选回调 () => Set<stat>，roll 时排除（UI 注入，如暴击满上限）
     this.balance = balance || null;
     this._migrateLegacy();
@@ -294,7 +313,7 @@ export class EquipmentForgeSystem {
 
   /** 装备显示名：品质+部位（原版无具名） */
   displayName(entry) {
-    return `${QUALITY_NAMES[entry.quality] || '?'}·${{ weapon: '武器', helmet: '头盔', coat: '衣服', bracers: '护臂', pants: '腰饰', shoes: '鞋子' }[entry.slot] || entry.slot}`;
+    return `${QUALITY_NAMES[entry.quality] || '?'}·${SLOT_NAMES[entry.slot] || entry.slot}`;
   }
 
   /** 词条摘要（UI 用） */
@@ -481,7 +500,7 @@ export class EquipmentForgeSystem {
     if (!Array.isArray(uids) || uids.length !== 3) return { success: false, reason: 'need_three' };
     const entries = uids.map(uid => this.save.inventory.find(i => i.uid === uid));
     if (entries.some(e => !e)) return { success: false, reason: 'missing' };
-    const equippedUids = new Set(Object.values(this.save.equipped || {}));
+    const equippedUids = new Set(Object.values(this._equippedMap || {}));
     if (entries.some(e => equippedUids.has(e.uid))) return { success: false, reason: 'equipped' };
     const slot = entries[0].slot;
     if (!entries.every(e => e.slot === slot)) return { success: false, reason: 'mismatch' };

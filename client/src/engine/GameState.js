@@ -813,15 +813,21 @@ export class GameState {
       if (this.debugEnemySpeedMult !== undefined && this.debugEnemySpeedMult !== 1) {
         enemy.speed *= this.debugEnemySpeedMult;
       }
-      // v9.8 精英怪：累计关卡档（跨关）≥8 起每只 8% 概率精英化——血 ×4、赏金 ×3、撞墙 +1，
-      // 挂 enemy.elite 激活精英增伤宝石/佣兵词条（此前 eliteDamage 只对 BOSS 生效）
-      const totalWave = this.waveManager.isEndless ? this.waveManager.stage
-        : (this.waveManager.currentWave - 1) * (this.levelRuntime?.totalWaves || 7) + this.waveManager.currentWave;
-      if (totalWave >= 8 && this.rng.next() < 0.08) {
+      // v9.8 精英怪：累计进度 ≥ elite.startProgress 起每只 elite.chance 概率精英化——血 ×hpMult、赏金 ×bountyMult、
+      // 撞墙 +wallDamageBonus，挂 enemy.elite 激活精英增伤宝石/佣兵词条（此前 eliteDamage 只对 BOSS 生效）
+      // v9.53g 修复"累计进度"的定义（用户确认方案 B）：此前剧情分支写成 (currentWave-1)*totalWaves + currentWave，
+      // 只用关内波数（每关从 1 重置）→ 任何 ≥8 波的关第 1 波就 totalWave=8 出精英，比设计早 5~6 关；
+      // 且该式对 w 是平方增长（19 波的关第 19 波算 361）。与 _dropTier v9.19 修过的是同一个混淆
+      // （关内波次 vs 全局进度），两处相隔 660 行各自手写。现在：
+      //   剧情 = 全局关卡序号 levelRuntime.stage（S1-08 起出精英）；无尽 = 局内波数（第 8 波起，不再用 composer 的关卡档——
+      //   那个每 5 波 +3，第 4 波就 ≥4，第 14 波 ≥7，比"第 8 波"早得多）。参数全部来自 balance.elite。
+      const eliteCfg = this.balance.elite || { startProgress: 8, chance: 0.08, hpMult: 4, bountyMult: 3, wallDamageBonus: 1 };
+      const progress = this.waveManager.isEndless ? this.waveManager.currentWave : (this.levelRuntime?.stage ?? 1);
+      if (progress >= eliteCfg.startProgress && this.rng.next() < eliteCfg.chance) {
         enemy.elite = true;
-        enemy.maxHp *= 4; enemy.hp *= 4;
-        enemy.bounty = Math.round(enemy.bounty * 3);
-        enemy.wallDamageBonus = (enemy.wallDamageBonus || 0) + 1;
+        enemy.maxHp *= eliteCfg.hpMult; enemy.hp *= eliteCfg.hpMult;
+        enemy.bounty = Math.round(enemy.bounty * eliteCfg.bountyMult);
+        enemy.wallDamageBonus = (enemy.wallDamageBonus || 0) + eliteCfg.wallDamageBonus;
       }
       // v9.50 出场方式多样化（钻地/侧飞/空降/预警圈召唤）
       this._applySpawnStyle(enemy);
@@ -1384,8 +1390,8 @@ export class GameState {
     }
     const gemPower = this.gemSystem ? this.gemSystem.getTotalGemPower() : 0;
     const mercPower = this.mercenarySystem ? this.mercenarySystem.getTotalPassiveAttack() : 0;
-    const globalAtkLv = this.globalUpgrades?.getLevel('g_attack') || 0;
-    const globalPower = globalAtkLv * 5;
+    // 全局强化 g_attack：每级 +perLevel 伤害乘区 → ×100 折算（1% = 1 攻）。从配置读，不写死 5
+    const globalPower = this.globalUpgrades ? this.globalUpgrades.damageBonusPercent() : 0;
     // 面板伤害乘区里**没在别处算过**的部分 ×100（1% 全伤害 = 1 攻）
     const stats = this.getResolvedStats();
     const dmgMultPower = Math.round((stats.damage - 1 - this._doubleCountedDamage()) * 100);
@@ -1395,10 +1401,12 @@ export class GameState {
   /**
    * 已在子系统"贡献"里折算过的 damage 乘区来源（v9.53f）：
    *   equipment/quality → powerContribution 按件算了；gem         → gemPower 按颗算了（damage/gunDamage 等乘区词条）
-   * 升级卡(upgrade)/套装(set)/全局(global) 没有按件函数，留在 getTotalPower 的乘区项里。
+   *   global            → getAllModifiers 走管线进 stats.damage，同时上面 globalPower 显式加了一次——
+   *                       v9.53f 漏登记，每级 g_attack 被算 ≈10 分（5 显式 + ≈5 乘区），v9.53g 修
+   * 升级卡(upgrade)/套装(set) 没有按件函数，留在 getTotalPower 的乘区项里。
    * 新增一个"自带贡献函数"的来源时必须加进这里——有测试锁定（PowerScale.test.js）。
    */
-  static DOUBLE_COUNTED_DAMAGE_SOURCES = Object.freeze(new Set(['equipment', 'quality', 'gem']));
+  static DOUBLE_COUNTED_DAMAGE_SOURCES = Object.freeze(new Set(['equipment', 'quality', 'gem', 'global']));
 
   /** 面板 damage 乘区中属于 DOUBLE_COUNTED_DAMAGE_SOURCES 的 mul_pct 之和 */
   _doubleCountedDamage() {

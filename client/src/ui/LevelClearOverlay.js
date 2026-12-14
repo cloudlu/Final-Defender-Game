@@ -3,6 +3,7 @@
  * 星级：墙血 ≥80% 三星 / ≥50% 二星 / 通关一星。
  */
 import { FONT_ROUND } from './FontKit.js';
+import { QUALITY_NAMES, SLOT_NAMES, QUALITY_COLORS } from '../engine/EquipmentForgeSystem.js';
 
 export class LevelClearOverlay {
   constructor(scene, result, actions) {
@@ -79,9 +80,9 @@ export class LevelClearOverlay {
     // 标题写"逐件处理"却只列 3 件；且穿戴/分解按钮因 refId 反查失效而静默无效（v9.46 在引擎侧修）。
     const loot = result.loot || [];
     if (loot.length > 0 && actions.onLootResolve) {
-      const SLOT_CN = { weapon: '武器', helmet: '头盔', coat: '衣服', bracers: '护臂', pants: '腰饰', shoes: '鞋子' };
-      const QN = { white: '白', green: '绿', blue: '蓝', purple: '紫', orange: '橙', red: '红', rainbow: '彩' };
-      const RARITY_COLOR = { white: 0xaaaaaa, green: 0x66cc66, blue: 0x4488ff, purple: 0xaa44ff, orange: 0xff8800, red: 0xff4444, rainbow: 0xff44dd };
+      const SLOT_CN = SLOT_NAMES;
+      const QN = QUALITY_NAMES;
+      const RARITY_COLOR = QUALITY_COLORS;
       const lootY = cy + 100;
       const PER = 4, ROW_H = 34;
       // 剩余待处理（已处理的从列表剔除，不再只是变灰）

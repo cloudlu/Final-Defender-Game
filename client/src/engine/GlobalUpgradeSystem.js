@@ -4,10 +4,16 @@
  * 纯逻辑无 Phaser 依赖。升级成本 cost(lv) = round(baseCost × costScale^(lv-1))。
  */
 export class GlobalUpgradeSystem {
+  /** 全局强化的空存档骨架（v9.53g 唯一定义） */
+  static defaultSave() {
+    return { levels: {} };
+  }
+
   constructor(configs, save = null) {
     this.configs = configs; // [{ id, name, icon, stat, type, perLevel, maxLevel, baseCost, costScale, description }]
     // save: { levels: { [upgradeId]: level } }
-    this.save = save || { levels: {} };
+    this.save = save || GlobalUpgradeSystem.defaultSave();
+    this.save.levels = this.save.levels || {};
   }
 
   getLevel(id) {
@@ -71,6 +77,20 @@ export class GlobalUpgradeSystem {
     const cfg = this.configs.find(c => c.stat === 'wallHp');
     if (!cfg) return 0;
     return cfg.perLevel * this.getLevel(cfg.id);
+  }
+
+  /**
+   * 全局强化对总战力的贡献（v9.53g）：进 damage 乘区的强化（mul_pct）按 1% = 1 攻折算。
+   * 与 GameState.DOUBLE_COUNTED_DAMAGE_SOURCES 的 'global' 配套——这里显式算一次，乘区项里扣掉。
+   * wallHp 不计战力（防御），xpBonus 不是输出向。
+   */
+  damageBonusPercent() {
+    let pct = 0;
+    for (const cfg of this.configs) {
+      if (cfg.stat !== 'damage' || cfg.type !== 'mul_pct') continue;
+      pct += cfg.perLevel * this.getLevel(cfg.id) * 100;
+    }
+    return pct;
   }
 
   /** 经验加成倍率（1 + bonus） */

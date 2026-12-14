@@ -1,0 +1,107 @@
+/**
+ * 单一定义源的结构约束（v9.53g）——与 PowerScale.test.js 同一套路：
+ * 锁的不是数值，是"同一概念只能有一个定义"这条不变量。
+ *
+ *   1. 空存档骨架：各引擎导出 defaultSave()，场景层/UI 不许再写字面量
+ *   2. 部位名/品质名/品质色：EquipmentForgeSystem 唯一导出，UI 只 import
+ *   3. 精英怪参数：balance.elite 唯一来源，引擎不写死
+ *
+ * 扫描前统一去注释：规范定义的说明文字里会引用旧字面量（如"此前手写 { inventory: [], nextUid: 1 }"），
+ * 不去注释会把文档当成违规。
+ */
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { EquipmentForgeSystem, SLOT_NAMES, QUALITY_NAMES, QUALITY_COLORS } from './EquipmentForgeSystem.js';
+import { GemSystem } from './GemSystem.js';
+import { MercenarySystem } from './MercenarySystem.js';
+import { GlobalUpgradeSystem } from './GlobalUpgradeSystem.js';
+import { DailyRewardSystem } from './DailyRewardSystem.js';
+import { VipSystem } from './VipSystem.js';
+import balanceData from '../data/balance.json';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const srcRoot = path.resolve(__dirname, '..');
+const PROD_FILES = [];
+(function walk(d) {
+  for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+    const p = path.join(d, f.name);
+    if (f.isDirectory()) walk(p);
+    else if (f.name.endsWith('.js') && !f.name.endsWith('.test.js')) PROD_FILES.push(p);
+  }
+})(srcRoot);
+const rel = (p) => path.relative(srcRoot, p).replace(/\\/g, '/');
+const stripComments = (src) => src
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/(^|[^:])\/\/.*$/gm, '$1');
+/** 去注释后按正则扫源码；dirs 限定目录（如只扫 scenes/ui） */
+const grep = (re, { dirs = null } = {}) => PROD_FILES
+  .map(p => [p, rel(p)])
+  .filter(([, r]) => !dirs || dirs.some(d => r.startsWith(d + '/')))
+  .filter(([p]) => re.test(stripComments(fs.readFileSync(p, 'utf8'))))
+  .map(([, r]) => r);
+
+const UI_DIRS = ['scenes', 'ui'];
+
+describe('空存档骨架：引擎是唯一定义处', () => {
+  it('每个子系统都导出 defaultSave()，且能直接喂给自己的构造器', () => {
+    const eq = new EquipmentForgeSystem([], EquipmentForgeSystem.defaultSave(), balanceData);
+    expect(eq.getEquippedModifiers({})).toEqual([]);
+    expect(eq.getSpecials({})).toBeTruthy();
+    expect(eq.powerContribution(null)).toBe(0);
+    const g = new GemSystem(undefined, GemSystem.defaultSave());
+    expect(g.getTotalGemPower()).toBe(0);
+    const m = new MercenarySystem([], MercenarySystem.defaultSave(), { mercenaries: [] });
+    expect(m.getTotalPassiveAttack()).toBe(0);
+    const gu = new GlobalUpgradeSystem([], GlobalUpgradeSystem.defaultSave());
+    expect(gu.getAllModifiers()).toEqual([]);
+    const d = new DailyRewardSystem(balanceData, DailyRewardSystem.defaultSave());
+    expect(d.save.lastClaimDate).toBeNull();
+    expect(VipSystem.defaultSave()).toEqual({ vipLevel: 0, vipExp: 0, goldBonus: 0 });
+    expect(new VipSystem().level).toBe(0);
+  });
+
+  it('部分骨架经构造器补全后与 defaultSave() 形状一致（只补缺失键，不覆盖已有值）', () => {
+    const s = EquipmentForgeSystem.defaultSave();
+    const eq = new EquipmentForgeSystem([], { inventory: [{ uid: 1 }], nextUid: 2, forgeStones: 7 }, balanceData);
+    expect(Object.keys(eq.save).sort()).toEqual(Object.keys(s).sort());
+    expect(eq.save.forgeStones).toBe(7);        // 已有值不被覆盖
+    expect(eq.save.inventory.length).toBe(1);
+    expect(eq.save.forgeLevels).toEqual({});     // 缺的补上
+  });
+
+  it('场景层/UI 不许再手写骨架字面量（inventory/gems/mercs/daily/vip）', () => {
+    expect(grep(/inventory:\s*\[\],\s*nextUid:\s*1\b/, { dirs: UI_DIRS })).toEqual([]);
+    expect(grep(/collection:\s*\{\},\s*sockets:\s*\{\}/, { dirs: UI_DIRS })).toEqual([]);
+    expect(grep(/owned:\s*\{\},\s*deployed:\s*\[null,\s*null\]/, { dirs: UI_DIRS })).toEqual([]);
+    expect(grep(/lastClaimDate:\s*null,\s*streakDay:\s*0/, { dirs: UI_DIRS })).toEqual([]);
+    expect(grep(/vipLevel:\s*0,\s*vipExp:\s*0/, { dirs: UI_DIRS })).toEqual([]);
+    expect(grep(/levels:\s*\{\s*\}/, { dirs: ['scenes'] })).toEqual([]);
+  });
+});
+
+describe('部位名 / 品质名 / 品质色：EquipmentForgeSystem 唯一导出', () => {
+  it('部位表覆盖六部位，品质表覆盖七档', () => {
+    expect(Object.keys(SLOT_NAMES)).toEqual(['weapon', 'helmet', 'coat', 'bracers', 'pants', 'shoes']);
+    expect(Object.keys(QUALITY_NAMES)).toEqual(['white', 'green', 'blue', 'purple', 'orange', 'red', 'rainbow']);
+    expect(Object.keys(QUALITY_COLORS)).toEqual(Object.keys(QUALITY_NAMES));
+  });
+
+  it('场景层/UI 不许再出现内联的部位中文名 / 品质中文名表 / 品质色副本', () => {
+    expect(grep(/weapon:\s*'武器'/, { dirs: UI_DIRS })).toEqual([]);
+    expect(grep(/white:\s*'白'/, { dirs: UI_DIRS })).toEqual([]);
+    expect(grep(/white:\s*0xaaaaaa,\s*green:\s*0x66cc66/, { dirs: UI_DIRS })).toEqual([]);
+  });
+});
+
+describe('精英怪参数：balance.elite 唯一来源', () => {
+  it('balance.json 有完整的 elite 配置块', () => {
+    expect(balanceData.elite).toEqual({ startProgress: 8, chance: 0.08, hpMult: 4, bountyMult: 3, wallDamageBonus: 1 });
+  });
+
+  it('引擎里不再写死精英判定（>= 8 && rng < 0.08 / maxHp *= 4 这种字面量）', () => {
+    expect(grep(/>=\s*8\s*&&\s*this\.rng\.next\(\)\s*<\s*0\.08/)).toEqual([]);
+    expect(grep(/enemy\.maxHp\s*\*=\s*4;/)).toEqual([]);
+  });
+});

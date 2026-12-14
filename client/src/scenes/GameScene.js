@@ -17,10 +17,11 @@ import { WorldRenderer } from '../ui/WorldRenderer.js';
 import { BossHpBar } from '../ui/BossHpBar.js';
 import { audio } from '../ui/AudioSystem.js';
 import { GlobalUpgradeSystem } from '../engine/GlobalUpgradeSystem.js';
-import { EquipmentForgeSystem } from '../engine/EquipmentForgeSystem.js';
+import { EquipmentForgeSystem, QUALITY_NAMES, SLOT_NAMES } from '../engine/EquipmentForgeSystem.js';
 import { MercenarySystem } from '../engine/MercenarySystem.js';
 import { GemSystem } from '../engine/GemSystem.js';
 import { VipSystem } from '../engine/VipSystem.js';
+import { DailyRewardSystem } from '../engine/DailyRewardSystem.js';
 import { ReviveSystem } from '../engine/ReviveSystem.js';
 import { RefreshSystem } from '../engine/RefreshSystem.js';
 import { rollWaveDrop } from '../engine/WaveDrop.js';
@@ -57,22 +58,22 @@ export class GameScene extends Phaser.Scene {
       ? this.endlessComposer.buildRuntime()
       : this.levelManager.startLevel(levelId, { elite });
     // v9.3 纯远端：全局档由 MenuScene 经 registry 传入（无本地存储）
-    this.globalUpgradeSystem = new GlobalUpgradeSystem(cfg.globalUpgrades, this.registry.get('globalSave') || { levels: {} });
+    this.globalUpgradeSystem = new GlobalUpgradeSystem(cfg.globalUpgrades, this.registry.get('globalSave') || GlobalUpgradeSystem.defaultSave());
     // 子系统存档必须挂回全局档（同一引用），否则 forgeSystem 的仓库写不进全局存档
-    this.globalUpgradeSystem.save.equipment = this.globalUpgradeSystem.save.equipment || { inventory: [], nextUid: 1 };
-    this.globalUpgradeSystem.save.equipped = this.globalUpgradeSystem.save.equipped || {};
-    this.globalUpgradeSystem.save.daily = this.globalUpgradeSystem.save.daily || { lastClaimDate: null, streakDay: 0 };
-    this.globalUpgradeSystem.save.vip = this.globalUpgradeSystem.save.vip || { vipLevel: 0, vipExp: 0, goldBonus: 0 };
+    this.globalUpgradeSystem.save.equipment = this.globalUpgradeSystem.save.equipment || EquipmentForgeSystem.defaultSave();
+    this.globalUpgradeSystem.save.gems = this.globalUpgradeSystem.save.gems || GemSystem.defaultSave();
+    this.globalUpgradeSystem.save.daily = this.globalUpgradeSystem.save.daily || DailyRewardSystem.defaultSave();
+    this.globalUpgradeSystem.save.vip = this.globalUpgradeSystem.save.vip || VipSystem.defaultSave();
     this.reviveSystem = new ReviveSystem(this.globalUpgradeSystem.save);
     // 历史双写修复：顶层孤儿锻造石/图纸并入 equipment（锻造系统读写位置）
     EquipmentForgeSystem.absorbOrphanMaterials(this.globalUpgradeSystem.save);
-    this.forgeSystem = new EquipmentForgeSystem(cfg.equipment, this.globalUpgradeSystem.save.equipment, cfg.balance);
+    this.forgeSystem = new EquipmentForgeSystem(cfg.equipment, this.globalUpgradeSystem.save.equipment, cfg.balance, this.globalUpgradeSystem.save.equipped);
     this.vipSystem = new VipSystem(this.globalUpgradeSystem.save.vip);
     // 佣兵系统（v4.4 起替代宠物系统）
-    this.globalUpgradeSystem.save.mercs = this.globalUpgradeSystem.save.mercs || { owned: {}, deployed: [null, null] };
+    this.globalUpgradeSystem.save.mercs = this.globalUpgradeSystem.save.mercs || MercenarySystem.defaultSave();
     this.mercenarySystem = new MercenarySystem(cfg.mercenaries, this.globalUpgradeSystem.save.mercs);
     // 宝石系统（v4.9）
-    this.globalUpgradeSystem.save.gems = this.globalUpgradeSystem.save.gems || { collection: {}, sockets: {}, nextUid: 1 };
+    this.globalUpgradeSystem.save.gems = this.globalUpgradeSystem.save.gems || GemSystem.defaultSave();
     this.gemSystem = new GemSystem(undefined, this.globalUpgradeSystem.save.gems);
     this.state = new GameState(cfg.enemies, cfg.balance, cfg.equipment, this.levelRuntime, {
       globalUpgrades: this.globalUpgradeSystem,
@@ -946,9 +947,8 @@ export class GameScene extends Phaser.Scene {
         }
         case 'itemDrop': {
           // 原版式：掉落即时飘提示（品质+部位），装备已自动入仓
-          const slotNames = { weapon: '武器', helmet: '头盔', coat: '衣服', bracers: '护臂', pants: '腰饰', shoes: '鞋子' };
-          const qName = { white: '白', green: '绿', blue: '蓝', purple: '紫', orange: '橙', red: '红', rainbow: '彩' }[ev.item.rarity] || '';
-          this.effects.floatingText(GAME_WIDTH / 2, 200, `📦 ${qName}·${slotNames[ev.item.slot] || '装备'} 入仓`, '#88ddff', 12);
+          const qName = QUALITY_NAMES[ev.item.rarity] || '';
+          this.effects.floatingText(GAME_WIDTH / 2, 200, `📦 ${qName}·${SLOT_NAMES[ev.item.slot] || '装备'} 入仓`, '#88ddff', 12);
           audio.uiClick();
           break;
         }

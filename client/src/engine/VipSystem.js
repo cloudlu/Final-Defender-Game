@@ -38,9 +38,14 @@ export const PERK_NAMES = {
 };
 
 export class VipSystem {
+  /** VIP 空存档骨架（v9.53g 唯一定义：此前 MenuScene×2/GameScene 各写一份，且与 VipSystem 自身的两键形状不一致） */
+  static defaultSave() {
+    // { vipLevel, vipExp } — vipExp = 累计充值元；goldBonus 是 VIP 金币加成（由订单同步写入）
+    return { vipLevel: 0, vipExp: 0, goldBonus: 0 };
+  }
+
   constructor(cachedInfo = null) {
-    // { vipLevel, vipExp } — vipExp = 累计充值元；无网/未充值时为 0 级
-    this.info = cachedInfo || { vipLevel: 0, vipExp: 0 };
+    this.info = cachedInfo || VipSystem.defaultSave();
   }
 
   setInfo(info) {

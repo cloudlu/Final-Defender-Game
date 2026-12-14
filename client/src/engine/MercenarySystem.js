@@ -20,11 +20,17 @@ export const MERC_COLORS = {
 };
 
 export class MercenarySystem {
+  /** 佣兵子系统的空存档骨架（v9.53g 唯一定义：此前 MenuScene/GameScene 各自手写） */
+  static defaultSave() {
+    return { owned: {}, deployed: [null, null] };
+  }
+
   constructor(configs = mercData.mercenaries, save = null, config = mercData) {
     this.configs = configs;
     this.config = config;
-    this.save = save || { owned: {}, deployed: [null, null] };
+    this.save = save || MercenarySystem.defaultSave();
     this.save.deployed = this.save.deployed || [null, null];
+    this.save.owned = this.save.owned || {};
   }
 
   _cfg(id) {

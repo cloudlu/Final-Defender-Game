@@ -1,6 +1,7 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 
-const QUALITY_COLORS = {
+// v9.53g 改名：佣兵品质（精良/…），与装备品质、技能稀有度是三个不同概念
+const MERC_QUALITY_COLORS = {
   '精良': { border: 0x66cc66, color: '#66cc66' },
   '卓越': { border: 0x4488ff, color: '#4488ff' },
   '完美': { border: 0xaa44ff, color: '#aa44ff' },
@@ -115,7 +116,7 @@ export class TavernPanel {
       if (!cfg) return;
       const st = this.mercs.save.owned[id];
       const y = startY + i * rowH;
-      const qc = QUALITY_COLORS[st.quality] || QUALITY_COLORS['精良'];
+      const qc = MERC_QUALITY_COLORS[st.quality] || MERC_QUALITY_COLORS['精良'];
       const deployedSlot = this.mercs.save.deployed.indexOf(id);
       const selected = this.selectedId === id;
       const row = this.scene.add.rectangle(cx, y, 490, 46, selected ? 0x2a4060 : 0x1e2436)

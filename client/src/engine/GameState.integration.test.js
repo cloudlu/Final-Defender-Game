@@ -8,6 +8,7 @@ import equipmentData from '../data/equipment.json';
 import { Enemy } from './Enemy.js';
 import { EquipmentForgeSystem } from './EquipmentForgeSystem.js';
 import { GemSystem } from './GemSystem.js';
+import { EndlessComposer } from './EndlessComposer.js';
 
 function createGame() {
   return new GameState(enemiesData, balanceData, equipmentData);
@@ -607,8 +608,7 @@ describe('GameState integration with real config data', () => {
       expect(s._dropTier()).toBeLessThanOrEqual(normal75._dropTier());
     });
 
-    it('无 stage 的旧 runtime / endless：回退 currentWave 公式（兼容）', () => {
-      const noStage = { levelId: 'T', enemyWaves: [['enemy_basic']], difficulty: 1, elite: false, wallHp: 20, totalWaves: 1 };
+    it('无 stage 的旧 runtime / endless：回退 currentWave 公式（兼容）', () => {      const noStage = { levelId: 'T', enemyWaves: [['enemy_basic']], difficulty: 1, elite: false, wallHp: 20, totalWaves: 1 };
       const s1 = new GameState(enemiesData, balanceData, [], noStage, { rngSeed: 1 });
       s1.waveManager.currentWave = 12;
       expect(s1._dropTier()).toBe(2);
@@ -989,5 +989,56 @@ describe('GameState integration with real config data', () => {
     expect(pool.some(o => o.kind === 'skillUp' && o.id === 'thermobaric')).toBe(true);
     // 默认 count=3
     expect(state.player.getUpgradeOptions(3).length).toBe(3);
+  });
+});
+
+describe('精英怪触发进度（v9.53g 方案 B：剧情=全局关卡序号 / 无尽=局内波数）', () => {
+  const pumpSpawn = (state) => {
+    for (let i = 0; i < 60; i++) state.update(1 / 30);
+    return state.enemies[0];
+  };
+  /** 剧情：总波数固定 4（旧式 (currentWave-1)*totalWaves+currentWave 在第 1 波仍是 1，测试重点在 stage 语义） */
+  const storyState = (stage) => {
+    const rt = { levelId: 'S1-01', stage, enemyWaves: [['enemy_basic']], difficulty: 1, elite: false, wallHp: 20, totalWaves: 4 };
+    const state = new GameState(enemiesData, balanceData, [], rt, { rngSeed: 1 });
+    state.startWave();
+    state.rng.next = () => 0; // 概率必中 → 只由进度决定是否精英
+    return { state, enemy: pumpSpawn(state) };
+  };
+
+  it('剧情 stage=2 第 1 波：进度=2<8 → 不出精英', () => {
+    const { enemy } = storyState(2);
+    expect(enemy).toBeTruthy();
+    expect(!!enemy.elite).toBe(false);
+  });
+
+  it('剧情 stage=10 第 1 波：进度=全局关卡序号 10≥8 → 精英（hp×hpMult、赏金×bountyMult、撞墙+wallDamageBonus）', () => {
+    const normal = storyState(2).enemy;
+    const { enemy } = storyState(10);
+    expect(enemy.elite).toBe(true);
+    expect(enemy.maxHp).toBe(normal.maxHp * balanceData.elite.hpMult);
+    expect(enemy.bounty).toBe(Math.round(normal.bounty * balanceData.elite.bountyMult));
+    expect(enemy.wallDamageBonus).toBe(balanceData.elite.wallDamageBonus);
+  });
+
+  /** 无尽：绕过出怪调度直接给一只（currentWave 即"局内波数"进度） */
+  const endlessAtWave = (wave) => {
+    const state = new GameState(enemiesData, balanceData, [], null, { rngSeed: 1, composer: new EndlessComposer() });
+    state.waveManager.currentWave = wave;
+    state.rng.next = () => 0;
+    const cfg = enemiesData.find(c => c.id === 'enemy_basic');
+    state.waveManager.update = () => ({ config: cfg, spawnCol: 4, spawnRow: 0, difficultyMultiplier: 1 });
+    state.update(1 / 30);
+    return state.enemies[0];
+  };
+
+  it('无尽第 7 波：进度=波数 7<8 → 不出精英', () => {
+    expect(!!endlessAtWave(7).elite).toBe(false);
+  });
+
+  it('无尽第 8 波：进度=波数 8≥8 → 精英（不再用 composer 关卡档——第 8 波 stage 才 4）', () => {
+    const e = endlessAtWave(8);
+    expect(e.elite).toBe(true);
+    expect(e.wallDamageBonus).toBe(balanceData.elite.wallDamageBonus);
   });
 });
