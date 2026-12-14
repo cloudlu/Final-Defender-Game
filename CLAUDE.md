@@ -1,7 +1,7 @@
 # 新会话快速上手指南（CLAUDE.md / AGENTS.md 等效文件）
 
 > **目的**：新会话（new session）开始时先读本文，10 分钟内获得全部上下文，避免重踩已修复的坑。
-> 最后更新：v9.51（2026-12-14）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
+> 最后更新：v9.53（2026-12-14）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
 
 ---
 
@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 680 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 731 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，680 用例，约 5s）
+npm test              # = cd client && npm test（vitest，731 用例，约 5s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -41,7 +41,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 | `client/src/ui/ForgePanel.js` | **651** | 装备面板（主页 6 部位卡+部位弹窗）| 宝石已拆出（v9.40），弹窗内只保留跳转 |
 | `client/src/scenes/GameScene.js` | 1076 | 战斗场景：update 驱动/事件路由/UI 面板调度 | |
 | `client/src/scenes/MenuScene.js` | 898 | 主菜单：两级选关/底部栅格/登录门控/_persistGlobalMenuSave | **_bootAuth/_createAfterAuth 拆分结构勿动** |
-| `client/src/engine/EquipmentForgeSystem.js` | 530 | 装备引擎：生成/洗练/精炼/合成/升品；`getEquippedModifiers`（管线词条）+ `getSpecials`（special 聚合，v9.47 接入战斗）| **special 词条一律不进管线**，由 GameState `_mergeEquipSpecials` 并入 gemSpecials |
+| `client/src/engine/EquipmentForgeSystem.js` | 620 | 装备引擎：生成/洗练/精炼/合成/升品；`getEquippedModifiers`（管线词条）+ `getSpecials`（special 聚合，v9.47 接入战斗）；**v9.53 套装**：`EQUIPMENT_SETS`（6 系列对齐六系元素）+ `getSetBonuses`/`getSetTotals`，2 件元素+15% / 4 件全伤+8%+攻+20 / 6 件元素+30%+枪械+10%，档位累加 | **special 词条一律不进管线**，由 GameState `_mergeEquipSpecials` 并入 gemSpecials；套装两路都接（管线 + specials） |
 | `client/src/engine/GemSystem.js` | 303 | 宝石引擎：生成/镶嵌/合成/洗练 `rerollAffix`/gemPower·gemSurvival/gemSpecials 聚合 | 新增特殊词条**必须在 getAllModifiers 聚合 + GameState 消费两处都加**（v9.39 发现 3 个漏聚合） |
 | `client/src/engine/Player.js` | 349 | 技能表（单一数据源）/升级成长/三选一选项池 | **技能平衡只改这里+重跑 balance-report** |
 | `client/src/ui/EnemyRenderer.js` | 419 | 敌人渲染（28 种造型/BOSS 专属/精英金环/ENEMY_SCALE=1.35；v9.49 Q 版大头；v9.50 出场动画视觉 `_applySpawnVisual`）| |
@@ -54,7 +54,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 | `server/src/services/CodeService.js` | 81 | 兑换码核销（codes/*.json，maxUses 生效）| |
 | `server/src/routes/*.js` | — | save / recharge / auth 三组路由 | 身份一律以 token 为准；body 自报 username 只做一致性校验（不一致 403） |
 
-其余：GemSystem（宝石数据+战力评分 gemPower）、BossManager（BOSS 技能调度+狂暴）、GachaSystem（抽卡，pull 内扣费）、EquipmentForgeSystem（装备生成/洗练/合成）、Enemy（被动行为 12 类）、ModifierPipeline（add/mul_pct/mul 三段公式）。
+其余：GemSystem（宝石数据+战力评分 gemPower）、BossManager（BOSS 技能调度+狂暴）、GachaSystem（抽卡，pull 内扣费）、EquipmentForgeSystem（装备生成/洗练/合成）、Enemy（被动行为 12 类）、ModifierPipeline（add/mul_pct/mul 三段公式）、**EndlessComposer（无尽模式 v9.29/v9.52：波次合成 + 荣誉制里程碑 + 跳关规则，纯逻辑）**。
 
 ## 四、当前架构铁律（违反=返工）
 
@@ -117,9 +117,10 @@ console.table(out);
 - **BOSS**：10 个（boss.json），技能 summon/speedBurst/roar/rangedAttack + **狂暴**（v9.18：存活 6 分钟触发，**血量触发已禁用**（hpTriggerPct=null），无敌+×2 速 10s，每场一次）+ **环境效果 9/10**（v9.40：darkFog 弹速×0.55~0.7 / solarFlare 墙灼烧 / empField CD×1.2~1.3，死亡解除；gluttony 无环境=首个 BOSS 新手梯度）+ 免疫/弱点表全配。
 - **音频**（`AudioSystem.js`，WebAudio 程序化合成零素材）：BGM 按章节主题（`BGM_MOODS`）三轨+BOSS/狂暴层；**所有 BGM 音符经过 `_bgmGain` 总线**（v9.50c），`stopBgm` 停调度 + 0.25s 淡出断开总线（已排进去的 3s 铺底长音一起静音）。GameScene 在 `_onLevelCleared`/`_finalGameOver`/`shutdown` 三处调 `stopBgm`——此前**没有任何地方停 BGM**，结算页/回菜单后战斗 BGM 一直循环。菜单无 BGM（原版如此）。
 - **宝石**：7 品质（白→至尊）数值定档无随机；通用 20 词条+部位专属 13 词条（minQuality 门槛）；3 同词条同品质→升档合成；**洗练**（v9.40：仅红/至尊，`rerollAffix` 等权池含专属、排除当前词条，锻造石 20）；战力=攻击力聚合 `gemPower`（攻击 1:1/伤害%×1/暴击 1%≈3.5/秒杀 200/头选 250；**防御不计战力**，单开 `gemSurvival`）。
-- **装备**：6 部位×7 品质×品阶；词条洗练（锻造石 10/次）；合成 3 同部位同品质→升档；部位强化 Lv10 槽位继承。词条池 14 条：7 条管线词条（攻击/暴击/暴伤/所有伤害/防线血量）+ 7 条 special（六系元素/枪械/对负面怪/对高血怪，v9.47 起经 `getSpecials` 并入 `gemSpecials` 生效）。
+- **装备**：6 部位×7 品质×品阶；词条洗练（锻造石 10/次）；合成 3 同部位同品质→升档；部位强化 Lv10 槽位继承。词条池 14 条：7 条管线词条（攻击/暴击/暴伤/所有伤害/防线血量）+ 7 条 special（六系元素/枪械/对负面怪/对高血怪，v9.47 起经 `getSpecials` 并入 `gemSpecials` 生效）。**套装（v9.53）**：6 系列烈焰/寒霜/雷霆/狂风/破甲/聚能 ↔ 火/冰/电/风/物理/能量；`tier ≥ 3` 生成时随机带 `setId`（`setId:false` 显式关闭）；合成 3 件里 ≥2 件同系列继承多数，否则随机；**档位累加**（6 件 = 2+4+6 三档全开）；元素/枪械走 `getSpecials`、全伤%/攻击走 `getEquippedModifiers`（铁律 10 两处都接）；老存档无 `setId` = 无套装零回归。ForgePanel 主页部位卡下方有套装条（`n/6` + 三档 ●○ + 6 格进度条）。
 - **佣兵**：6 个（flame/shotgun/mg/sniper/arrow/chrono），被动攻击拥有即生效——**v9.36 起 1:1 注入 baseAttack 走 attackMult 独立乘区**（不再灌进 damage 顶穿软上限），出战 2 位有独立弹道+专属色。
 - **关卡**：4 章（S1-S4）×50 关 = 200 关（chapters.json 的 20 章是背景主题，非进度章），两级选关（章节卡→章内翻页+滑动），unlockAfter 链式解锁，精英难度开关（品阶 +eliteTierBonus=1）。
+- **无尽模式**（v9.29 / **v9.52 荣誉制 + 快速跳关**）：`EndlessComposer` 合成波次（每 5 波 +3 关卡档、每 10 波 BOSS 轮换）。**荣誉制**：`GameState.rewardPolicy='honor'`（有 composer 即默认）——击杀不掉装备、BOSS 不给金/钻/宝石、波次不掉锻造石/图纸/宝石、败局无 30% 安慰金；局内金币只是 HUD 数字不入全局档。**唯一奖励 = 一次性里程碑**（`ENDLESS_CONFIG.milestones`：10/25/50/100 波 → 500/1000/2000/5000 钻 + 材料 + 称号），存在 `globalSave.endless.milestones`，败局时 `claimMilestones` 把 ≤本次波数的所有未领档一起发。**跳关**：清波用时 <10s/<20s/<35s → 跳 3/2/1 波（`skipForWave`），**BOSS 波不可越过**（第 9 波秒清 → 第 10 波照打）、**漏怪的波不跳**（防撞墙换跳关）、计时用真实秒不受 2x/3x 倍速影响、**从首只怪出场起算**（`_waveClockStarted`——出怪节奏是系统定的不该算玩家的；`waveElapsed` 出场那帧归零）；跳过 = `WaveManager.skipWaves` 只推进计数，难度档位按新波数算（跳得越快怪越强）。**跳关可理解性（v9.53，用户问"为什么 4s 有时跳 1 有时跳 3"）**：`waveComplete.skip` **始终**带信息（`{skip, nextWave, seconds, wantSkip, reason}`，`reason` = `leak`/`boss`/`slow`/null），横幅按原因解释（漏怪 N 只本波不跳 / 下一波 BOSS 不可跳 / slow 不弹免刷屏），HUD 波中实时显示 `⏱6.2s · 跳 3`（绿≥3 / 黄≥1 / 灰 0；漏怪后红"漏怪不跳"）。`wantSkip = rawSkip`（不受 BOSS 截断的想跳数）。升级三选一由经验球驱动，与跳关无关照常弹。结算页按钮锚点随里程碑行数下移（`btnY = max(cy+37, y+12)`）。实机：`cd client && node tools/endless-check.mjs`（需 dev server；截 `endless-skip-banner.png` / `endless-gameover-milestones.png`；**横幅文字在 Container 里**，查 `scene.children.list` 要递归进 `Container.list`）。
 
 ## 八、已知未实现 / 后续项
 

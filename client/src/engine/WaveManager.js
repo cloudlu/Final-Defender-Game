@@ -114,6 +114,19 @@ export class WaveManager {
 
   endWave() { this.waveActive = false; }
 
+  /**
+   * 无尽快速跳关（v9.52）：跳过 n 波 = 波数计数直接前进（下一波按新波数合成）。
+   * 不刷怪、不发奖励、不计赏金——纯粹加速到达高压波位；难度档位由 compose 按新 wave 取。
+   * @returns {number} 实际跳过数
+   */
+  skipWaves(n) {
+    if (!this.isEndless || !(n > 0)) return 0;
+    const k = Math.floor(n);
+    this.currentWave += k;
+    this.skippedWaves = (this.skippedWaves || 0) + k;
+    return k;
+  }
+
   /** 关卡通关：打完最后一波 */
   isLevelComplete() {
     return !!this.level && this.levelComplete;

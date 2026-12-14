@@ -4,6 +4,9 @@ vi.mock('phaser', () => {
   class Scene { constructor(key) { this.sceneKey = key; } }
   return { default: { Scene }, Scene };
 });
+// v9.52：拦截材料掉落，验证"荣誉制不 roll、剧情照常 roll"（vi.hoisted 保证 mock 工厂引用时已初始化）
+const { waveDropSpy } = vi.hoisted(() => ({ waveDropSpy: vi.fn(() => ({ stones: 1, notes: 0, gem: false })) }));
+vi.mock('../engine/WaveDrop.js', () => ({ rollWaveDrop: (...args) => waveDropSpy(...args) }));
 globalThis.window = globalThis.window || { navigator: { userAgent: 'node' }, addEventListener() {} };
 globalThis.document = globalThis.document || { querySelectorAll: () => [] };
 
@@ -92,6 +95,157 @@ describe('GameScene 无尽接线', () => {
     expect(allText(ctx.texts)).toContain('城墙被攻破');
     expect(allText(ctx.texts)).toContain('30% 存入强化');
     expect(allText(ctx.texts)).not.toContain('无尽');
+    expect(s.globalUpgradeSystem.save.gold).toBe(30); // 剧情：100×30% 安慰金照发
+  });
+
+  it('v9.52 荣誉制：无尽败局金币不进全局档（0 安慰金）、无"存入强化"文案', () => {
+    const ctx = makeCtx();
+    const s = attach(GameScene, ctx);
+    s.isEndless = true;
+    s.globalUpgradeSystem = { save: { gold: 1000 } };
+    s.state = { gold: 5000, score: 500, pendingLoot: [], waveManager: { currentWave: 5 }, resolveLoot() {} };
+    s._finalGameOver();
+    expect(s.globalUpgradeSystem.save.gold).toBe(1000); // 一分不加
+    expect(s.globalUpgradeSystem.save.diamond).toBeUndefined(); // 第 5 波没到首档
+    expect(allText(ctx.texts)).not.toContain('存入强化');
+    expect(allText(ctx.texts)).toContain('下一档里程碑：第 10 波'); // 提示下一档
+    expect(EndlessComposer.getRecord(s.globalUpgradeSystem.save)).toBe(5);
+  });
+
+  it('v9.52 里程碑：撑到第 12 波 → 第 10 波档一次性入账并显示明细；再死不重复发', () => {
+    const ctx = makeCtx();
+    const s = attach(GameScene, ctx);
+    s.isEndless = true;
+    s.globalUpgradeSystem = { save: { gold: 0 } };
+    s.state = { gold: 0, score: 0, pendingLoot: [], waveManager: { currentWave: 12 }, resolveLoot() {} };
+    s._finalGameOver();
+    expect(s.globalUpgradeSystem.save.diamond).toBe(500);
+    expect(s.globalUpgradeSystem.save.equipment.forgeStones).toBe(10);
+    expect(s.globalUpgradeSystem.save.endless.milestones).toEqual({ 10: true });
+    expect(allText(ctx.texts)).toContain('里程碑奖励（已入账）');
+    expect(allText(ctx.texts)).toContain('第 10 波：💎500 ⚒️锻造石×10');
+    // 第二次死在第 12 波：不再发
+    const ctx2 = makeCtx();
+    const s2 = attach(GameScene, ctx2);
+    s2.isEndless = true;
+    s2.globalUpgradeSystem = s.globalUpgradeSystem;
+    s2.state = { gold: 0, score: 0, pendingLoot: [], waveManager: { currentWave: 12 }, resolveLoot() {} };
+    s2._finalGameOver();
+    expect(s2.globalUpgradeSystem.save.diamond).toBe(500);
+    expect(allText(ctx2.texts)).not.toContain('里程碑奖励（已入账）');
+    expect(allText(ctx2.texts)).toContain('下一档里程碑：第 25 波');
+  });
+
+  it('v9.52 一次冲到第 60 波：10/25/50 三档一起发，并显示跳关统计', () => {
+    const ctx = makeCtx();
+    const s = attach(GameScene, ctx);
+    s.isEndless = true;
+    s.globalUpgradeSystem = { save: { gold: 0 } };
+    s.state = { gold: 0, score: 0, pendingLoot: [], waveManager: { currentWave: 60, skippedWaves: 17 }, resolveLoot() {} };
+    s._finalGameOver();
+    expect(s.globalUpgradeSystem.save.diamond).toBe(3500);
+    expect(s.globalUpgradeSystem.save.equipment.forgeStones).toBe(30);
+    expect(s.globalUpgradeSystem.save.equipment.gunNotes).toBe(1);
+    expect(allText(ctx.texts)).toContain('第 25 波：');
+    expect(allText(ctx.texts)).toContain('第 50 波：');
+    expect(allText(ctx.texts)).toContain('快速清波共跳过 17 波');
+    expect(allText(ctx.texts)).toContain('新纪录');
+  });
+
+  it('v9.52 _showSkipBanner：跳过显示波数与下一波；BOSS 波前带提示；不跳时按原因解释', () => {
+    const mk = () => { const ctx = makeCtx(); const s = attach(GameScene, ctx); s.state = { leakedThisWave: 0 }; s.endlessComposer = { isBossWave: (w) => w % 10 === 0 }; return { ctx, s }; };
+    let { ctx, s } = mk();
+    s._showSkipBanner(3, { skip: 3, nextWave: 7, seconds: 4.2, reason: null }, true);
+    expect(allText(ctx.texts)).toContain('4.2s 清波 · 跳过 3 波');
+    expect(allText(ctx.texts)).toContain('下一波：第 7 波');
+    expect(allText(ctx.texts)).not.toContain('BOSS 来袭');
+    ({ ctx, s } = mk());
+    s._showSkipBanner(7, { skip: 2, nextWave: 10, seconds: 6, reason: null }, true);
+    expect(allText(ctx.texts)).toContain('跳过 2 波');
+    expect(allText(ctx.texts)).toContain('下一波：第 10 波 ☠️ BOSS 来袭');
+    ({ ctx, s } = mk());
+    s.state.leakedThisWave = 2;
+    s._showSkipBanner(5, { skip: 0, nextWave: 6, seconds: 4, reason: 'leak', wantSkip: 3 }, false);
+    expect(allText(ctx.texts)).toContain('漏怪 2 只 · 本波不跳关');
+    expect(allText(ctx.texts)).toContain('本可跳 3 波，漏怪作废');
+    ({ ctx, s } = mk());
+    s._showSkipBanner(9, { skip: 0, nextWave: 10, seconds: 3, reason: 'boss', wantSkip: 3 }, false);
+    expect(allText(ctx.texts)).toContain('下一波是 BOSS');
+    expect(allText(ctx.texts)).toContain('第 10 波 BOSS 不可跳过');
+    // slow：不弹（免刷屏）
+    ({ ctx, s } = mk());
+    const before = ctx.texts.length;
+    s._showSkipBanner(4, { skip: 0, nextWave: 5, seconds: 40, reason: 'slow', wantSkip: 0 }, false);
+    expect(ctx.texts.length).toBe(before);
+  });
+
+  it('v9.52 HudView 无尽实时计时：波中显示用时与档位，漏怪变红；剧情模式不显示', async () => {
+    const texts = [];
+    const mkText = () => { const o = { text: '', _c: '', setText(t) { this.text = t; return this; }, setColor(c) { this._c = c; return this; }, setOrigin() { return this; }, setDepth() { return this; }, setStrokeStyle() { return this; } }; texts.push(o); return o; };
+    const mkScene = (state) => ({
+      cameras: { main: { width: 540, height: 960 } },
+      add: {
+        text: mkText,
+        circle: () => ({ setDepth() { return this; }, setStrokeStyle() { return this; }, setInteractive() { return this; }, on() {} }),
+        rectangle: () => ({ setDepth() { return this; }, setStrokeStyle() { return this; }, setOrigin() { return this; }, setSize() {}, setFillStyle() {} }),
+        graphics: () => new Proxy({}, { get: () => () => undefined }),
+      },
+    });
+    const { HudView } = await import('../ui/HudView.js');
+    const composer = { skipForWave: (w, t) => t < 10 ? { skip: 3, nextWave: w + 4, clamped: false } : t < 35 ? { skip: 1, nextWave: w + 2, clamped: false } : { skip: 0, nextWave: w + 1, clamped: false } };
+    const state = { gold: 0, lives: 20, score: 0, wallHpMax: 20, waveCountdown: 0, composer, _waveClockStarted: true, waveElapsed: 4.25, leakedThisWave: 0, getWaveInfo: () => ({ wave: 3, active: true, remaining: 5 }), waveManager: {} };
+    const hud = new HudView(mkScene(state), state);
+    const timer = texts.find(t => t.text.startsWith('⏱'));
+    expect(timer.text).toBe('⏱4.3s · 跳 3');
+    expect(timer._c).toBe('#88ff88');
+    state.waveElapsed = 25; hud.update();
+    expect(timer.text).toBe('⏱25.0s · 跳 1');
+    expect(timer._c).toBe('#ffdd66');
+    state.leakedThisWave = 1; hud.update();
+    expect(timer.text).toBe('⏱25.0s · 漏怪不跳');
+    expect(timer._c).toBe('#ff6644');
+    // 剧情模式（无 composer）：波中不显示
+    state.composer = null; hud.update();
+    expect(timer.text).toBe('');
+    // 出怪前（_waveClockStarted=false）也不显示
+    state.composer = composer; state._waveClockStarted = false; hud.update();
+    expect(timer.text).toBe('');
+  });
+
+  it('v9.52 波次结算：荣誉制不 roll 材料掉落（锻造石零变化）；剧情照常 roll 入账', () => {
+    // 最小 mock 走到 update 的 waveComplete 分支（跳过升级面板/覆盖层/渲染器）
+    function mkScene(isHonor) {
+      const ctx = makeCtx();
+      const s = attach(GameScene, ctx);
+      s.isEndless = isHonor;
+      s.upgradeOverlay = { isVisible: () => false };
+      s.state = {
+        gameOver: false, levelCleared: false, pendingLevelUp: false, isHonor,
+        gold: 0, score: 0, rng: { next: () => 0.01 }, pendingLoot: [], consumeEvents: () => [],
+        xpOrbs: { orbs: [] }, balance: { waveDrops: {} },
+        update: () => ({ type: 'waveComplete', wave: 1, goldBonus: 20, perfectWave: false, levelCleared: false, skip: null }),
+      };
+      s.forgeSystem = { save: { forgeStones: 5, gunNotes: 2 } };
+      for (const k of ['enemyRenderer', 'xpOrbRenderer', 'effects', 'skillBar', 'world', 'hud', 'bossHpBar']) {
+        s[k] = { sync() {}, prune() {}, update() {}, updatePlayer() {}, floatingText() {} };
+      }
+      s.renderProjectiles = () => {};
+      s._playProjectileSounds = () => {};
+      s.showWaveComplete = () => {};
+      s.time = { now: 0, delayedCall: (_m, fn) => ({ remove() {} }) };
+      s.update(0, 16);
+      return s;
+    }
+    waveDropSpy.mockClear();
+    const honor = mkScene(true);
+    expect(waveDropSpy).not.toHaveBeenCalled();
+    expect(honor.forgeSystem.save).toEqual({ forgeStones: 5, gunNotes: 2 });
+    expect(honor.state.gold).toBe(20); // 局内金币仍加（HUD 数字，结算不入全局）
+
+    const full = mkScene(false);
+    expect(waveDropSpy).toHaveBeenCalledTimes(1);
+    expect(full.forgeSystem.save.forgeStones).toBe(6); // 剧情：+1 入账
+    expect(full.persisted).toBeGreaterThanOrEqual(1);
   });
 
   it('_showBriefing 无尽：无章节前缀、显示历史最高、不出现 Infinity', () => {

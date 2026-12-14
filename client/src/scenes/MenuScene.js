@@ -797,11 +797,11 @@ export class MenuScene extends Phaser.Scene {
     g.lineStyle(2.5, unlocked ? 0xff6633 : 0x2a2a3c, 1); g.strokeRoundedRect(cx - W / 2, y - H / 2, W, H, 12);
     root.add(g);
     root.add(this.add.text(cx - W / 2 + 22, y, unlocked ? '♾️' : '🔒', { fontSize: '28px' }).setOrigin(0.5));
-    root.add(this.add.text(cx - W / 2 + 52, y - 12, '无尽模式', {
+    root.add(this.add.text(cx - W / 2 + 52, y - 12, unlocked ? '无尽模式 · 荣誉挑战' : '无尽模式', {
       fontSize: '17px', fill: unlocked ? '#ff8844' : '#444460', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
     root.add(this.add.text(cx - W / 2 + 52, y + 14, unlocked
-      ? (best > 0 ? `没有终点 · 历史最高第 ${best} 波` : '没有终点 · 每 10 波一个 BOSS')
+      ? (best > 0 ? `历史最高第 ${best} 波 · 不发装备材料 · 里程碑一次性奖励` : '没有终点 · 每 10 波一个 BOSS · 不发装备材料')
       : `通关第 2 章（${ENDLESS_CONFIG.unlockAfter}）解锁`, {
       fontSize: '11px', fill: unlocked ? '#dddddd' : '#444460', fontFamily: 'Arial',
     }).setOrigin(0, 0.5));

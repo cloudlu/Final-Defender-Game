@@ -87,9 +87,25 @@ export class HudView {
     const info = s.getWaveInfo();
     this.waveText.setText(info.active ? `⚔️${info.wave}(${info.remaining})` : `⚔️${info.wave}`);
     this.scoreText.setText(`⭐${s.score}`);
-    this.waveCountdownText.setText(
-      !info.active && s.waveCountdown > 0 ? `⏱${Math.ceil(s.waveCountdown)}` : ''
-    );
+    if (!info.active && s.waveCountdown > 0) {
+      this.waveCountdownText.setText(`⏱${Math.ceil(s.waveCountdown)}`);
+      this.waveCountdownText.setColor('#ffaa00');
+    } else if (info.active && s.composer && s._waveClockStarted) {
+      // v9.52 无尽跳关实时档位：本波用时 → 当前还能跳几波（<10s 跳3 / <20s 跳2 / <35s 跳1）
+      // 漏怪后变红提示"本波已不跳"——玩家打的时候就该知道，而不是结算才被告知
+      const t = s.waveElapsed;
+      const r = s.composer.skipForWave(info.wave, t);
+      if (s.leakedThisWave > 0) {
+        this.waveCountdownText.setText(`⏱${t.toFixed(1)}s · 漏怪不跳`);
+        this.waveCountdownText.setColor('#ff6644');
+      } else {
+        // BOSS 波前：skipForWave 对第 9 波秒清返回 skip 0 + clamped（想跳但被 BOSS 截断）→ 提示"BOSS 前"
+        this.waveCountdownText.setText(`⏱${t.toFixed(1)}s · 跳 ${r.skip}${r.clamped ? '·BOSS前' : ''}`);
+        this.waveCountdownText.setColor(r.skip >= 3 ? '#88ff88' : r.skip >= 1 ? '#ffdd66' : '#888899');
+      }
+    } else {
+      this.waveCountdownText.setText('');
+    }
     const frac = Math.max(0, s.lives / this.wallHpMax);
     this.wallHpBar.setSize((GAME_WIDTH - 8) * frac, 5);
     this.wallHpBar.setFillStyle(frac > 0.5 ? 0x44ff44 : frac > 0.25 ? 0xffcc00 : 0xff2222);

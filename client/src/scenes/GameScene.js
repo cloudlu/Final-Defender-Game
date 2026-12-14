@@ -224,10 +224,10 @@ export class GameScene extends Phaser.Scene {
       fontSize: '12px', fill: '#ddddee', fontFamily: FONT_ROUND,
       wordWrap: { width: GAME_WIDTH - 100 }, align: 'center',
     }).setOrigin(0.5));
-    // 无尽：显示历史最高纪录（有纪录才显示"再创新高"的暗示）
+    // 无尽：显示历史最高纪录（有纪录才显示"再创新高"的暗示）+ 荣誉制/跳关规则
     const best = this.isEndless ? EndlessComposer.getRecord(this.globalUpgradeSystem.save) : 0;
     const footer = this.isEndless
-      ? (best > 0 ? `历史最高：第 ${best} 波 · 每 10 波一个 BOSS` : '没有终点 · 每 10 波一个 BOSS')
+      ? (best > 0 ? `历史最高：第 ${best} 波 · 荣誉挑战无装备材料 · 清波越快跳关越多` : '荣誉挑战 · 不发装备材料 · 清波越快跳关越多 · 每 10 波一个 BOSS')
       : `共 ${level.totalWaves} 波进攻`;
     c.add(this.add.text(GAME_WIDTH / 2, 132, footer, {
       fontSize: '11px', fill: '#888899', fontFamily: FONT_ROUND,
@@ -636,32 +636,83 @@ export class GameScene extends Phaser.Scene {
 
     if (waveResult?.type === 'waveComplete') {
       this.state.gold += waveResult.goldBonus;
-      // 波次通关材料掉落（配置驱动 + seeded rng）：锻造石保底+概率加成 ×VIP 倍率，图纸概率
-      const drop = rollWaveDrop(this.state.balance.waveDrops, this.state.rng, this.vipSystem?.stoneDropMult ?? 1);
-      // 锻造石/图纸统一写入 equipment（锻造系统读写位置），此前写顶层导致与洗练扣费永不同步
-      const fsave = this.forgeSystem.save;
-      if (drop.stones > 0) {
-        fsave.forgeStones = (fsave.forgeStones || 0) + drop.stones;
-        this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 80, `⚒️ 锻造石 +${drop.stones}${drop.bonus ? '（额外）' : ''}`, '#88ddff', 12);
+      // v9.52 荣誉制：无尽不发锻造石/图纸/宝石（防刷）。局内金币只是无尽局内的 HUD 数字，结算不入全局档
+      if (!this.state.isHonor) {
+        // 波次通关材料掉落（配置驱动 + seeded rng）：锻造石保底+概率加成 ×VIP 倍率，图纸概率
+        const drop = rollWaveDrop(this.state.balance.waveDrops, this.state.rng, this.vipSystem?.stoneDropMult ?? 1);
+        // 锻造石/图纸统一写入 equipment（锻造系统读写位置），此前写顶层导致与洗练扣费永不同步
+        const fsave = this.forgeSystem.save;
+        if (drop.stones > 0) {
+          fsave.forgeStones = (fsave.forgeStones || 0) + drop.stones;
+          this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 80, `⚒️ 锻造石 +${drop.stones}${drop.bonus ? '（额外）' : ''}`, '#88ddff', 12);
+        }
+        if (drop.notes > 0) {
+          fsave.gunNotes = (fsave.gunNotes || 0) + drop.notes;
+          this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 100, `📜 枪械图纸 +${drop.notes}`, '#ffcc88', 12);
+        }
+        // v9.22：波次通关概率掉 1 颗宝石
+        let gemDrop = null;
+        if (drop.gem && this.gemSystem) {
+          gemDrop = this.gemSystem.generate(() => this.state.rng.next());
+          const affix = this.gemSystem.getAffix(gemDrop.affixId);
+          this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 120, `💎 宝石【${affix?.name || gemDrop.affixId}】`, '#dd88ff', 12);
+        }
+        // 掉落即持久化：中途退出（关浏览器/回菜单）不丢材料
+        if (drop.stones > 0 || drop.notes > 0 || gemDrop) this._persistGlobalSave();
       }
-      if (drop.notes > 0) {
-        fsave.gunNotes = (fsave.gunNotes || 0) + drop.notes;
-        this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 100, `📜 枪械图纸 +${drop.notes}`, '#ffcc88', 12);
-      }
-      // v9.22：波次通关概率掉 1 颗宝石
-      let gemDrop = null;
-      if (drop.gem && this.gemSystem) {
-        gemDrop = this.gemSystem.generate(() => this.state.rng.next());
-        const affix = this.gemSystem.getAffix(gemDrop.affixId);
-        this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 120, `💎 宝石【${affix?.name || gemDrop.affixId}】`, '#dd88ff', 12);
-      }
-      // 掉落即持久化：中途退出（关浏览器/回菜单）不丢材料
-      if (drop.stones > 0 || drop.notes > 0 || gemDrop) this._persistGlobalSave();
       this.showWaveComplete(waveResult.wave, waveResult.goldBonus, waveResult.perfectWave);
+      // v9.52 无尽快速跳关：按本波用时跳波（引擎已算好 pendingSkip）。先飘本波结算再跳，
+      // 跳过的波不刷怪不发奖；升级三选一照常（由经验球驱动，与波数无关）。
+      // 没跳也要告诉玩家为什么（漏怪 / BOSS 波前 / 不够快）——否则"4 秒清完只跳 1 关"无从理解
+      if (waveResult.skip) {
+        const r = this.state.applyWaveSkip();
+        this._showSkipBanner(waveResult.wave, waveResult.skip, !!r);
+      }
       if (waveResult.levelCleared) {
         this.time.delayedCall(1200, () => this._onLevelCleared());
       }
     }
+  }
+
+  /**
+   * v9.52 跳关横幅。skipped=true 显示"跳过 N 波 → 第 M 波"；否则按 reason 解释：
+   *  leak：漏怪 N 只，本波不跳（本来能跳 wantSkip 波）；boss：BOSS 波前截止；slow：用时 Xs 不够快
+   */
+  _showSkipBanner(fromWave, info, skipped) {
+    const cx = GAME_WIDTH / 2;
+    const bossNext = this.endlessComposer?.isBossWave(info.nextWave);
+    let line, sub, color, subColor = '#ffffff';
+    if (skipped) {
+      line = `⚡ ${info.seconds}s 清波 · 跳过 ${info.skip} 波`;
+      sub = bossNext ? `下一波：第 ${info.nextWave} 波 ☠️ BOSS 来袭` : `下一波：第 ${info.nextWave} 波`;
+      color = '#ffe066';
+      if (bossNext) subColor = '#ff8866';
+    } else if (info.reason === 'leak') {
+      line = `⚠️ 漏怪 ${this.state.leakedThisWave} 只 · 本波不跳关`;
+      sub = info.wantSkip > 0 ? `${info.seconds}s 清波本可跳 ${info.wantSkip} 波，漏怪作废` : '无漏怪且 <35s 清波才跳';
+      color = '#ff8866';
+    } else if (info.reason === 'boss') {
+      line = `⚡ ${info.seconds}s 清波 · 下一波是 BOSS`;
+      sub = `☠️ 第 ${info.nextWave} 波 BOSS 不可跳过`;
+      color = '#ffaa66';
+      subColor = '#ff8866';
+    } else {
+      return; // slow：不弹，免得每波都刷屏（HUD 实时计时器已让玩家看到档位）
+    }
+    const c = this.add.container(cx, GAME_HEIGHT / 2 - 150).setDepth(400);
+    const t1 = this.add.text(0, 0, line, {
+      fontSize: '18px', fill: color, fontFamily: FONT_ROUND, fontStyle: 'bold',
+      stroke: '#000000', strokeThickness: 4,
+    }).setOrigin(0.5);
+    const t2 = this.add.text(0, 24, sub, {
+      fontSize: '13px', fill: subColor, fontFamily: FONT_ROUND,
+      stroke: '#000000', strokeThickness: 3,
+    }).setOrigin(0.5);
+    c.add([t1, t2]);
+    c.setAlpha(0);
+    this.tweens.add({ targets: c, alpha: 1, duration: 200 });
+    this.tweens.add({ targets: c, alpha: 0, delay: 1600, duration: 400, onComplete: () => c.destroy() });
+    if (skipped) this.cameras.main.flash(200, 255, 230, 120);
   }
 
   /** 引擎事件 → 特效路由 */
@@ -952,10 +1003,13 @@ export class GameScene extends Phaser.Scene {
         }
         // v9.23：bossShoot / warnSpeed / warnRoar / roar 已移至上方（预警圈 + 顶部横幅）
         case 'bossKill': {
-          // BOSS 击杀钻石入全局档
-          this.globalUpgradeSystem.save.diamond = (this.globalUpgradeSystem.save.diamond || 0) + ev.diamond;
-          this._persistGlobalSave();
-          this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 40, `🏆 BOSS 击杀! +${ev.gold}G +${ev.diamond}💎`, '#ffdd44', 20);
+          // BOSS 击杀钻石入全局档（v9.52 荣誉制：无尽下引擎给 0，不入账；仍保留击杀特效）
+          if (ev.diamond > 0) {
+            this.globalUpgradeSystem.save.diamond = (this.globalUpgradeSystem.save.diamond || 0) + ev.diamond;
+            this._persistGlobalSave();
+          }
+          const honor = this.state.isHonor;
+          this.effects.floatingText(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 40, honor ? '🏆 BOSS 击杀!（荣誉挑战 · 无奖励）' : `🏆 BOSS 击杀! +${ev.gold}G +${ev.diamond}💎`, '#ffdd44', honor ? 16 : 20);
           this.cameras.main.flash(400, 255, 220, 100);
           if (ev.gem && this.gemSystem) {
             const affix = this.gemSystem.getAffix(ev.gem.affixId);
@@ -1055,22 +1109,27 @@ export class GameScene extends Phaser.Scene {
   /** 最终败局：安慰金结算 + 结算画面 */
   _finalGameOver() {
     audio.stopBgm(); // v9.50b：失败结算页不再循环战斗 BGM
-    // 败局 consolation：30% 金币仍进全局存档
-    // v9.4 修复：原代码 gold = gold + _persistGlobalSave()（返回 undefined）→ gold 中毒为 NaN 持久化
-    const consolation = Math.floor(this.state.gold * 0.3);
+    const honor = !!this.isEndless;
+    // 败局 consolation：30% 金币仍进全局存档（v9.52 荣誉制：无尽无安慰金——局内金币只是局内数字）
+    const consolation = honor ? 0 : Math.floor(this.state.gold * 0.3);
     if (consolation > 0) {
       this.globalUpgradeSystem.save.gold = (this.globalUpgradeSystem.save.gold || 0) + consolation;
     }
     // v9.29 无尽：提交波数纪录（撑到第 N 波 = 纪录 N）
     let record = null;
-    if (this.isEndless) {
+    let granted = [];
+    if (honor) {
       record = EndlessComposer.submitRecord(this.globalUpgradeSystem.save, this.state.waveManager.currentWave);
+      // v9.52 一次性里程碑：≤本次波数的所有未领档一起发（唯一奖励来源，每档终身一次）
+      granted = EndlessComposer.claimMilestones(this.globalUpgradeSystem.save, this.state.waveManager.currentWave);
     }
     this._persistGlobalSave();
     const cx = GAME_WIDTH / 2, cy = GAME_HEIGHT / 2;
     this.add.rectangle(cx, cy, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.78).setDepth(300);
     this.add.text(cx, cy - 90, record ? '🏁 无尽终结' : '💀 城墙被攻破了!', { fontSize: '32px', fill: record ? '#ff8844' : '#ff4444', fontFamily: 'Arial', fontStyle: 'bold', stroke: '#000000', strokeThickness: 3 }).setOrigin(0.5).setDepth(301);
     this.add.text(cx, cy - 45, record ? `撑到第 ${this.state.waveManager.currentWave} 波 · 分数 ${this.state.score}` : `分数 ${this.state.score} · 波次 ${this.state.waveManager.currentWave}`, { fontSize: '16px', fill: '#ffffff', fontFamily: 'Arial' }).setOrigin(0.5).setDepth(301);
+    // 固定锚点：按钮带 cy+37~89。内容行向下流（剧情模式 1~2 行；无尽里程碑最多 4 档 + 标题 + 跳关统计 = 6 行，按钮锚点随之下移）
+    let y = record ? cy + 8 : cy + 15;
     if (record) {
       // 新纪录高亮；否则显示距纪录差多少
       const msg = record.isNew ? '🏆 新纪录！' : `历史最高 ${record.best} 波${record.best - this.state.waveManager.currentWave > 0 ? `（差 ${record.best - this.state.waveManager.currentWave} 波）` : ''}`;
@@ -1086,20 +1145,40 @@ export class GameScene extends Phaser.Scene {
       // 拾取时已入仓——此处只需清理 pendingLoot 标记并持久化
       for (const item of loot) this.state.resolveLoot(item, { wear: false });
       this._persistGlobalSave();
-      this.add.text(cx, cy + 15, `📦 ${loot.length} 件装备已存入锻造仓库`, { fontSize: '13px', fill: '#88ddff', fontFamily: 'Arial' }).setOrigin(0.5).setDepth(301);
+      this.add.text(cx, y, `📦 ${loot.length} 件装备已存入锻造仓库`, { fontSize: '13px', fill: '#88ddff', fontFamily: 'Arial' }).setOrigin(0.5).setDepth(301);
+      y += 17;
+    }
+    // v9.52 里程碑奖励明细（荣誉挑战唯一奖励；没有新领的档就提示下一档）+ 跳关统计
+    if (record) {
+      const line = (str, size, fill, bold) => {
+        this.add.text(cx, y, str, { fontSize: `${size}px`, fill, fontFamily: 'Arial', fontStyle: bold ? 'bold' : 'normal' }).setOrigin(0.5).setDepth(301);
+        y += 15;
+      };
+      if (granted.length > 0) {
+        line('🏅 里程碑奖励（已入账）', 14, '#88ddff', true);
+        for (const g of granted) line(`第 ${g.wave} 波：${EndlessComposer.describeMilestone(g)}`, 13, '#ffffff');
+        this.cameras.main.flash(600, 120, 255, 200);
+      } else {
+        const next = EndlessComposer.unclaimedMilestones(this.globalUpgradeSystem.save)[0];
+        if (next) line(`下一档里程碑：第 ${next.wave} 波 · ${EndlessComposer.describeMilestone(next)}`, 12, '#aabbcc');
+      }
+      const skipped = this.state.waveManager.skippedWaves || 0;
+      if (skipped > 0) line(`⚡ 快速清波共跳过 ${skipped} 波`, 12, '#ffe066');
     }
 
-    // 两个大按钮：再来一次 / 返回主菜单（对齐原版失败界面）
+    // 两个大按钮：再来一次 / 返回主菜单（对齐原版失败界面）。
+    // 按钮锚点随内容下移（固定 cy+37 只够放 2 行；无尽 4 档里程碑 + 跳关统计需 6 行），不与文字重叠
+    const btnY = Math.max(cy + 37, y + 12);
     const mkBtn = (x, label, color, fn) => {
       const g = this.add.graphics().setDepth(301);
-      g.fillStyle(0x000000, 0.3); g.fillRoundedRect(x - 95, cy + 40, 190, 52, 10);
-      g.fillStyle(color, 1); g.fillRoundedRect(x - 95, cy + 37, 190, 52, 10);
-      g.lineStyle(2, 0xffffff, 0.85); g.strokeRoundedRect(x - 95, cy + 37, 190, 52, 10);
-      g.fillStyle(0xffffff, 0.14); g.fillRoundedRect(x - 93, cy + 39, 186, 20, { tl: 10, tr: 10, bl: 0, br: 0 });
-      this.add.text(x, cy + 63, label, {
+      g.fillStyle(0x000000, 0.3); g.fillRoundedRect(x - 95, btnY + 3, 190, 52, 10);
+      g.fillStyle(color, 1); g.fillRoundedRect(x - 95, btnY, 190, 52, 10);
+      g.lineStyle(2, 0xffffff, 0.85); g.strokeRoundedRect(x - 95, btnY, 190, 52, 10);
+      g.fillStyle(0xffffff, 0.14); g.fillRoundedRect(x - 93, btnY + 2, 186, 20, { tl: 10, tr: 10, bl: 0, br: 0 });
+      this.add.text(x, btnY + 26, label, {
         fontSize: '17px', fill: '#ffffff', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0.5).setDepth(302);
-      const zone = this.add.rectangle(x, cy + 63, 190, 52, 0xffffff, 0).setDepth(303).setInteractive({ useHandCursor: true });
+      const zone = this.add.rectangle(x, btnY + 26, 190, 52, 0xffffff, 0).setDepth(303).setInteractive({ useHandCursor: true });
       zone.on('pointerdown', fn);
       return zone;
     };

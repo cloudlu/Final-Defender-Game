@@ -27,7 +27,7 @@ function _mergeEquipSpecials(base, eq) {
 }
 
 export class GameState {
-  constructor(enemyConfigs, balanceConfig, equipmentData = [], levelRuntime = null, { globalUpgrades = null, forgeSystem = null, equippedMap = null, bossConfig = null, vipSystem = null, mercenarySystem = null, gemSystem = null, rngSeed = Date.now(), composer = null } = {}) {
+  constructor(enemyConfigs, balanceConfig, equipmentData = [], levelRuntime = null, { globalUpgrades = null, forgeSystem = null, equippedMap = null, bossConfig = null, vipSystem = null, mercenarySystem = null, gemSystem = null, rngSeed = Date.now(), composer = null, rewardPolicy = null } = {}) {
     this.rng = new SeededRNG(rngSeed);
     this.wallRow = GRID.ROWS; // 城墙线：敌人越过 row 12 即漏怪
 
@@ -35,6 +35,13 @@ export class GameState {
     this.balance = balanceConfig;
     this.levelRuntime = levelRuntime;
     this.composer = composer;     // v9.29 EndlessComposer（无尽模式，可空）
+    /**
+     * 奖励策略（v9.52）：'full'（剧情，默认）| 'honor'（无尽荣誉制：不发装备/宝石/BOSS 金钻）。
+     * 缺省按 composer 推断（传 composer 即 honor），显式传入优先——测试可对剧情档强制 honor 或反向。
+     * 引擎只管"局内掉落"；材料掉落/败局金币等全局结算在 GameScene 按同一策略关闭。
+     */
+    this.rewardPolicy = rewardPolicy || (composer ? 'honor' : 'full');
+    this.isHonor = this.rewardPolicy === 'honor';
     this.globalUpgrades = globalUpgrades; // GlobalUpgradeSystem 实例（可空）
     this.forgeSystem = forgeSystem;       // EquipmentForgeSystem 实例（可空）
     this.equippedMap = equippedMap;       // { slot: uid }（可空）
@@ -99,7 +106,24 @@ export class GameState {
     this.waveCountdown = 0;
     this.leakedThisWave = 0;
     this.killedThisWave = 0;
+    this.waveElapsed = 0; // v9.52 无尽跳关计时：本波用时（真实秒，倍速不放大）
+    this._waveClockStarted = false; // 从第一只怪出场才开始计时——出怪节奏是系统定的，不该算玩家的
+    this.pendingSkip = null;
     return this.waveManager.startWave(this.rng);
+  }
+
+  /**
+   * v9.52 无尽快速跳关：按刚打完那波的用时算跳过数，直接推进波数计数。
+   * 在 waveComplete 返回后由 GameScene 调用（先结算本波奖励/飘字，再跳）。
+   * 返回 { skip, nextWave, clamped } 或 null（剧情模式 / 不跳）。
+   * 升级三选一不受影响：pendingLevelUp 由经验球驱动，打断战斗照常弹卡。
+   */
+  applyWaveSkip() {
+    if (!this.composer || !this.pendingSkip) return null;
+    const r = this.pendingSkip;
+    this.pendingSkip = null;
+    this.waveManager.skipWaves(r.skip);
+    return r;
   }
 
   /**
@@ -669,7 +693,8 @@ export class GameState {
     }
     // 经验球：击杀掉球，吸附到英雄时结算 XP（加成在吸收时算）
     this.xpOrbs.spawn(enemy.col, enemy.row, 1, () => this.rng.next());
-    const drop = this.equipmentManager.rollDrop(this.rng);
+    // v9.52 荣誉制：无尽不掉装备（防刷仓库）
+    const drop = this.isHonor ? null : this.equipmentManager.rollDrop(this.rng);
     if (drop) {
       // 原版语义：掉落即获得——立刻入锻造仓库（属性容器，v7.2）
       if (this.forgeSystem) {
@@ -700,17 +725,23 @@ export class GameState {
 
     // BOSS 击杀：固定奖励（不进即时赏金）+ 清除 BOSS 状态
     if (enemy.isBoss) {
-      this.gold += enemy.bossReward?.gold || 500;
-      this.bossRewardDiamond = (this.bossRewardDiamond || 0) + (enemy.bossReward?.diamond || 0);
+      // v9.52 荣誉制：无尽 BOSS 不给局内金/钻石/宝石（仍发 bossKill 事件供表现层用，数额 0）
+      const honor = this.isHonor;
+      this.gold += honor ? 0 : (enemy.bossReward?.gold || 500);
+      this.bossRewardDiamond = (this.bossRewardDiamond || 0) + (honor ? 0 : (enemy.bossReward?.diamond || 0));
       this.score += (enemy.bossReward?.gold || 500);
       this.bossManager.clear();
       // v9.22：BOSS 必掉 1 颗宝石（此前宝石唯一来源是抽卡）
       let gemDrop = null;
-      if (this.gemSystem) {
+      if (this.gemSystem && !honor) {
         gemDrop = this.gemSystem.generate(() => this.rng.next(), null, 2); // 保底蓝色起
         this.events.push({ type: 'gemDrop', gem: gemDrop });
       }
-      this.events.push({ type: 'bossKill', bossId: enemy.id, gold: enemy.bossReward?.gold || 500, diamond: enemy.bossReward?.diamond || 0, gem: gemDrop });
+      this.events.push({
+        type: 'bossKill', bossId: enemy.id,
+        gold: honor ? 0 : (enemy.bossReward?.gold || 500),
+        diamond: honor ? 0 : (enemy.bossReward?.diamond || 0), gem: gemDrop,
+      });
     }
 
     // 连锁爆炸被动：击杀时小范围爆炸（40% 伤害 × 该被动等级）
@@ -732,6 +763,9 @@ export class GameState {
 
   update(dt) {
     if (this.gameOver || this.paused) return null;
+    // v9.52 跳关计时用真实秒（倍速不放大）：2x/3x 下 10 秒清完 = 真实 10 秒，判定与 1x 一致。
+    // 只在首只怪出场后计时（_waveClockStarted）
+    if (this.waveManager.waveActive && this._waveClockStarted) this.waveElapsed += dt;
     dt *= this.speed;
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
 
@@ -762,6 +796,7 @@ export class GameState {
     // Spawn
     const spawn = this.waveManager.update(dt);
     if (spawn) {
+      if (!this._waveClockStarted) { this._waveClockStarted = true; this.waveElapsed = 0; } // v9.52：首只出场才起表
       const enemy = new Enemy(spawn.config, spawn.spawnCol, spawn.spawnRow, spawn.difficultyMultiplier, this.rng);
       // v9.14 调试倍率：敌血/敌速（?debug=1 面板设置）
       if (this.debugEnemyHpMult !== undefined && this.debugEnemyHpMult !== 1) {
@@ -1094,10 +1129,36 @@ export class GameState {
         this.levelCleared = true;
         this.events.push({ type: 'levelClear', levelId: this.levelRuntime?.levelId, score: this.score });
       }
+      // v9.52 无尽跳关：按本波用时（首只怪出场起算，真实秒）决定跳几波。
+      // 结果始终带 skip 信息（skip 可为 0）——UI 要能告诉玩家"为什么没跳"：
+      //   漏怪 → 本波不算"快速解决"（撞墙换跳关防 cheese）；BOSS 波前截断；用时不够快
+      let skipInfo = null;
+      if (this.composer) {
+        const r = this.composer.skipForWave(this.waveManager.currentWave, this.waveElapsed);
+        const fast = r.rawSkip > 0; // 用时够快（不考虑 BOSS 截断）
+        skipInfo = {
+          skip: 0, nextWave: this.waveManager.currentWave + 1,
+          seconds: Math.round(this.waveElapsed * 10) / 10,
+          // reason: 'leak' 漏怪 | 'boss' BOSS 波前截断 | 'slow' 用时不够快 | null 跳了
+          wantSkip: r.rawSkip,
+        };
+        if (fast && this.leakedThisWave === 0 && r.skip > 0) {
+          skipInfo.skip = r.skip;
+          skipInfo.nextWave = r.nextWave;
+          skipInfo.reason = null;
+          this.pendingSkip = skipInfo;
+        } else if (this.leakedThisWave > 0 && fast) {
+          skipInfo.reason = 'leak'; // 本来能跳，因为漏怪作废
+        } else if (fast && r.skip === 0) {
+          skipInfo.reason = 'boss'; // 够快但下一波就是 BOSS
+        } else {
+          skipInfo.reason = 'slow';
+        }
+      }
       return {
         type: 'waveComplete', wave: this.waveManager.currentWave, goldBonus,
         perfectWave: this.leakedThisWave === 0, killed: this.killedThisWave, leaked: this.leakedThisWave,
-        levelCleared,
+        levelCleared, skip: skipInfo,
       };
     }
     return null;
