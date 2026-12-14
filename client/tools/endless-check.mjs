@@ -100,7 +100,8 @@ await page.evaluate(() => {
       window.__simT += window.__DT;
       for (const s of scenes) if (s.tweens) window.__manualTweenStep(s.tweens, window.__DT);
       g.headlessStep(window.__simT, window.__DT);
-      if (i % 30 === 29) window.__autoPick();
+      // 每 30 帧（按全局帧计数，不按本次 n）自动点升级卡——升级三选一会挡住 GameScene.update
+      if ((window.__frameCount = (window.__frameCount || 0) + 1) % 30 === 0) window.__autoPick();
     }
     g.step(window.__simT, window.__DT);
   };
@@ -157,7 +158,7 @@ async function stepUntil(page, predSrc, { maxFrames = 20000, chunk = 240, label 
       // 页面若被 HMR/reload 重载，window.__stepN 会消失——明确报告而不是抛 TypeError
       if (typeof window.__stepN !== 'function') return { lost: true, frames: 0 };
       for (let i = 0; i < n; i++) {
-        window.__stepN(1);
+        window.__stepN(1); // 自动点卡在 __stepN 内按全局帧计数触发
         if (window.__pred()) return { done: true, frames: i + 1 };
       }
       return { done: false, frames: n };
