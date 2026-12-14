@@ -1,7 +1,7 @@
 # 新会话快速上手指南（CLAUDE.md / AGENTS.md 等效文件）
 
 > **目的**：新会话（new session）开始时先读本文，10 分钟内获得全部上下文，避免重踩已修复的坑。
-> 最后更新：v9.50（2026-12-14）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
+> 最后更新：v9.50b（2026-12-14）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
 
 ---
 
@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 601 例 → server 21 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 669 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，601 用例，约 5s）
+npm test              # = cd client && npm test（vitest，669 用例，约 5s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -86,7 +86,9 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 - **EnemyRenderer.sync 里多处写同一属性会互相覆盖**（v9.50）：`bodyGroup.setY` 被出场动画（+14 升起）和濒死颤动（±0.8）先后写，后者赢。出场动画分支现在 `continue` 跳过后续——新增任何"每帧写 bodyGroup 变换"的逻辑都要放在该分支**之后**，或者明确互斥。
 - **Phaser Arc/Circle 改 `radius` 属性不重绘**：必须 `setRadius()`；tween 时用一个 proxy 对象 `{r}` 做 targets + `onUpdate: () => shape.setRadius(proxy.r)`。`add.circle` 默认白色实心，画空心圈要 `setFillStyle()` 清填充。
 - **出场预警事件的坐标要用落点不是当前位置**：空降敌人在 `beginSpawnAnim` 时 `row` 已被改到上方 2.2 格，`spawnWarn` 若取 `enemy.row` 会画在空中——取 `enemy.spawnAnim.targetRow`。
-- **实验性：布局 bug 盲调三次不如实测一次**——`window.game` 已暴露，控制台遍历 scene 树打印坐标（v9.31 方法论）。`client/tools/visual-check.mjs`（v9.49）用 Playwright 直达 GameScene 截图 + 收集 console error：`cd client && node tools/visual-check.mjs`（需 dev server 在 :30000）。
+- **实验性：布局 bug 盲调三次不如实测一次**——`window.game` 已暴露，控制台遍历 scene 树打印坐标（v9.31 方法论）。`client/tools/visual-check.mjs`（v9.49）用 Playwright 直达 GameScene 截图 + 收集 console error：`cd client && node tools/visual-check.mjs`（需 dev server 在 :30000；`VISUAL_OUT` 环境变量指定输出目录）。**headless 实机验证三个坑（v9.50b，脚本已处理）**：① headless 下 rAF 只有 ~2fps，Phaser `TimeStep.smoothDelta` 把 >`_min` 的真实 delta 替换成 16ms → 游戏时间几乎冻结（倒计时不动、简报不淡出）；解法：`loop.sleep()` 后用 `game.headlessStep(t, DT)` 手动推进（跳过渲染，纯模拟）。② `TweenManager.getDelta` 基于 **`Date.now()`** 不是帧 delta → 模拟跑得快时 tween 不动；解法：`tweens.paused=true` 后每帧手动跑 `TweenManager.step` 核心循环（`tween.update(delta)`，**delta 单位是毫秒**——传秒会慢 1000 倍）。③ 升级三选一会打断 `GameScene.update`，headless 无人点击 → 永远卡住；脚本每 30 帧检测 `upgradeOverlay.isVisible()` 自动点第一张卡。**别靠"等 N 秒截图"判断动画是否正确**——先探针 `state.waveCountdown`/`enemies.length` 确认模拟真的在走。
+- **颜色工具函数必须同时认 `#hex` 和 `rgb()`**（v9.50b）：`BackgroundPainter` 的 `qday`/`qgreen` 输出 `rgb(r,g,b)` 字符串，旧 `mixHex`/`hexToRgba` 只 `parseInt(slice(1), 16)` → NaN → 草地顶部被混成深棕（截图里像"远处变暗的纵深"，其实是 bug）。统一走 `parseColor()`；`BackgroundPainter.test.js` 锁定了两种输入等价。
+- **"修复"死代码前先确认它为什么是死的**（v9.50b）：原版远景 skyline `baseY=H*0.42` 在地面之下、被后画的 `fillRect` 盖住——从来没显示过。v9.49 把它"修"到地平线上，结果 60px 天空带塞满房子挤掉太阳/月亮（用户："顶部多了很多奇怪的房子"）。**死代码可能就是设计**（或至少是玩家已习惯的样子），还原比修复安全。
 
 ## 六、控制台调试（玩家可配合输出）
 
@@ -110,7 +112,7 @@ console.table(out);
 
 - **技能**：16 主动（枪械 0.3s CD 是 DPS 基准 66.7，技能合理带 8%~50%）+ 6 被动（连射=发射期扇形/分裂=命中后溅射 40% 小弹/穿透/弹射/巨大化/连锁爆炸）。等级成长 ×1.25 伤 ×0.90 CD；控场技能（icestorm 冻结+0.2s、drone 减速+0.1s、cyclone 击退+0.3）升级涨控不涨伤。
 - **敌人**：28 种 12 类被动行为（explode/fly/dash/heal_aura/burrow/revive3/enrage/vampire/bandage_heal/dodge/免疫系/抗性系）。**精英怪**：累计波次≥8 起每只 8% 概率，血×4 赏金×3 金环。**出场方式**（v9.50，`GameState._applySpawnStyle` 随机分流）：飞行系 80% 侧飞/20% 顶部；精英固定预警圈召唤；地面怪 顶部 45%/钻地 30%（row 1~3）/空降 25%（带伞，落点 row 1~2.5）。**出发行 ≤3 是行程平衡约束**（普通僵尸到墙 ≥6s vs 顶部 8s，有直达测试锁定）。出场中 `isTargetable()=false`，推 `spawnWarn` 事件给 `EffectsLayer.spawnWarn` 画地面预警圈/边缘箭头。
-- **布局**（v9.50）：`GRID.OFFSET_Y=96`（原 160），敌人区 y=96~768，城墙 y=768，玩家 row 12.7。顶部只留 60px HUD；简报面板在 y=118（临时 2.8s）。
+- **布局**（v9.50b）：`GRID.CELL_SIZE=60, OFFSET_X=30, OFFSET_Y=140`（v9.48 原 56/46/160）。战斗区 720×480（原 672×448，+14.8%），敌人区 y=140~860，城墙 y=860，墙下 100px（原 128），玩家 row 12.7 脚 y≈948。顶部天空带 y=48~96（`groundTop = OFFSET_Y-44`）：云 4 朵 + 太阳/月亮 r=24 居中偏右，**不画远景剪影**（原版 skyline baseY=H*0.42 在地面之下，从未显示过——v9.49 试图"修复"到地平线结果变成一排房子挤掉太阳，已还原）。简报面板在 y=52~148（临时 2.8s）。右侧 SkillBar `x=GAME_WIDTH-20`（格子加大后右移 10px，与敌人区重叠 6px 可忽略）。**约束有直达测试**（`GridConstants.test.js`：宽度=540、玩家脚不出画布、墙 y=860、面积≥+14%、敌人区右边≤510）。
 - **BOSS**：10 个（boss.json），技能 summon/speedBurst/roar/rangedAttack + **狂暴**（v9.18：存活 6 分钟触发，**血量触发已禁用**（hpTriggerPct=null），无敌+×2 速 10s，每场一次）+ **环境效果 9/10**（v9.40：darkFog 弹速×0.55~0.7 / solarFlare 墙灼烧 / empField CD×1.2~1.3，死亡解除；gluttony 无环境=首个 BOSS 新手梯度）+ 免疫/弱点表全配。
 - **宝石**：7 品质（白→至尊）数值定档无随机；通用 20 词条+部位专属 13 词条（minQuality 门槛）；3 同词条同品质→升档合成；**洗练**（v9.40：仅红/至尊，`rerollAffix` 等权池含专属、排除当前词条，锻造石 20）；战力=攻击力聚合 `gemPower`（攻击 1:1/伤害%×1/暴击 1%≈3.5/秒杀 200/头选 250；**防御不计战力**，单开 `gemSurvival`）。
 - **装备**：6 部位×7 品质×品阶；词条洗练（锻造石 10/次）；合成 3 同部位同品质→升档；部位强化 Lv10 槽位继承。词条池 14 条：7 条管线词条（攻击/暴击/暴伤/所有伤害/防线血量）+ 7 条 special（六系元素/枪械/对负面怪/对高血怪，v9.47 起经 `getSpecials` 并入 `gemSpecials` 生效）。

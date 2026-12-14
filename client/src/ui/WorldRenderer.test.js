@@ -19,7 +19,7 @@ function makeScene({ image = false } = {}) {
     return o;
   };
   const scene = {
-    add: { circle: mk, ellipse: mk, rectangle: mk, triangle: mk, line: mk, arc: mk, container: mk,
+    add: { circle: mk, ellipse: mk, rectangle: mk, triangle: mk, polygon: mk, line: mk, arc: mk, container: mk,
       graphics: () => { const o = mk(); for (const m of ['fillStyle', 'fillRect', 'lineStyle', 'lineBetween', 'fillRoundedRect', 'strokeRoundedRect', 'fillCircle', 'fillTriangle']) o[m] = () => o; return o; } },
     cameras: { main: { width: 540, height: 960 } },
     tweens: { add: () => ({}) },

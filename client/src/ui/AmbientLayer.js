@@ -1,4 +1,4 @@
-import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
+import { GAME_WIDTH, GAME_HEIGHT, GRID } from '../engine/GridConstants.js';
 import { BLEND_ADD } from './EffectsLayer.js';
 
 /**
@@ -12,7 +12,8 @@ import { BLEND_ADD } from './EffectsLayer.js';
 
 /** 天气定义：粒子数/颜色/尺寸/速度/方向/摆动。dir: +1 向下, -1 向上, 0 水平 */
 export const WEATHER_DEFS = {
-  mist:    { count: 9,  color: 0xbfc8e8, alpha: 0.07, size: [40, 90], vy: [2, 6],    vx: [6, 14],  dir: 1,  sway: 0,   shape: 'blob', drift: 1 },
+  // v9.50 Q 版：雾团在亮绿草地上像"气泡"——白雾 + 低 alpha + 扁椭圆（原来是灰蓝 0.07 的 40~90px 正圆，暗背景下是雾、亮背景下是气泡）
+  mist:    { count: 9,  color: 0xffffff, alpha: 0.07, size: [50, 100], vy: [2, 6],    vx: [6, 14],  dir: 1,  sway: 0,   shape: 'blob', drift: 1 },
   spores:  { count: 22, color: 0xc8ffb0, alpha: 0.55, size: [1, 2.4], vy: [-10, -4], vx: [-6, 6],  dir: -1, sway: 14,  shape: 'dot',  glow: true },
   embers:  { count: 26, color: 0xff9a3c, alpha: 0.8,  size: [1.2, 2.8], vy: [-34, -14], vx: [-10, 10], dir: -1, sway: 18, shape: 'dot', glow: true },
   rain:    { count: 46, color: 0x9fb8d8, alpha: 0.35, size: [1, 1.6], vy: [260, 360], vx: [-30, -10], dir: 1, sway: 0,  shape: 'streak' },
@@ -61,13 +62,16 @@ export class AmbientLayer {
     mk(GAME_WIDTH * 0.2, GAME_HEIGHT * 0.5, 260, skyTop, 0.12); // 左下角暗部补光
   }
 
-  /** 视差雾带：两条，不同速度/高度，制造深度。v9.49 Q 版：白色柔雾（原章节深紫雾在亮背景上显灰） */
+  /** 视差雾带：两条，不同速度/高度，制造深度。v9.49 Q 版：白色柔雾（原章节深紫雾在亮背景上显灰）。
+   * v9.50：截图中 46~62px 高的椭圆在纯绿草地上像"气泡"——改成更扁（22~30px）、更宽、更淡（0.04），
+   * 且贴地平线（敌人区上部 1~3 行），远处薄雾才有纵深感 */
   _buildFogBands() {
     const fogHex = 0xffffff;
+    const horizon = GRID.OFFSET_Y + GRID.CELL_SIZE * 1.2;
     for (let i = 0; i < 2; i++) {
       const band = this.scene.add.ellipse(
-        GAME_WIDTH * (i === 0 ? 0.3 : 0.75), GAME_HEIGHT * (i === 0 ? 0.40 : 0.30),
-        GAME_WIDTH * (i === 0 ? 1.3 : 1.0), 46 + i * 16, fogHex, i === 0 ? 0.10 : 0.07,
+        GAME_WIDTH * (i === 0 ? 0.3 : 0.75), horizon + i * GRID.CELL_SIZE * 1.4,
+        GAME_WIDTH * (i === 0 ? 1.6 : 1.3), 22 + i * 8, fogHex, i === 0 ? 0.045 : 0.035,
       ).setDepth(2);
       band.vx = (i === 0 ? 6 : -4);
       this.fogBands.push(band);
@@ -81,7 +85,8 @@ export class AmbientLayer {
       const size = rand(d.size[0], d.size[1]);
       let obj;
       if (d.shape === 'blob') {
-        obj = this.scene.add.circle(rand(0, GAME_WIDTH), rand(0, GAME_HEIGHT), size, d.color, d.alpha).setDepth(3);
+        // 扁椭圆（宽 2×size、高 0.7×size）：贴着地面的薄雾，不是圆气泡
+        obj = this.scene.add.ellipse(rand(0, GAME_WIDTH), rand(0, GAME_HEIGHT), size * 2, size * 0.7, d.color, d.alpha).setDepth(3);
         obj.setBlendMode(BLEND_ADD);
       } else if (d.shape === 'streak') {
         // 雨丝：细长矩形，角度跟随速度方向

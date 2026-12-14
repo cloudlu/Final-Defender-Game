@@ -35,18 +35,41 @@ export function qbrite(hex, { lighten = 0.55, sat = 1.35 } = {}) {
   return `rgb(${cl(r)},${cl(g)},${cl(b)})`;
 }
 
-/** 地面专用：把任意土色变成"章节色调的草地"——取原色亮度决定深浅，色相向绿偏移并保留一点原色倾向 */
+/** v9.50 Q 版"白天化"：暗夜主题（S1 #0a0a1e）经 qbrite 后是 rgb(149,149,161) 灰紫阴天——深夜色的色度太弱，
+ *  纯提饱和救不回来。改为：**白天基准天空色 + 章节色调偏移**——
+ *  基准 = 明亮晴空 ['#4fb3ff', '#8fd3ff', '#d6f0ff']（顶→地平线渐浅）；章节色只取其"相对灰度的偏向"（r-g / b-g）
+ *  按 strength 混入：S1 蓝紫夜 → 偏蓝的晴空；S3 红色主题 → 偏橙的午后；无偏向 → 标准晴空。保留章节差异又不失明亮 */
+export const QDAY_SKY = ['#4fb3ff', '#8fd3ff', '#d6f0ff'];
+export function qday(hex, idx = 0) {
+  const h = String(hex).replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const mean = (r + g + b) / 3 || 1;
+  // 章节色相对灰度的偏向（-1..1）：+ 表示该通道强
+  const dr = (r - mean) / mean, db = (b - mean) / mean;
+  const base = QDAY_SKY[Math.min(idx, QDAY_SKY.length - 1)];
+  const m = /#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(base);
+  const [br, bg, bb] = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+  const dg = Math.max(-1, Math.min(1, (g - mean) / mean));
+  const strength = 38; // 偏向 ±1 时通道偏移 ±38（蓝紫夜 #0a0a1e：db≈+1.5 → clamp 1 → b +38；红主题 #3a0a0a：db≈-1 → b -38）
+  const cl = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return `rgb(${cl(br + dr * strength)},${cl(bg + dg * strength * 0.5)},${cl(bb + db * strength)})`;
+}
+
+/** 地面专用：把任意土色变成"章节色调的草地"——白天基准草绿 × 章节色偏向（r 偏强→偏黄绿、b 偏强→偏蓝绿） */
 export function qgreen(hex, { lightness = 0.62, sat = 0.55 } = {}) {
   const h = String(hex).replace('#', '');
   const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
   const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const mean = (r + g + b) / 3 || 1;
+  // 基准草绿 (110,205,95)，按原色亮度微调明暗（lum 0.1~0.9 → ×0.92~1.08），按 r/b 相对灰度的偏向决定偏黄还是偏蓝绿
   const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  // 基准草绿 (110,205,95)，按原色亮度微调明暗，按原色 r/b 偏移决定偏黄还是偏蓝绿（保留章节差异）
-  const dr = (r - g) / 255, db = (b - g) / 255; // -1..1
-  const L = lightness * (0.75 + lum * 0.5);
-  const R = L * 255 * (1 + dr * sat * 0.8);
-  const G = L * 255 * (1.08 + sat * 0.15);
-  const B = L * 255 * (0.95 + db * sat * 0.8);
+  const dr = Math.max(-1, Math.min(1, (r - mean) / mean));
+  const db = Math.max(-1, Math.min(1, (b - mean) / mean));
+  const L = lightness * (0.92 + lum * 0.16);
+  const R = L * 255 * (0.70 + dr * sat * 0.5);
+  const G = L * 255 * (1.30 + sat * 0.1);
+  const B = L * 255 * (0.60 + db * sat * 0.5);
   const cl = (v) => Math.max(0, Math.min(255, Math.round(v)));
   return `rgb(${cl(R)},${cl(G)},${cl(B)})`;
 }
@@ -62,7 +85,7 @@ export function paintBattleBackground(scene, theme = null, chapterId = null) {
   // 地面：原主题是暗棕/灰土色，Q 版要草地——先向绿色拉（hue 偏移），再提亮
   const t = {
     ...raw,
-    sky: raw.sky.map(c => qbrite(c, { lighten: 0.6 })),
+    sky: raw.sky.map((c, i) => qday(c, i)), // v9.50：qbrite→qday（白天基准 + 章节色偏向，不再灰紫阴天）
     ground: raw.ground.map(c => qgreen(c)),
     moon: raw.moon,
     fog: 'rgba(255,255,255,0.14)',
@@ -86,9 +109,11 @@ export function paintBattleBackground(scene, theme = null, chapterId = null) {
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, H * 0.55);
 
-  // === 2. 太阳/月亮 + 光晕（Q 版：大圆 + 笑脸可选；这里只做柔和光晕） ===
-  const moonX = W * 0.78, moonY = 90, moonR = 40;
-  const halo = ctx.createRadialGradient(moonX, moonY, moonR * 0.5, moonX, moonY, moonR * 3);
+  // === 2. 太阳/月亮 + 光晕（完整露出在天空带中央偏右；v9.50 修：此前 r=40@y=90 下沿被地面盖 20px）
+  const groundTop = GRID.OFFSET_Y - 44; // 地平线：敌人区上方 44px 的草地边缘（天空带 = HUD 下方 48 → groundTop）
+  const moonX = W * 0.74, moonR = 24;
+  const moonY = 48 + (groundTop - 48) / 2; // 天空带垂直居中
+  const halo = ctx.createRadialGradient(moonX, moonY, moonR * 0.6, moonX, moonY, moonR * 2.6);
   halo.addColorStop(0, hexToRgba(t.moon, 0.35));
   halo.addColorStop(1, hexToRgba(t.moon, 0));
   ctx.fillStyle = halo;
@@ -99,65 +124,45 @@ export function paintBattleBackground(scene, theme = null, chapterId = null) {
   ctx.fill();
   // 卡通环形山：浅色圆斑
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
-  ctx.beginPath(); ctx.arc(moonX - 12, moonY - 8, 7, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(moonX + 10, moonY + 8, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(moonX - 7, moonY - 5, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(moonX + 6, moonY + 5, 3, 0, Math.PI * 2); ctx.fill();
 
-  // === 3. 卡通云朵（替代星星：Q 版白天不需要星星，用几团圆头云） ===
-  for (let i = 0; i < 7; i++) {
-    const cx = Math.random() * W, cy = 40 + Math.random() * H * 0.2;
-    const cw = 40 + Math.random() * 50;
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    for (const [dx, dy, r] of [[-cw * 0.35, 0, cw * 0.28], [0, -cw * 0.12, cw * 0.36], [cw * 0.35, 0, cw * 0.28]]) {
+  // === 3. 卡通云朵（替代星星：Q 版白天用几团圆头云）。
+  // v9.50 修：只画在天空带、避开太阳周围（否则像"房子"堆在顶部）、数量 4 朵、小而扁
+  for (let i = 0; i < 4; i++) {
+    // x 在太阳左侧 2/3 区域随机，不与太阳重叠
+    const cx = Math.random() * W * 0.6, cy = 56 + Math.random() * Math.max(8, groundTop - 56 - 20);
+    const cw = 34 + Math.random() * 26;
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    for (const [dx, dy, r] of [[-cw * 0.35, 0, cw * 0.22], [0, -cw * 0.1, cw * 0.3], [cw * 0.35, 0, cw * 0.22]]) {
       ctx.beginPath(); ctx.arc(cx + dx, cy + dy, r, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.fillRect(cx - cw * 0.35, cy, cw * 0.7, cw * 0.2);
+    ctx.fillRect(cx - cw * 0.35, cy, cw * 0.7, cw * 0.16);
   }
 
-  // === 4. 远景卡通小镇（替代废墟剪影：圆头房子 + 三角屋顶 + 暖色窗户） ===
-  const townColor = mixHex(t.sky[2], '#ffffff', 0.1);
-  const townColor2 = mixHex(t.sky[2], '#000000', 0.12);
-  const skyline = (baseY, color, maxH, step, density) => {
-    let x = -10;
-    while (x < W + 10) {
-      if (Math.random() > density) { x += step * 0.5; continue; }
-      const w = step * (0.6 + Math.random() * 0.9);
-      const h = maxH * (0.3 + Math.random() * 0.7);
-      // 房身（圆角）
-      ctx.fillStyle = color;
-      roundRect(ctx, x, baseY - h, w, h, 4);
-      // 屋顶（三角，略宽出房身）
-      ctx.beginPath();
-      ctx.moveTo(x - 4, baseY - h);
-      ctx.lineTo(x + w / 2, baseY - h - 12 - Math.random() * 10);
-      ctx.lineTo(x + w + 4, baseY - h);
-      ctx.closePath();
-      ctx.fill();
-      // 窗户
-      if (Math.random() < 0.6) {
-        ctx.fillStyle = t.lights;
-        for (let wy = baseY - h + 10; wy < baseY - 10; wy += 16) {
-          for (let wx = x + 6; wx < x + w - 10; wx += 14) {
-            if (Math.random() < 0.35) { roundRect(ctx, wx, wy, 6, 7, 2); }
-          }
-        }
-      }
-      x += w + 6;
-    }
-  };
-  skyline(H * 0.42, townColor, 110, 46, t.ruinDensity);
-  skyline(H * 0.46, townColor2, 80, 60, t.ruinDensity);
+  // === 4. 远景：v9.49 曾把小镇 skyline 画到地平线上，结果和太阳/云挤在 60px 天空带里成了一排"奇怪的房子"。
+  // 原版（v9.48 之前）的废墟剪影 baseY=H*0.42 在地面之下，从来没显示过——顶部本来就只有天空+月亮+星星。
+  // 还原：不画远景剪影。Q 版的"小镇感"交给中景小树（第 7 节）承担。
 
   // === 5. 地面：草地（亮绿渐变 + 浅色格纹营造"游戏棋盘"感） ===
-  const groundTop = GRID.OFFSET_Y - 30;
+  // v9.50：地面从地平线开始，远处偏黄绿、近处偏深绿——制造纵深，避免整屏一色
   const ground = ctx.createLinearGradient(0, groundTop, 0, H);
-  ground.addColorStop(0, t.ground[0]);
+  ground.addColorStop(0, mixHex(t.ground[0], '#c8e070', 0.35)); // 远：偏黄绿（受光）
+  ground.addColorStop(0.35, t.ground[0]);
   ground.addColorStop(1, t.ground[1]);
   ctx.fillStyle = ground;
   ctx.fillRect(0, groundTop, W, H - groundTop);
-  // 草地格纹（棋盘格，与敌人行走网格对齐，浅色 alpha 很低只是暗示）
+  // 地平线柔化：草地上边缘 16px 向天空底色渐隐（硬切的一条线在 Q 版亮色下很扎眼）
+  const horizon = ctx.createLinearGradient(0, groundTop - 16, 0, groundTop);
+  horizon.addColorStop(0, hexToRgba(t.sky[2], 0));
+  horizon.addColorStop(1, hexToRgba(t.sky[2], 0.55));
+  ctx.fillStyle = horizon;
+  ctx.fillRect(0, groundTop - 16, W, 16);
+  // 草地格纹（棋盘格，与敌人行走网格对齐，浅色 alpha 很低只是暗示）。
+  // 只画敌人区 ROWS 行——多画一行会在城墙下方多出一条格子带，看起来像"玩家区域变大了"（用户反馈 v9.50）
   const cell = GRID.CELL_SIZE;
   ctx.fillStyle = 'rgba(255,255,255,0.07)';
-  for (let r = 0; r < GRID.ROWS + 1; r++) {
+  for (let r = 0; r < GRID.ROWS; r++) {
     for (let c = 0; c < GRID.COLS; c++) {
       if ((r + c) % 2 === 0) ctx.fillRect(GRID.OFFSET_X + c * cell, GRID.OFFSET_Y + r * cell, cell, cell);
     }
@@ -228,15 +233,24 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 /** '#rrggbb' → 'rgba(r,g,b,a)' */
-function hexToRgba(hex, a) {
-  const h = hex.replace('#', '');
+/** 解析 '#rgb' / '#rrggbb' / 'rgb(r,g,b)' → [r,g,b]（v9.50：qday/qgreen 输出 rgb() 字符串，旧版只认 #hex） */
+export function parseColor(c) {
+  const s = String(c).trim();
+  const m = /^rgb\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)\)/.exec(s);
+  if (m) return [+m[1], +m[2], +m[3]];
+  const h = s.replace('#', '');
   const n = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-/** 两个 '#rrggbb' 按比例混合 */
-function mixHex(a, b, t) {
-  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
-  const ch = (sh) => Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t);
-  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+function hexToRgba(hex, a) {
+  const [r, g, b] = parseColor(hex);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+/** 两个颜色（'#rrggbb' 或 'rgb()'）按比例混合 */
+export function mixHex(a, b, t) {
+  const pa = parseColor(a), pb = parseColor(b);
+  const ch = (i) => Math.round(pa[i] * (1 - t) + pb[i] * t);
+  return `rgb(${ch(0)},${ch(1)},${ch(2)})`;
 }

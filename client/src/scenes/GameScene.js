@@ -211,16 +211,16 @@ export class GameScene extends Phaser.Scene {
   _showBriefing(level) {
     const { width } = this.cameras.main;
     const c = this.add.container(0, 0).setDepth(450);
-    c.add(this.add.rectangle(GAME_WIDTH / 2, 118, GAME_WIDTH - 40, 100, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
+    c.add(this.add.rectangle(GAME_WIDTH / 2, 100, GAME_WIDTH - 40, 96, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
     const chap = this.chapterManager?.chapterOf(level.levelId);
     const chapTag = this.isEndless ? '' : (chap ? `第 ${chap.id} 章 · ${chap.name} · ` : '');
-    c.add(this.add.text(GAME_WIDTH / 2, 90, `【${chapTag}${level.name}】${level.elite ? ' · 精英难度' : ''}`, {
+    c.add(this.add.text(GAME_WIDTH / 2, 74, `【${chapTag}${level.name}】${level.elite ? ' · 精英难度' : ''}`, {
       fontSize: '17px', fill: this.isEndless ? '#ff8844' : '#66ccff', fontFamily: FONT_ROUND, fontStyle: 'bold',
     }).setOrigin(0.5));
     const briefText = (level.brief && !/^第 \d+ 关。?$/.test(level.brief.trim()))
       ? level.brief
       : (chap?.sub || level.brief || ''); // 占位符 brief → 用章节副标题
-    c.add(this.add.text(GAME_WIDTH / 2, 126, briefText, {
+    c.add(this.add.text(GAME_WIDTH / 2, 108, briefText, {
       fontSize: '12px', fill: '#ddddee', fontFamily: FONT_ROUND,
       wordWrap: { width: GAME_WIDTH - 100 }, align: 'center',
     }).setOrigin(0.5));
@@ -229,7 +229,7 @@ export class GameScene extends Phaser.Scene {
     const footer = this.isEndless
       ? (best > 0 ? `历史最高：第 ${best} 波 · 每 10 波一个 BOSS` : '没有终点 · 每 10 波一个 BOSS')
       : `共 ${level.totalWaves} 波进攻`;
-    c.add(this.add.text(GAME_WIDTH / 2, 152, footer, {
+    c.add(this.add.text(GAME_WIDTH / 2, 132, footer, {
       fontSize: '11px', fill: '#888899', fontFamily: FONT_ROUND,
     }).setOrigin(0.5));
     this.tweens.add({ targets: c, alpha: 0, delay: 2800, duration: 500, onComplete: () => c.destroy() });

@@ -66,7 +66,8 @@ export class SkillBar {
     this.buttons = [];
     this.selectedId = this.selectedId || 'attack';
 
-    const x = GAME_WIDTH - 30;
+    // v9.50：格子 56→60 后敌人区右边到 510，技能栏右移 10px 贴边（左边缘 504，仅重叠 6px，视觉可忽略）
+    const x = GAME_WIDTH - 20;
     const startY = 170;
     const spacing = 42;
     const skills = this.state.player.skills.filter(s => s.unlocked);

@@ -92,8 +92,10 @@ export class WorldRenderer {
     c.add(this.playerGlow);
     this.scene.tweens.add({ targets: this.playerGlow, scaleX: 1.15, scaleY: 1.15, alpha: 0.07, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 
-    // 披风（在身体后面，随呼吸轻摆）——Q 版：短而宽
-    const cape = P.triangle(0, 8, -14, 12, 14, 12, 0x3b6fe0, 1);
+    // 披风（在身体后面，随呼吸轻摆）——Q 版：短而宽的梯形，从肩部垂到脚下。
+    // 此前是 triangle(0,8,-14,12,14,12) = 高 12/底宽 28 的扁三角，底边紧贴脚下，
+    // 在草地上视觉上就是"玩家站在一条蓝色横线上"（用户反馈 v9.50）。
+    const cape = P.polygon(0, 0, [ [-9, -6], [9, -6], [12, 14], [-12, 14] ], 0x3b6fe0, 1);
     cape.setStrokeStyle(2.5, 0x1e3a8a);
     c.add(cape);
     this.playerCape = cape;
