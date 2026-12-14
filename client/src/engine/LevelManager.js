@@ -1,4 +1,5 @@
 import levelsData from '../data/levels.json';
+import balanceData from '../data/balance.json';
 import { LEVEL_NAMES } from '../data/levelNames.js';
 
 /**
@@ -107,7 +108,10 @@ export class LevelManager {
    */
   completeLevel(levelId, { wallHpLeft = 0, wallHpMax = 1, elite = false } = {}) {
     const pct = wallHpLeft / wallHpMax;
-    const stars = pct >= 0.8 ? 3 : pct >= 0.5 ? 2 : 1;
+    // v9.53h：阈值唯一来源 balance.json.starThresholds（此前 completeLevel 内联 0.8/0.5，
+    // static starThresholds 是键名还不一致的死副本——改配置不生效）
+    const t = balanceData.starThresholds;
+    const stars = pct >= t.threeStar ? 3 : pct >= t.twoStar ? 2 : 1;
     const key = elite ? `${levelId}:elite` : levelId;
     const prev = this.save.stars[key] || 0;
     const newRecord = stars > prev;
@@ -116,7 +120,4 @@ export class LevelManager {
     if (elite) this.save.cleared[`${levelId}:elite`] = true;
     return { cleared: true, stars, newRecord };
   }
-
-  /** 星级阈值（balance.json starThresholds 的消费方） */
-  static starThresholds = { three: 0.8, two: 0.5, one: 0.01 };
 }

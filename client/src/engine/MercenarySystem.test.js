@@ -26,6 +26,17 @@ describe('MercenarySystem', () => {
     expect(total).toBeGreaterThanOrEqual(30 + 15 + 100); // 保底品质加成+等级成长
   });
 
+  it('单兵贡献 getPassiveAttack 与总和同源（UI 显示不再手写 6.5 公式）', () => {
+    const m = new MercenarySystem(mercData.mercenaries, freshSave());
+    m.acquire('merc_flame');
+    m.acquire('merc_mg');
+    m.save.owned['merc_mg'].level = 30;
+    const sum = Object.keys(m.save.owned).reduce((t, id) => t + m.getPassiveAttack(id), 0);
+    expect(m.getTotalPassiveAttack()).toBe(sum);
+    expect(m.getPassiveAttack('merc_mg')).toBe((mercData.atkBonusByQuality['精良'] || 0) + Math.floor(29 * MercenarySystem.LEVEL_ATK_PER_LEVEL));
+    expect(m.getPassiveAttack('nope')).toBe(0);
+  });
+
   it('deploy: two slots, no duplicates', () => {
     const m = new MercenarySystem(mercData.mercenaries, freshSave());
     m.acquire('merc_flame');

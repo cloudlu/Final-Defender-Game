@@ -128,7 +128,7 @@ export class TavernPanel {
         fontSize: '14px', fill: qc.color, fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0, 0.5));
       this.listContainer.add(this.scene.add.text(cx - 190, y + 11,
-        `${st.quality} Lv.${st.level} · 被动攻击+${(this.mercs.config.atkBonusByQuality[st.quality] || 0) + Math.floor((st.level - 1) * 6.5)}`, {
+        `${st.quality} Lv.${st.level} · 被动攻击+${this.mercs.getPassiveAttack(id)}`, {
         fontSize: '10.5px', fill: '#aabbcc', fontFamily: 'Arial',
       }).setOrigin(0, 0.5));
       if (deployedSlot >= 0) {

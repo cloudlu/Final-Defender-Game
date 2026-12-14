@@ -1,26 +1,24 @@
 /**
  * DailyRewardSystem: 每日签到（Meta 层）。
- * 7 日循环奖励表（balance.json dailyRewards.cycle 驱动）；
+ * 7 日循环奖励表（balance.json dailyRewards.cycle 唯一来源）；
  * 按本地自然日领取，每天 1 次；超 streakBreakHours 断签重置 Day1。
  * 纯逻辑。日期由注入的 nowFn 提供（可测）。
  */
+import balanceData from '../data/balance.json';
+
 export class DailyRewardSystem {
   /** 签到子系统的空存档骨架（v9.53g 唯一定义：此前 MenuScene 手写） */
   static defaultSave() {
     return { lastClaimDate: null, streakDay: 0 };
   }
 
-  constructor(balanceConfig, save = null, nowFn = () => new Date()) {
-    this.cycle = balanceConfig?.dailyRewards?.cycle || [
-      { day: 1, type: 'gold', amount: 500 },
-      { day: 2, type: 'diamond', amount: 50 },
-      { day: 3, type: 'gold', amount: 1500 },
-      { day: 4, type: 'diamond', amount: 100 },
-      { day: 5, type: 'gold', amount: 5000 },
-      { day: 6, type: 'diamond', amount: 200 },
-      { day: 7, type: 'diamond', amount: 300 },
-    ];
-    this.breakHours = balanceConfig?.dailyRewards?.streakBreakHours ?? 48;
+  constructor(balanceConfig = balanceData, save = null, nowFn = () => new Date()) {
+    // v9.53g：此前这里内联了一份 7 日表兜底，已与 balance.json 漂移
+    // （day4 钻石100 vs 锻造石30、day6 钻石200 vs 图纸10）。现在唯一来源是 JSON——
+    // 传 {} / 不传时也回落到同一份，不再有第二张表。
+    const cfg = balanceConfig?.dailyRewards || balanceData.dailyRewards;
+    this.cycle = cfg.cycle;
+    this.breakHours = cfg.streakBreakHours ?? 48;
     this.save = save || DailyRewardSystem.defaultSave();
     this._nowFn = nowFn;
   }

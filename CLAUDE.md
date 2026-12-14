@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 761 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 767 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，761 用例，约 5s）
+npm test              # = cd client && npm test（vitest，767 用例，约 5s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -75,7 +75,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 12. **测试里的临时用户名 ≤ 20 字符**（服务端注册上限）：`'prefix_' + Date.now()` 是 13 位——前缀超过 7 字符就会注册失败，且 `registerAndLogin` 会静默退回 login 分支（v9.47 踩到）。
 13. **服务端校验器不得比引擎更严**：用**真实存档**跑一遍新校验再上线——v9.47 的存档白名单第一版会拒绝所有老玩家的档（`forgeLevels.accessory` 是旧 3 槽时代的惰性遗留键，引擎不读它但一直带着）。校验只断言"骨架形状"，未知键放行（向前兼容）。
 14. **敌人选目标一律用 `e.isTargetable()`，不用 `e.alive`**（v9.50）：出场动画中（钻地/空降/召唤/侧飞）的敌人 `alive=true` 但 `spawnDone=false`，不可被攻击、不可被弹道 `hitIds` 标记（否则穿透弹落地后打不到）。`_hitEnemy`/`_damageEnemy` 入口有 `spawnDone` 守卫兜底，但 `.filter(e => e.alive)` 的目标池若不改为 `isTargetable()`，会把出场中的敌人当锚点/目标。**alive 计数和清理（`this.enemies.filter(e => e.alive)` 回收）仍用 `alive`**。
-15. **数据表/骨架只有一个定义处**（v9.53g，用户："怎么会出现多种口径实现一种功能"的横向排查）：① 空存档骨架由各引擎 `static defaultSave()` 导出（`EquipmentForgeSystem/GemSystem/MercenarySystem/DailyRewardSystem/GlobalUpgradeSystem/VipSystem`），场景层/UI 只许 `save.x || XxxSystem.defaultSave()`，构造器逐键补全（只补 `undefined/null`，不覆盖已有值）；② 部位中文名 `SLOT_NAMES`、品质中文名 `QUALITY_NAMES`、品质色 `QUALITY_COLORS` 只在 `EquipmentForgeSystem.js` 定义，UI import；③ 精英怪等战斗参数进 `balance.json`，引擎不写字面量。**`SingleSource.test.js` 7 条结构测试**：去注释后扫源码 + 锁 `balance.elite` + 断言各 `defaultSave()` 能被构造器直接消费。新增一种"每处都要抄一遍"的表，先问它该住在哪个引擎里。
+15. **数据表/骨架只有一个定义处**（v9.53g，用户："怎么会出现多种口径实现一种功能"的横向排查）：① 空存档骨架由各引擎 `static defaultSave()` 导出（`EquipmentForgeSystem/GemSystem/MercenarySystem/DailyRewardSystem/GlobalUpgradeSystem/VipSystem`），场景层/UI 只许 `save.x || XxxSystem.defaultSave()`，构造器逐键补全（只补 `undefined/null`，不覆盖已有值）；② 部位中文名 `SLOT_NAMES`、品质中文名 `QUALITY_NAMES`、品质色 `QUALITY_COLORS` 只在 `EquipmentForgeSystem.js` 定义，UI import；③ 精英怪等战斗参数进 `balance.json`，引擎不写字面量。**`SingleSource.test.js` 10 条结构测试**：去注释后扫源码 + 锁 `balance.elite`/`starThresholds`/`dailyRewards.cycle` + 断言各 `defaultSave()` 能被构造器直接消费。新增一种"每处都要抄一遍"的表，先问它该住在哪个引擎里。
 
 ## 五、高频坑（全部踩过，别再踩）
 
@@ -95,6 +95,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 - **"修复"死代码前先确认它为什么是死的**（v9.50b）：原版远景 skyline `baseY=H*0.42` 在地面之下、被后画的 `fillRect` 盖住——从来没显示过。v9.49 把它"修"到地平线上，结果 60px 天空带塞满房子挤掉太阳/月亮（用户："顶部多了很多奇怪的房子"）。**死代码可能就是设计**（或至少是玩家已习惯的样子），还原比修复安全。
 - **同一指标只能有一个定义**（v9.53b→f，用户："16 阶武器分数反而更低，换上却 +20" → 追问"怎么会出现多种口径实现一种功能"）：单件评分 `scoreEntry` 的品阶/品质权重是 v9.20 底盘接入实战**之前**定的（tier×3/品质×12），而主菜单总战力 `getTotalPower` 一直把底盘 1:1 算进去——两个数字对同一件事给出相反结论（亮亮 16 阶彩武 404 vs 10 阶 352，总战力却只掉 20）。**v9.53b 只补了底盘 = 局部修补，用户第二组数字证明公式仍是两份**。v9.53f 根治：`PowerScale.js` 唯一权重表，`powerContribution` 唯一贡献函数，`getTotalPower` 只做加法——铁律 10b/10c + `PowerScale.test.js` 四条结构测试。**教训：补丁前先问"为什么会有第二个公式"，而不是把第二份也补一遍。**
 - **"接线"漏一处 = 功能静默失效**（v9.53g）：`EquipmentForgeSystem.setEquippedMap()` 从 v9.3x 起就存在，但**生产代码零调用**，`combine()` 的"已穿戴不可合成"守卫读 `save.equipped`（生产从来不存在）→ 守卫从未生效。修法不是补一处调用，而是**构造器第 4 参直接接 `globalSave.equipped`**——"必须记得调"的 API 就是会被遗忘的 API。同一类还有：`g_attack` 每级被算两次（显式 ×5 + 未登记进 `DOUBLE_COUNTED_DAMAGE_SOURCES` 的乘区 ≈5）。**结构化守卫要用测试锁"每个入口都走同一路径"，不是靠注释提醒。**
+- **兜底表一定会漂移**（v9.53h）：`DailyRewardSystem` 曾内联一份 7 日签到表当 `balanceConfig` 缺失时的兜底，早已和 `balance.json` 变成两个游戏（day4 钻石100 vs 锻造石30、day6 钻石200 vs 图纸10）。修法是**兜底直接引用同一份 JSON**（`const cfg = balanceConfig?.dailyRewards || balanceData.dailyRewards`），不是"记得两边一起改"。同轮：星级阈值从 `completeLevel` 内联 0.8/0.5 改为读 `balance.json.starThresholds`（并删掉键名不一致的死 `static`）；佣兵 `6.5` 公式收进 `MercenarySystem.getPassiveAttack()`，酒馆显示不再手抄。**任何"先写一份默认值、以后再读配置"的设计，默认值都要指向配置文件本身。**
 
 ## 六、控制台调试（玩家可配合输出）
 

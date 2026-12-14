@@ -55,7 +55,7 @@ export class DailyPanel {
       this._renderCalendar(startY, colW, rowH);
     });
 
-    this.container.add(this.scene.add.text(cx, height - 90, '断签不罚——超 48 小时重新从第 1 天开始', {
+    this.container.add(this.scene.add.text(cx, height - 90, `断签不罚——超 ${this.daily.breakHours} 小时重新从第 1 天开始`, {
       fontSize: '11px', fill: '#667', fontFamily: 'Arial',
     }).setOrigin(0.5));
     this.container.add(this.scene.add.text(cx, height - 24, '点击空白处关闭', {

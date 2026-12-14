@@ -95,13 +95,30 @@ describe('部位名 / 品质名 / 品质色：EquipmentForgeSystem 唯一导出'
   });
 });
 
-describe('精英怪参数：balance.elite 唯一来源', () => {
-  it('balance.json 有完整的 elite 配置块', () => {
+describe('精英怪参数：balance.elite 唯一来源', () => {  it('balance.json 有完整的 elite 配置块', () => {
     expect(balanceData.elite).toEqual({ startProgress: 8, chance: 0.08, hpMult: 4, bountyMult: 3, wallDamageBonus: 1 });
   });
 
   it('引擎里不再写死精英判定（>= 8 && rng < 0.08 / maxHp *= 4 这种字面量）', () => {
     expect(grep(/>=\s*8\s*&&\s*this\.rng\.next\(\)\s*<\s*0\.08/)).toEqual([]);
     expect(grep(/enemy\.maxHp\s*\*=\s*4;/)).toEqual([]);
+  });
+});
+
+describe('签到 / 星级 / 佣兵被动：各自唯一来源（v9.53h）', () => {
+  it('签到 7 日表只来自 balance.json（源码里不许再有内联 day1 兜底表）', () => {
+    expect(grep(/\{\s*day:\s*1,\s*type:\s*'gold'/)).toEqual([]);
+    expect(balanceData.dailyRewards.cycle.length).toBe(7);
+  });
+
+  it('星级阈值只来自 balance.json.starThresholds（不许内联 pct >= 0.8 ? 3、不许死副本）', () => {
+    expect(grep(/pct >= 0\.8 \? 3/)).toEqual([]);
+    expect(grep(/static starThresholds/)).toEqual([]);
+    expect(balanceData.starThresholds).toEqual({ threeStar: 0.8, twoStar: 0.5, oneStar: 0.01 });
+  });
+
+  it('佣兵每级攻击成长只有一处（6.5 常量），UI 走 getPassiveAttack', () => {
+    expect(grep(/\(st\.level - 1\) \* 6\.5/)).toEqual([]);
+    expect(MercenarySystem.LEVEL_ATK_PER_LEVEL).toBe(6.5);
   });
 });

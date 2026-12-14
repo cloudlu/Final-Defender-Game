@@ -3,6 +3,7 @@ import { LevelManager } from './LevelManager.js';
 import levelsDataDyn from '../data/levels.json';
 const L = (n) => levelsDataDyn.levels[n - 1].id; // 第 n 关 id
 import levelsData from '../data/levels.json';
+import balanceData from '../data/balance.json';
 
 const emptySave = { cleared: {}, stars: {}, eliteUnlocked: false };
 
@@ -29,6 +30,16 @@ describe('LevelManager', () => {
     expect(lm.completeLevel(L(1), { wallHpLeft: 16, wallHpMax: 20 }).stars).toBe(3);
     expect(lm.completeLevel(L(1), { wallHpLeft: 10, wallHpMax: 20 }).stars).toBe(2);
     expect(lm.completeLevel(L(1), { wallHpLeft: 1, wallHpMax: 20 }).stars).toBe(1);
+  });
+
+  it('星级阈值读 balance.json.starThresholds（唯一来源，边界值直测）', () => {
+    const save = { cleared: {}, stars: {}, eliteUnlocked: false };
+    const lm = new LevelManager(levelsData, save);
+    const t = balanceData.starThresholds;
+    expect(lm.completeLevel(L(1), { wallHpLeft: t.threeStar, wallHpMax: 1 }).stars).toBe(3);
+    expect(lm.completeLevel(L(1), { wallHpLeft: t.threeStar - 0.0001, wallHpMax: 1 }).stars).toBe(2);
+    expect(lm.completeLevel(L(1), { wallHpLeft: t.twoStar, wallHpMax: 1 }).stars).toBe(2);
+    expect(lm.completeLevel(L(1), { wallHpLeft: t.twoStar - 0.0001, wallHpMax: 1 }).stars).toBe(1);
   });
 
   it('star record only improves (never downgrades)', () => {

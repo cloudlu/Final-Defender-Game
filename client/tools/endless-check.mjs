@@ -194,7 +194,7 @@ const trace = await page.evaluate(() => {
 console.log('wave trace:', JSON.stringify(trace));
 
 // 推进到 BOSS 波开打并击杀（验证 BOSS 无钻石/宝石）+ 到第 27 波死掉（第 25 波档发放）
-let bossKilled = false;
+let bossKilled; // 只在下面块内赋值一次（初始 false 会被 lint 判为无用赋值）
 {
   // v9.53g：headless 下 27 波可能要跑上万帧（BOSS 战大量弹道/特效），把上限收紧；
   // 未自然走到 27 波时直接推进波数——里程碑发放读 waveManager.currentWave，仍是真实结算路径。

@@ -87,6 +87,14 @@ describe('DailyRewardSystem', () => {
     expect(balances.gunNotes).toBeUndefined();
   });
 
+  it('空配置回落到 balance.json 同一张表（v9.53h：内联兜底表曾与配置漂移 day4/day6）', () => {
+    const a = new DailyRewardSystem({});
+    const b = new DailyRewardSystem(balanceData);
+    expect(a.cycle).toBe(balanceData.dailyRewards.cycle); // 同一引用，不是复制
+    expect(b.cycle).toBe(balanceData.dailyRewards.cycle);
+    expect(a.breakHours).toBe(balanceData.dailyRewards.streakBreakHours ?? 48);
+  });
+
   it('without equipment sub-object, stone/notes fall back to top-level (兼容旧调用方)', () => {
     let now = at(2026, 9, 20);
     const s = new DailyRewardSystem(balanceData, { lastClaimDate: null, streakDay: 0 }, () => now);

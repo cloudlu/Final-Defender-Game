@@ -129,15 +129,22 @@ export class MercenarySystem {
 
   // ===== 被动攻击加成（拥有即生效，无需上阵——原版核心） =====
 
+  /** 每级攻击成长（v9.53h 唯一来源：引擎总和与酒馆显示共用 getPassiveAttack()） */
+  static LEVEL_ATK_PER_LEVEL = 6.5;
+
+  /** 单个佣兵的被动攻击贡献（品质基础 + 等级阶梯）。UI 显示与总和都走这里，不各写一份公式 */
+  getPassiveAttack(id) {
+    const st = this.save.owned[id];
+    if (!st) return 0;
+    const qAtk = this.config.atkBonusByQuality[st.quality] || 0;
+    const lvAtk = Math.floor((st.level - 1) * MercenarySystem.LEVEL_ATK_PER_LEVEL);
+    return qAtk + lvAtk;
+  }
+
   /** 所有已拥有佣兵的被动攻击力总和 */
   getTotalPassiveAttack() {
     let total = 0;
-    for (const [id, st] of Object.entries(this.save.owned)) {
-      const qAtk = this.config.atkBonusByQuality[st.quality] || 0;
-      // 等级加成：按阶梯（30 级 90 / 50 级 200 / 100 级 650，线性插值简化）
-      const lvAtk = Math.floor((st.level - 1) * 6.5);
-      total += qAtk + lvAtk;
-    }
+    for (const id of Object.keys(this.save.owned)) total += this.getPassiveAttack(id);
     return total;
   }
 
