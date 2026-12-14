@@ -30,6 +30,7 @@ import { StoryOverlay } from '../ui/StoryOverlay.js';
 import { ChapterManager } from '../engine/ChapterManager.js';
 import { EndlessComposer } from '../engine/EndlessComposer.js';
 import { SyncedSaveRepository } from '../repository/SyncedSaveRepository.js';
+import { STAT_NAMES_SHORT } from '../data/statNames.js';
 
 // v9.3 纯远端：本地存储已移除（原 LEVEL_SAVE_KEY/GLOBAL_SAVE_KEY 常量删除）
 
@@ -370,7 +371,7 @@ export class GameScene extends Phaser.Scene {
    */
   _annotateLoot(loot) {
     const equipped = this.globalUpgradeSystem.save.equipped || {};
-    const AFFIX_CN = { damage: '伤害', attackSpeed: '攻速', critRate: '暴击率', critDamage: '暴击伤害', baseAttack: '攻击力', wallHp: '防线血量', gunDamage: '枪械伤害' };
+    const AFFIX_CN = STAT_NAMES_SHORT; // v9.53n：唯一来源 data/statNames.js
     return loot.map(item => {
       const entry = item.uid ? this.forgeSystem.save.inventory.find(i => i.uid === item.uid) : null;
       if (!entry) return { ...item, better: false, scrapOk: false, desc: item.name || '' };

@@ -27,6 +27,7 @@ import { VipPanel } from '../ui/VipPanel.js';
 import { SyncedSaveRepository } from '../repository/SyncedSaveRepository.js';
 import { paintBattleBackground } from '../ui/BackgroundPainter.js';
 import { loadGameConfigs } from '../data/loadGameConfigs.js';
+import { STAT_NAMES_SHORT } from '../data/statNames.js';
 
 const LEVEL_SAVE_KEY = 'lastline_levelsave';
 
@@ -531,14 +532,8 @@ export class MenuScene extends Phaser.Scene {
     const SLOT_N = SLOT_NAMES;
     const QN = QUALITY_NAMES;
     const QN_COLOR = { white: '#aaaaaa', green: '#66cc66', blue: '#4488ff', purple: '#aa44ff', orange: '#ff8800', red: '#ff4444', rainbow: '#ff44dd' };
-    const AFFIX_CN = {
-      damage: '伤害', attackSpeed: '攻速', critRate: '暴击率', critDamage: '暴击伤害',
-      baseAttack: '攻击力', wallHp: '防线血量', gunDamage: '枪械伤害',
-      element_fire: '火系', element_ice: '冰系', element_electric: '电系',
-      element_wind: '风系', element_physical: '物理系', element_energy: '能量系',
-      debuffTargetDamage: '对负面怪', highHpTargetDamage: '对高血怪', eliteDamage: '对精英',
-      explodeDamage: '爆炸', lowHpWallDamage: '残墙',
-    };
+    // v9.53n：词条短名唯一来源 data/statNames.js（此前内联一份，和 GameState 明细说法不一致）
+    const AFFIX_CN = STAT_NAMES_SHORT;
     const equippedList = SLOT_ORDER.map(slot => {
       const uid = (this.globalUpgrades.save.equipped || {})[slot];
       const entry = uid != null ? this.forgeSystem.save.inventory.find(i => i.uid === uid) : null;

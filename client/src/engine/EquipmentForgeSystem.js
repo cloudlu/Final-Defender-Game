@@ -1,4 +1,5 @@
 import gemData from '../data/gems.json';
+import { STAT_NAMES } from '../data/statNames.js';
 import { PCT_POWER, DEFENSE_STATS, affixPower } from './PowerScale.js';
 
 /**
@@ -131,8 +132,8 @@ export class EquipmentForgeSystem {
   }
 
   _migrateLegacy() {
-    // 词条中文名映射（修复 v7.2 前已固化的英文 name 存档）
-    const STAT_CN = { damage: '伤害', attackSpeed: '攻速', critRate: '暴击率', critDamage: '暴击伤害', goldBonus: '金币', range: '射程', wallHp: '防线血量', baseAttack: '攻击力' };
+    // 词条中文名映射（修复 v7.2 前已固化的英文 name 存档）——v9.53n 起唯一来源 data/statNames.js
+    const STAT_CN = STAT_NAMES;
     for (const entry of this.save.inventory) {
       // 兜底：已迁移容器若 name 仍是英文 stat → 转中文
       for (const a of entry.affixes || []) {
@@ -152,7 +153,6 @@ export class EquipmentForgeSystem {
       if (entry.refId) {
         const base = this.equipmentConfigs.find(e => e.id === entry.refId);
         entry.slot = base?.slot || entry.slot || 'weapon';
-        const STAT_CN = { damage: '伤害', attackSpeed: '攻速', critRate: '暴击率', critDamage: '暴击伤害', goldBonus: '金币', range: '射程', wallHp: '防线血量' };
         entry.affixes = (base?.effects || []).map(eff => ({
           poolId: eff.stat,
           name: STAT_CN[eff.stat] || eff.stat, // 迁移时转中文名

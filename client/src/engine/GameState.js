@@ -11,6 +11,7 @@ import { MERC_COLORS } from './MercenarySystem.js';
 import { SLOT_ORDER } from './EquipmentForgeSystem.js';
 import { SeededRNG } from './SeededRNG.js';
 import { distanceCells, GRID } from './GridConstants.js';
+import { STAT_NAMES } from '../data/statNames.js';
 
 let nextProjectileId = 1;
 
@@ -1430,15 +1431,8 @@ export class GameState {
   /** 加成来源明细（📊 先锋官面板数据源）：结构化对象（UI 层负责玩家语言渲染）。
    *  stats 实时值 + bySource 分来源汇总（stat 中文名+数值），不再输出 stat 英文字段名 */
   getBonusBreakdown() {
-    const STAT_CN = {
-      damage: '伤害', attackSpeed: '攻速', critRate: '暴击率', critDamage: '暴击伤害',
-      goldBonus: '金币', xpBonus: '经验', wallHp: '防线血量', range: '射程', baseAttack: '攻击力',
-      slowPct: '减速', gunDamage: '枪械伤害',
-      element_fire: '火系伤害', element_ice: '冰系伤害', element_electric: '电系伤害',
-      element_wind: '风系伤害', element_physical: '物理系伤害', element_energy: '能量系伤害',
-      debuffTargetDamage: '对负面怪伤害', highHpTargetDamage: '对高血怪伤害',
-      lowHpWallDamage: '残墙增伤', explodeDamage: '爆炸伤害', eliteDamage: '对精英增伤',
-    };
+    // v9.53n：表唯一来源 data/statNames.js（此前这里内联一份，和 UI 面板说法不一致）
+    const STAT_CN = STAT_NAMES;
     const SOURCE_NAMES = {
       equipment: '装备', quality: '品质加成', reroll: '洗练', gem: '宝石', gem_set: '宝石套装',
       mercenary: '佣兵被动', vip: 'VIP', upgrade: '升级卡', global: '全局强化',

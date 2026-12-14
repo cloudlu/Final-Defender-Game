@@ -24,6 +24,8 @@ import { VipSystem, VIP_LEVELS } from './VipSystem.js';
 import vipData from '../../../shared/vipLevels.json';
 import balanceData from '../data/balance.json';
 import levelsData from '../data/levels.json';
+import { STAT_NAMES, STAT_NAMES_SHORT, statCnShort } from '../data/statNames.js';
+import * as uiStatNames from '../ui/statNames.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const srcRoot = path.resolve(__dirname, '..');
@@ -200,5 +202,28 @@ describe('首通钻石 / 服务端数据目录：各一个定义处（v9.53m）'
     }
     const dataDirSrc = stripComments(fs.readFileSync(path.join(serverRoot, 'dataDir.js'), 'utf8'));
     expect(dataDirSrc).toMatch(/LASTLINE_DATA_DIR/);
+  });
+});
+
+describe('属性中文名：data/statNames.js 唯一来源（v9.53n）', () => {
+  it('长名/短名各一份，UI 侧 re-export 的是同一对象', () => {
+    expect(STAT_NAMES.wallHp).toBe('防线血量');
+    expect(STAT_NAMES.element_fire).toBe('火系伤害');
+    expect(STAT_NAMES.debuffTargetDamage).toBe('对负面怪伤害');
+    expect(STAT_NAMES_SHORT.element_fire).toBe('火系');
+    expect(STAT_NAMES_SHORT.wallHp).toBeUndefined(); // 短表只列与长名不同的键
+    expect(statCnShort('wallHp')).toBe('防线血量');
+    expect(statCnShort('element_ice')).toBe('冰系');
+    expect(uiStatNames.STAT_NAMES).toBe(STAT_NAMES);
+    expect(uiStatNames.STAT_NAMES_SHORT).toBe(STAT_NAMES_SHORT);
+  });
+
+  it('源码里不再有内联属性名表（同一 stat 的第二种说法）', () => {
+    const DEF = ['data/statNames.js']; // 定义处本身
+    expect(grep(/wallHp: '城墙血量'/, { exclude: DEF })).toEqual([]);
+    expect(grep(/wallHp: '防线血量'/, { exclude: DEF })).toEqual([]);
+    expect(grep(/element_fire: '火系'/, { exclude: DEF })).toEqual([]);
+    expect(grep(/debuffTargetDamage: '对负面怪'/, { exclude: DEF })).toEqual([]);
+    expect(grep(/critDamage: '暴击伤害'/, { exclude: DEF })).toEqual([]);
   });
 });
