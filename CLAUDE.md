@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 773 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 780 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，773 用例，约 5s）
+npm test              # = cd client && npm test（vitest，780 用例，约 5s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -36,7 +36,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 
 | 文件 | 行数 | 职责 | 备注 |
 |---|---|---|---|
-| `client/src/engine/GameState.js` | **1550** | 战斗核心：update 主循环/弹道/技能结算/伤害/BOSS/存档读取 | **最大最复杂，改前必读上下文**。伤害统一入口 `_damageEnemy`（弹道）/`_hitEnemy`（结算尾段：闪避/秒杀/传送/质变）；`_collectAllMods` 聚合全部 mods + `gemSpecials`（宝石+装备 special 合并） |
+| `client/src/engine/GameState.js` | **1550** | 战斗核心：update 主循环/弹道/技能结算/伤害/BOSS/存档读取 | **最大最复杂，改前必读上下文**。伤害统一入口 `_damageEnemy`（弹道）/`_hitEnemy`（结算尾段：闪避/秒杀/传送/质变）；墙伤折算唯一入口 `_wallDamageAfterReduce`（撞墙/BOSS 远程/环境灼烧）；`_collectAllMods` 聚合全部 mods + `gemSpecials`（宝石+装备 special 合并） |
 | `client/src/ui/GemPanel.js` | **416** | 独立宝石面板（v9.40）：6 部位 12 孔总览+按词条聚合列表+合成+洗练 | 主菜单 💎宝石 直达 |
 | `client/src/ui/ForgePanel.js` | **651** | 装备面板（主页 6 部位卡+部位弹窗）| 宝石已拆出（v9.40），弹窗内只保留跳转 |
 | `client/src/scenes/GameScene.js` | 1076 | 战斗场景：update 驱动/事件路由/UI 面板调度 | |
@@ -72,10 +72,10 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 10. **新增特殊词条（宝石或装备）两处都要加**：引擎聚合（`GemSystem.getAllModifiers` 或 `EquipmentForgeSystem.getSpecials`）**和** `GameState` 消费（`_rollDamageWithCrit`/`_onHitProcs`/`_hitEnemy`）——只加一处 = 有评分无效果。**装备 special 词条永远不进 `getEquippedModifiers`**：`ModifierPipeline.resolve` 只认 add/mul_pct/mul，其它 type 被静默丢弃（v9.39 发现 22 个死词条；v9.47 又发现装备侧 7 个 special 中 5 个被推进管线丢弃——"合成不生效"的根因）。**注意这条说的是"接线"（数据→消费）要两处都连，不是"公式"可以有两份**——见下一条 10b。
 10b. **同一指标只能有一个定义**（v9.53f，用户："16 阶武器分数反而更低"→"怎么会出现多种口径实现一种功能"）：战力 = `PowerScale.js` 唯一权重表 + 各子系统唯一贡献函数（`EquipmentForgeSystem.powerContribution` / `GemSystem.gemPower`），`scoreEntry` 与 `getTotalPower` 只做加法。**结构性约束而非口头约定**：`PowerScale.test.js` ① 用 `toBe` 锁引用同一对象 ② 扫源码禁止 `critRate: 3.5` 类内联字面量 ③ 偏导一致 `Δ总战力 ≡ Δ单件分` ④ 同词条装备/宝石折算相同。新增折算代码先过这四关。
 10c. **新增"自带贡献函数"的来源（新子系统/新 source）必须加进 `GameState.DOUBLE_COUNTED_DAMAGE_SOURCES`**——否则它的 damage 乘区会在面板乘区项里被再算一次（有测试锁定）。
-11. **伤害结算只走 `_damageEnemy`（弹道）/ `_hitEnemy`（结算尾段）**，不要手写 `takeDamage + events.push`——v9.39 发现弹道路径 4 处各自结算，导致弹道类技能不吃任何宝石增伤。
+11. **伤害结算只走 `_damageEnemy`（弹道）/ `_hitEnemy`（结算尾段）**，不要手写 `takeDamage + events.push`——v9.39 发现弹道路径 4 处各自结算，导致弹道类技能不吃任何宝石增伤。v9.53k 又补了 5 处：方向弹（反弹球/连射扇面）改走 `_damageEnemy`；chainboom 爆炸、airstrikeShock 百分比附伤、boss 墙格挡反击、地面区域 tick（`GroundZoneSystem.onTick` → `_hitEnemy`）改走 `_hitEnemy`。**新增伤害路径先 `grep takeDamage(`，生产代码只允许出现在 `_hitEnemy` 内部**。
 12. **测试里的临时用户名 ≤ 20 字符**（服务端注册上限）：`'prefix_' + Date.now()` 是 13 位——前缀超过 7 字符就会注册失败，且 `registerAndLogin` 会静默退回 login 分支（v9.47 踩到）。
 13. **服务端校验器不得比引擎更严**：用**真实存档**跑一遍新校验再上线——v9.47 的存档白名单第一版会拒绝所有老玩家的档（`forgeLevels.accessory` 是旧 3 槽时代的惰性遗留键，引擎不读它但一直带着）。校验只断言"骨架形状"，未知键放行（向前兼容）。
-14. **敌人选目标一律用 `e.isTargetable()`，不用 `e.alive`**（v9.50）：出场动画中（钻地/空降/召唤/侧飞）的敌人 `alive=true` 但 `spawnDone=false`，不可被攻击、不可被弹道 `hitIds` 标记（否则穿透弹落地后打不到）。`_hitEnemy`/`_damageEnemy` 入口有 `spawnDone` 守卫兜底，但 `.filter(e => e.alive)` 的目标池若不改为 `isTargetable()`，会把出场中的敌人当锚点/目标。**alive 计数和清理（`this.enemies.filter(e => e.alive)` 回收）仍用 `alive`**。
+14. **敌人选目标一律用 `e.isTargetable()`，不用 `e.alive`**（v9.50）：出场动画中（钻地/空降/召唤/侧飞）的敌人 `alive=true` 但 `spawnDone=false`，不可被攻击、不可被弹道 `hitIds` 标记（否则穿透弹落地后打不到）。`_hitEnemy`/`_damageEnemy` 入口有 `spawnDone` 守卫兜底，但 `.filter(e => e.alive)` 的目标池若不改为 `isTargetable()`，会把出场中的敌人当锚点/目标。**alive 计数和清理（`this.enemies.filter(e => e.alive)` 回收）仍用 `alive`**。v9.53k：`GroundZoneSystem` 的区域圈内过滤也改 `isTargetable()`（此前出场中的敌人会被火区提前点燃）。
 15. **数据表/骨架只有一个定义处**（v9.53g，用户："怎么会出现多种口径实现一种功能"的横向排查）：① 空存档骨架由各引擎 `static defaultSave()` 导出（`EquipmentForgeSystem/GemSystem/MercenarySystem/DailyRewardSystem/GlobalUpgradeSystem/VipSystem`），场景层/UI 只许 `save.x || XxxSystem.defaultSave()`，构造器逐键补全（只补 `undefined/null`，不覆盖已有值）；② 部位中文名 `SLOT_NAMES`、部位顺序 `SLOT_ORDER`、品质中文名 `QUALITY_NAMES`、品质色 `QUALITY_COLORS` 只在 `EquipmentForgeSystem.js` 定义，UI import；宝石品质名/色 `GEM_QUALITY_NAMES/GEM_QUALITY_COLORS` 只在 `GemSystem.js`，技能/抽卡 4 档稀有度色 `SKILL_RARITY_COLORS` 只在 `ui/SkillRarity.js`（别和装备 7 档品质混用）；③ 精英怪等战斗参数进 `balance.json`，引擎不写字面量；④ **跨端表**（VIP 等级/特权/中文名）放仓库根 `shared/vipLevels.json`——client 直接 import JSON，server `fs.readFileSync` 同一份（`PERKS` 由 levels 派生）；Vite 需 `server.fs.allow` 放开仓库根（已在 `client/vite.config.js` 配好）。**`SingleSource.test.js` 16 条结构测试**：去注释后扫源码 + 锁 `balance.elite`/`starThresholds`/`dailyRewards.cycle`/VIP 15 档 + 断言各 `defaultSave()` 能被构造器直接消费 + 六部位数组/宝石色/稀有度色/VIP 表不许有第二份。新增一种"每处都要抄一遍"的表，先问它该住在哪个引擎里（跨端 → `shared/`）。
 
 ## 五、高频坑（全部踩过，别再踩）
@@ -98,6 +98,7 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 - **"接线"漏一处 = 功能静默失效**（v9.53g）：`EquipmentForgeSystem.setEquippedMap()` 从 v9.3x 起就存在，但**生产代码零调用**，`combine()` 的"已穿戴不可合成"守卫读 `save.equipped`（生产从来不存在）→ 守卫从未生效。修法不是补一处调用，而是**构造器第 4 参直接接 `globalSave.equipped`**——"必须记得调"的 API 就是会被遗忘的 API。同一类还有：`g_attack` 每级被算两次（显式 ×5 + 未登记进 `DOUBLE_COUNTED_DAMAGE_SOURCES` 的乘区 ≈5）。**结构化守卫要用测试锁"每个入口都走同一路径"，不是靠注释提醒。**
 - **兜底表一定会漂移**（v9.53h）：`DailyRewardSystem` 曾内联一份 7 日签到表当 `balanceConfig` 缺失时的兜底，早已和 `balance.json` 变成两个游戏（day4 钻石100 vs 锻造石30、day6 钻石200 vs 图纸10）。修法是**兜底直接引用同一份 JSON**（`const cfg = balanceConfig?.dailyRewards || balanceData.dailyRewards`），不是"记得两边一起改"。同轮：星级阈值从 `completeLevel` 内联 0.8/0.5 改为读 `balance.json.starThresholds`（并删掉键名不一致的死 `static`）；佣兵 `6.5` 公式收进 `MercenarySystem.getPassiveAttack()`，酒馆显示不再手抄。**任何"先写一份默认值、以后再读配置"的设计，默认值都要指向配置文件本身。**
 - **跨包常量 = 两份，迟早不同步**（v9.53j）：VIP 门槛/特权在 client `VipSystem` 与 server `VipService` 各一份（服务端还多一张 `PERKS`，且客户端 `perks` getter 根本不读服务端回来的 perks）。修法不是加对比测试，而是仓库根 `shared/vipLevels.json` 一份——client import、server `fs.readFileSync`（服务端 PERKS 从 levels 派生）。**跨端共享表放 `shared/`，客户端构建/开发服务器要放开 `server.fs.allow`。**
+- **同一"扣墙血"只能有一个折算函数**（v9.53k）：`wallHp` 词条减伤原先只在"敌人撞墙"分支实现（`const wallReduce = …`），solarFlare 环境灼烧和 BOSS 远程弹各自 `lives -= x` 直扣——同一件装备对"谁打的墙"给出两种结果。修法是把减伤收进 `_wallDamageAfterReduce()`，三处调用；**新增墙伤来源（新 BOSS 技能/新环境）必须过这个函数，别写 `lives -=`**。
 
 ## 六、控制台调试（玩家可配合输出）
 

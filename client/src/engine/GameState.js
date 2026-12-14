@@ -612,9 +612,12 @@ export class GameState {
     // 空投轰炸命中感电目标 → 追加 v% 生命上限伤害（BOSS 减半，防秒杀）
     if (sp.airstrikeShock && skillId === 'airstrike' && enemy.shocked) {
       const pctDmg = enemy.maxHp * sp.airstrikeShock / 100 * (enemy.isBoss ? 0.5 : 1);
-      const k2 = enemy.takeDamage(pctDmg);
-      this.events.push({ type: 'hit', target: enemy, damage: pctDmg, applied: enemy.lastDamageTaken || pctDmg, isCrit: false, killed: k2, skill: 'airstrikeShock' });
-      if (k2) this._onKill(enemy);
+      // v9.53k：质变附带伤害也走 _hitEnemy（统一 spawnDone/秒杀/传送/事件口径）
+      const r2 = this._hitEnemy(enemy, pctDmg, { skill: 'airstrikeShock' });
+      if (!r2.missed) {
+        this.events.push({ type: 'hit', target: enemy, damage: pctDmg, applied: r2.applied ?? pctDmg, isCrit: false, killed: r2.killed, skill: 'airstrikeShock' });
+        if (r2.killed) this._onKill(enemy);
+      }
     }
     // 冰暴减冷却：icestorm 命中 → 本次 CD 减 80%（每波首次；empierce/dryice 的 cdReduce 走通用路径）
     if (sp.icestormCd && skillId === 'icestorm' && this._icestormCdWave !== this.waveManager?.currentWave) {
@@ -760,9 +763,11 @@ export class GameState {
       for (const other of this.enemies) {
         if (!other.alive || other === enemy) continue;
         if (distanceCells(enemy.col, enemy.row, other.col, other.row) <= 1.0) {
-          const killed = other.takeDamage(dmg);
-          this.events.push({ type: 'hit', target: other, damage: dmg, applied: other.lastDamageTaken || dmg, isCrit: false, killed, skill: 'chainboom' });
-          if (killed) this._onKill(other);
+          // v9.53k：结算尾段走 _hitEnemy（出场中的敌人不再被爆炸误伤）
+          const r = this._hitEnemy(other, dmg, { skill: 'chainboom' });
+          if (r.missed) continue;
+          this.events.push({ type: 'hit', target: other, damage: dmg, applied: r.applied ?? dmg, isCrit: false, killed: r.killed, skill: 'chainboom' });
+          if (r.killed) this._onKill(other);
         }
       }
       this.events.push({ type: 'aoeImpact', x: enemy.col, y: enemy.row, radius: 1.0, color: 0xffaa33 });
@@ -858,7 +863,7 @@ export class GameState {
       this._flareBurnAcc = (this._flareBurnAcc ?? 0) + dt;
       if (this._flareBurnAcc >= 1) {
         this._flareBurnAcc -= 1;
-        const burn = this.arena.flareDps || 2;
+        const burn = this._wallDamageAfterReduce(this.arena.flareDps || 2);
         this.lives = Math.max(0, this.lives - burn);
         this.events.push({ type: 'wallHit', damage: burn, enemyId: 'arena', col: 3.5, row: this.wallRow });
         if (this.lives <= 0) this.gameOver = true;
@@ -870,9 +875,10 @@ export class GameState {
       if (shot.row >= this.wallRow - 0.3) {
         shot.alive = false;
         if (this.invulnTimer <= 0) {
-          this.lives = Math.max(0, this.lives - shot.damage);
+          const shotDamage = this._wallDamageAfterReduce(shot.damage);
+          this.lives = Math.max(0, this.lives - shotDamage);
           this.leakedThisWave++;
-          this.events.push({ type: 'wallHit', damage: shot.damage, enemyId: 'bossShot', col: shot.col, row: this.wallRow });
+          this.events.push({ type: 'wallHit', damage: shotDamage, enemyId: 'bossShot', col: shot.col, row: this.wallRow });
           if (this.lives <= 0) this.gameOver = true;
         }
       }
@@ -968,8 +974,15 @@ export class GameState {
       }
 
     // 地面区域场：tick 伤害/减速/冻结
+    // v9.53k：tick 伤害统一走 _hitEnemy（此前直调 takeDamage：不吃闪避/秒杀/传送/质变，也没有飘字事件）
     this.groundZones.update(dt, this.enemies, {
-      onKill: (e) => this._onKill(e),
+      onTick: (e, dmg) => {
+        const r = this._hitEnemy(e, dmg, { skill: 'groundzone' });
+        if (!r.missed) {
+          this.events.push({ type: 'hit', target: e, damage: dmg, applied: r.applied ?? dmg, isCrit: false, killed: r.killed, skill: 'groundzone' });
+          if (r.killed) this._onKill(e);
+        }
+      },
     });
 
     // 佣兵（上阵 2 位）：按各自间隔周期施放（伤害=主角攻击×继承比例×系数，不吃装备/技能卡加成）
@@ -1042,9 +1055,8 @@ export class GameState {
               const splitLv = this.player.getPassiveLevel('splitshot');
               if (splitLv > 0) { p._splitDone = true; this._spawnHitSplits(p, splitLv); }
             }
-            const killed = e.takeDamage(p.damage);
-            this.events.push({ type: 'hit', target: e, damage: p.damage, applied: e.lastDamageTaken || p.damage, isCrit: false, killed, skill: p.skillId });
-            if (killed) this._onKill(e);
+            // v9.53k：方向弹（反弹球/连射扇面）此前直调 takeDamage，绕过 _damageEnemy——不吃宝石/暴击
+            this._damageEnemy(e, p.damage, { skillId: p.skillId, element: p.element || null, isProc: !!p._isProc });
           }
         }
         continue;
@@ -1103,9 +1115,8 @@ export class GameState {
           wallDamage += 3; // 自爆额外墙伤
           this.events.push({ type: 'aoeImpact', x: e.col, y: e.row, radius: explode.radius, color: 0xff6600 });
         }
-        // v9.39 wallHp 词条减伤：城墙血量 +v（并减伤 v/100%）——按 add 总量每 100 点减伤 1%
-        const wallReduce = Math.min(0.5, (this.wallHpBonusFlat || 0) / 100 / 100);
-        if (wallReduce > 0) wallDamage = Math.max(1, Math.round(wallDamage * (1 - wallReduce) * 100) / 100);
+        // v9.39 wallHp 词条减伤：城墙血量 +v（并减伤 v/100%）——统一口径见 _wallDamageAfterReduce
+        wallDamage = this._wallDamageAfterReduce(wallDamage);
         // v9.39 防线格挡（bracer_block）：每局格挡 N 次撞墙伤害（不扣血），并对撞墙敌人反击
         if (!this.gemSpecials) this.getResolvedStats(); // 首次结算前也要能读到 gemSpecials
         const sp = this.gemSpecials;
@@ -1116,7 +1127,7 @@ export class GameState {
             wallDamage = 0;
             this.events.push({ type: 'wallBlock', x: e.col, y: e.row, left: this._wallBlockLeft });
             if (!e.isBoss) { e.hp = 0; e.alive = false; this._onKill(e); }
-            else { const killed = e.takeDamage(e.maxHp * 0.1); if (killed) this._onKill(e); }
+            else { const r = this._hitEnemy(e, e.maxHp * 0.1, { skill: 'wallBlock' }); if (r.killed) this._onKill(e); }
           }
         }
         this.lives = Math.max(0, this.lives - wallDamage);
@@ -1649,6 +1660,16 @@ export class GameState {
     const hp = enemy.maxHp;
     let dmg = hp >= 400 ? 4 : hp >= 150 ? 2 : 1;
     return dmg + (enemy.wallDamageBonus || 0); // v9.8 精英怪撞墙加成
+  }
+
+  /**
+   * 城墙受击减伤唯一口径（v9.53k）：wallHp 词条每 100 点减伤 1%，封顶 50%。
+   * 撞墙/自爆、BOSS 远程弹、solarFlare 环境灼烧都必须过这里——此前后两者直接扣 lives，
+   * 同一件装备对"谁打的墙"给出两种结果。
+   */
+  _wallDamageAfterReduce(rawDamage) {
+    const reduce = Math.min(0.5, (this.wallHpBonusFlat || 0) / 100 / 100);
+    return reduce > 0 ? Math.max(1, Math.round(rawDamage * (1 - reduce) * 100) / 100) : rawDamage;
   }
 
   togglePause() { this.paused = !this.paused; return this.paused; }

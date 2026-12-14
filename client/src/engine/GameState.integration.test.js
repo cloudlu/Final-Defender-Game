@@ -236,6 +236,38 @@ describe('GameState integration with real config data', () => {
     expect(e.hp).toBeLessThan(hpBefore);
   });
 
+  it('ground zone 用 isTargetable 过滤 + tick 可走 onTick（出场中的敌人不再被区域误伤）', () => {
+    const state = createGame();
+    const cfg = enemiesData.find(c => c.id === 'enemy_basic');
+    const e = new Enemy(cfg, 4, 4, 1.0);
+    e.beginSpawnAnim('burrow'); // spawnDone=false
+    state.enemies.push(e);
+    state.groundZones.spawn({ col: 4, row: 4, radius: 1.5, duration: 5, tickDamage: 8, tickInterval: 0.5 });
+    const hp0 = e.hp;
+    let ticks = 0;
+    state.groundZones.update(1.0, state.enemies, { onTick: () => { ticks++; } });
+    expect(ticks).toBe(0);
+    expect(e.hp).toBe(hp0);
+    e.spawnDone = true; // 出场结束 → 可被区域命中
+    state.groundZones.update(1.0, state.enemies, { onTick: (en, dmg) => { ticks++; state._hitEnemy(en, dmg); } });
+    expect(ticks).toBe(1);
+    expect(e.hp).toBeLessThan(hp0);
+  });
+
+  it('GameState 主循环的区域 tick 推 hit 事件（skill=groundzone，带 applied 飘字依据）', () => {
+    const state = createGame();
+    const cfg = enemiesData.find(c => c.id === 'enemy_basic');
+    const e = new Enemy(cfg, 4, 4, 1.0);
+    e.hp = e.maxHp = 100000; // 防普攻抢先击杀，保证事件可观测
+    state.enemies.push(e);
+    state.events.length = 0;
+    state.groundZones.spawn({ col: 4, row: 4, radius: 1.5, duration: 5, tickDamage: 8, tickInterval: 0.1 });
+    for (let i = 0; i < 5; i++) state.update(1 / 30);
+    const hit = state.events.find(ev => ev.type === 'hit' && ev.skill === 'groundzone');
+    expect(hit).toBeTruthy();
+    expect(hit.applied).toBeGreaterThan(0);
+  });
+
   it('icestorm freezes enemies in the zone', () => {
     const state = createGame();
     state.player.unlockSkill('icestorm');
@@ -824,6 +856,39 @@ describe('GameState integration with real config data', () => {
     expect(!main.alive || main.hp <= 0).toBe(true);
     expect(near.hp).toBeLessThan(near.maxHp);
     expect(state.events.some(e => e.skill === 'chainboom')).toBe(true);
+  });
+
+  it('chainboom 不误伤出场中的敌人（结算尾段走 _hitEnemy 的 spawnDone 守卫）', () => {
+    const state = createGame();
+    const cfg = enemiesData.find(c => c.id === 'enemy_basic');
+    const main = new Enemy(cfg, 4, 5, 1.0);
+    main.hp = 1;
+    const near = new Enemy(cfg, 4.5, 5.5, 1.0);
+    near.beginSpawnAnim('burrow'); // 出场中：不可被爆炸命中
+    state.enemies.push(main, near);
+    state.player.autoAttackTimer = 1e9; // 关闭自动攻击，避免 90 帧内把 near 打死掩盖结论
+    state.applyUpgrade({ kind: 'skill', id: 'chainboom' });
+    state._createProjectile('attack', 4, 3, 4, 5, { damage: 50, targetEnemy: null, speed: 30 });
+    for (let i = 0; i < 90; i++) state.update(1 / 30);
+    expect(!main.alive || main.hp <= 0).toBe(true);
+    expect(near.hp).toBe(near.maxHp);
+  });
+
+  it('方向弹（连射扇面）命中走 _damageEnemy：100% 闪避敌人不会被直调 takeDamage 绕过', () => {
+    const state = createGame();
+    const ant = new Enemy(enemiesData.find(c => c.id === 'enemy_antenna'), 4, 5, 1.0);
+    ant.dodge = 1; // 必闪
+    state.enemies.push(ant);
+    state.player.autoAttackTimer = 1e9; // 隔离自动攻击，保证 miss 事件来自被测方向弹
+    const stats = state.getResolvedStats();
+    const p = state._createProjectile('attack', 4, 4.6, 4, 5, {
+      damage: stats.damage * (stats.attackMult ?? 1) * 50,
+      directionAngle: Math.PI / 2, speed: 10,
+    });
+    expect(p.directional).toBe(true);
+    for (let i = 0; i < 6; i++) state.update(1 / 30);
+    expect(ant.hp).toBe(ant.maxHp);
+    expect(state.events.some(ev => ev.type === 'miss' && ev.target === ant)).toBe(true);
   });
 
   it('giant passive enlarges and strengthens bullets', () => {

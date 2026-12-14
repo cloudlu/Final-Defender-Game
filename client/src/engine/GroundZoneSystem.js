@@ -33,7 +33,7 @@ export class GroundZoneSystem {
     for (const zone of this.zones) {
       zone.duration -= dt;
       zone._tickTimer -= dt;
-      const inRange = enemies.filter(e => e.alive && distanceCells(zone.col, zone.row, e.col, e.row) <= zone.radius);
+      const inRange = enemies.filter(e => (e.isTargetable ? e.isTargetable() : e.alive) && distanceCells(zone.col, zone.row, e.col, e.row) <= zone.radius);
       // 持续减速（在圈内时刷新）
       if (zone.slowFactor) {
         for (const e of inRange) {
@@ -46,9 +46,15 @@ export class GroundZoneSystem {
         zone._tickTimer = zone.tickInterval;
         for (const e of inRange) {
           if (zone.tickDamage > 0) {
-            const killed = e.takeDamage(zone.tickDamage);
+            // v9.53k：伤害结算交给调用方（GameState 传 onTick → _hitEnemy，吃闪避/秒杀/传送/质变）；
+            // 无 onTick 时（纯逻辑单测）保持直接结算兜底。
+            if (handlers.onTick) {
+              handlers.onTick(e, zone.tickDamage);
+            } else {
+              const killed = e.takeDamage(zone.tickDamage);
+              if (killed) handlers.onKill?.(e);
+            }
             tickDamageTotal += zone.tickDamage;
-            if (killed) handlers.onKill?.(e);
           }
           if (zone.freezeOnEnter > 0) {
             e.freeze ? e.freeze(zone.freezeOnEnter) : (e.stunTimer = Math.max(e.stunTimer, zone.freezeOnEnter));

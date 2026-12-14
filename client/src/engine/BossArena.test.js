@@ -81,6 +81,45 @@ describe('BOSS 环境效果与远程攻击', () => {
     expect(state.lives).toBeLessThan(before);
   });
 
+  // v9.53k：墙伤减伤统一口径——此前只有"敌人撞墙"吃 wallHp 减伤，环境灼烧/BOSS 远程弹直接扣 lives
+  const wallMod = {
+    getAllModifiers: () => [{ id: 't', source: 'test', stat: 'wallHp', type: 'add', value: 1000 }],
+    getWallHpBonus: () => 0,
+    damageBonusPercent: () => 0,
+  };
+
+  it('wallHp 词条减伤对 solarFlare 灼烧同样生效（10 dps × 90% = 9/s）', () => {
+    const state = new GameState(enemiesData, balance, [], null, { rngSeed: 7, globalUpgrades: wallMod });
+    state.startWave();
+    const mgr = new BossManager();
+    mgr.register(mkBoss({ type: 'solarFlare', flareDps: 10 }));
+    state.bossManager = mgr;
+    const before = state.lives;
+    state.update(1 / 30);
+    expect(state.wallHpBonusFlat).toBe(1000); // 10% 减伤
+    for (let i = 0; i < 30; i++) state.update(1 / 30); // 1 秒 → 一次灼烧 tick
+    expect(before - state.lives).toBeCloseTo(9, 5);
+  });
+
+  it('wallHp 词条减伤对 BOSS 远程弹同样生效（10 → 9）', () => {
+    const state = new GameState(enemiesData, balance, [], null, { rngSeed: 7, globalUpgrades: wallMod });
+    state.startWave();
+    const before = state.lives;
+    state.update(1 / 30);
+    expect(state.wallHpBonusFlat).toBe(1000);
+    state._spawnEnemyShot(4, 10, 5);
+    for (let i = 0; i < 90; i++) state.update(1 / 30);
+    expect(before - state.lives).toBeCloseTo(9, 5);
+  });
+
+  it('墙伤减伤封顶 50%，且最低 1（不会因减伤把 1 点墙伤抹成 0）', () => {
+    const state = new GameState(enemiesData, balance, [], null, { rngSeed: 7 });
+    expect(state._wallDamageAfterReduce(10)).toBe(10);
+    state.wallHpBonusFlat = 100000; // 1000% → 封顶 50%
+    expect(state._wallDamageAfterReduce(10)).toBe(5);
+    expect(state._wallDamageAfterReduce(1)).toBe(1);
+  });
+
   it('BOSS 死亡后环境解除（getArena null）', () => {
     const mgr = new BossManager();
     const boss = mkBoss({ type: 'darkFog' });
