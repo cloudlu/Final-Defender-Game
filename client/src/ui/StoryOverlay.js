@@ -43,7 +43,10 @@ export class StoryOverlay {
 
     this.bodyText = this.scene.add.text(cx, cy + 10, StoryLog.stripTitle(this.entry.text), {
       fontSize: '17px', fill: '#eeeeee', fontFamily: 'Arial',
-      wordWrap: { width: GAME_WIDTH - 90, align: 'center' }, lineSpacing: 10,
+      // v9.60 玩家："章节之间的过场剧情有时候没有办法完全显示"——中文没有空格，基础 wordWrap 只在空格处断行，
+      // 整段被当成一个"单词"永不换行（实测宽度 ~900px，画布才 540，左右被裁掉）。useAdvancedWrap 按字断行；
+      // align 必须放样式外层（wordWrap.align 不是 Phaser 读取的字段）。
+      wordWrap: { width: GAME_WIDTH - 90, useAdvancedWrap: true }, align: 'center', lineSpacing: 10,
     }).setOrigin(0.5);
     this.container.add(this.bodyText);
     // 逐字显现：先隐藏，再用 tween 的 onUpdate 按进度截取

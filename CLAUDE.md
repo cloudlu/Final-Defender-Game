@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 880 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 881 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，880 用例，约 8s）
+npm test              # = cd client && npm test（vitest，881 用例，约 8s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -31,6 +31,8 @@ node client/tools/balance-report.cjs                  # 平衡演算报告（改
 cd client && node tools/fx-level-check.mjs     # 特效三档各跑 20s，打印 shake/flash/飘字计数（v9.54）
 cd client && node tools/endless-check.mjs      # 无尽跳关横幅/HUD/BOSS 不越过/里程碑结算（v9.52）
 cd client && node tools/set-transfer-check.mjs # 系列转移 7 格选择条布局/扣费/低阶禁用/火线 6 件套装条（v9.56/v9.57；绕过登录门控，需关自动弹的签到）
+cd client && node tools/v959-check.mjs          # 剧情面板滚动/滚动条拖动、关卡简报阻塞+居中+双按钮+退出（v9.59/v9.60）
+cd client && node tools/story-overlay-check.mjs # 20 章过场正文逐条量宽高边界，正文必须整段在画布内（v9.60）
 ```
 
 - **测试账号**：亮亮（**VIP15 重氪测试号**，含全部测试进度）、贝贝（第二个号）。**密码和真实姓名不写在任何入库文件里**（仓库是 public——v9.47c 清除了全部明文，包括登录页提示、自动补种、本文档旧版）。这两个号是本地 `users.json` 里已存在的账号，不是系统预置：全新数据目录启动后零账号，新号用 `/api/auth/register` 正常注册；忘记密码用 `resetPassword.js`。**调数值别只看亮亮**：贝贝只有 VIP5/6，keep=旧 cap 的设计就是为保证小V零变化。
@@ -45,6 +47,7 @@ cd client && node tools/set-transfer-check.mjs # 系列转移 7 格选择条布�
 | `client/src/ui/GemPanel.js` | **416** | 独立宝石面板（v9.40）：6 部位 12 孔总览+按词条聚合列表+合成+洗练 | 主菜单 💎宝石 直达 |
 | `client/src/ui/ForgePanel.js` | **651** | 装备面板（主页 6 部位卡+部位弹窗）| 宝石已拆出（v9.40），弹窗内只保留跳转 |
 | `client/src/ui/StoryPanel.js` | 221 | 「📖 剧情」回顾：20 章列表 + 原地展开正文 | **v9.59 可滚动**：标题固定、条目区 geometry mask 裁剪、拖动（场景级 pointer + 6px 拖动阈值，拖动后松手不误触展开）+ 滚轮 + 滚动条；depth **810**（盖过主菜单战力条 801/802）。**v9.60 滚动条修好**：轨道/拇指按顶边→中心换算（此前把 y 当顶边，轨道从屏幕顶部伸到列表半截），拇指可拖动、点轨道跳转、轨道 setInteractive 吞 pointerup（点滚动条不会关面板） |
+| `client/src/ui/StoryOverlay.js` | 101 | 章节过场：黑幕 + 标题 + 正文逐字显现 + 继续（depth 660，压结算页 650）| **v9.60 正文按字断行**：`wordWrap: { width: 450, useAdvancedWrap: true }` + `align` 放样式外层；此前中文无空格整段不换行（实测 900px 挤出 540 画布）；实机 `node tools/story-overlay-check.mjs` 逐条量 20 章边界 |
 | `client/src/scenes/GameScene.js` | 1178 | 战斗场景：update 驱动/事件路由/UI 面板调度 | **进关先弹阻塞式简报**（v9.59/v9.60）：面板垂直居中、标题「第 N 章 · 第 X 关 · 关名」、底部「✕ 退出战斗 / ▶ 开始战斗」两个按钮；`_briefingOpen` 为真时 `update()` 第一行 return（不出怪/倒计时不动），点开始才 `_closeBriefing()` 并置 `pendingLevelUp` 弹首次三选一，点退出 `_exitBriefing()` 直接回主菜单 |
 | `client/src/scenes/MenuScene.js` | 898 | 主菜单：两级选关/底部栅格/登录门控/_persistGlobalMenuSave | **_bootAuth/_createAfterAuth 拆分结构勿动** |
 | `client/src/engine/EquipmentForgeSystem.js` | 620 | 装备引擎：生成/洗练/精炼/合成/升品；`getEquippedModifiers`（管线词条）+ `getSpecials`（special 聚合，v9.47 接入战斗）；**v9.53 套装**：`EQUIPMENT_SETS`（6 系列对齐六系元素）+ `getSetBonuses`/`getSetTotals`，2 件元素+15% / 4 件全伤+8%+攻+20 / 6 件元素+30%+枪械+10%，档位累加 | **special 词条一律不进管线**，由 GameState `_mergeEquipSpecials` 并入 gemSpecials；套装两路都接（管线 + specials） |
@@ -92,7 +95,7 @@ cd client && node tools/set-transfer-check.mjs # 系列转移 7 格选择条布�
 - **浮点尾数**：显示端一律 `Math.round(x*100)/100`（fmtVal 模式）；存档迁移归一（v8.12）。
 - **Phaser 布局**：网格先算总宽（540 画布，2 列×240 是上限）；wordWrap 换行文本高度不可预知，禁入流式布局；DOM 输入框用 getBoundingClientRect 等比映射。
 - **Phaser 显示对象的 (x, y) 是中心（origin 0.5 默认），不是左上角**（v9.60）：滚动条曾写 `rectangle(x, viewTop + 4, 4, trackH)` 把 y 当"顶边"，结果轨道中点在视窗顶部、从屏幕外一直伸到列表半截——实机截图是一条穿过标题的蓝线，玩家："滚动条非常不合理"。竖条/进度条要么 `y = top + h/2`，要么 `setOrigin(0.5, 0)`；**新增任何"从某条边开始排"的图形先确认 origin**。
-- **中文文案不能靠基础 wordWrap 兜底**（v9.58 简报 / v9.59 技能卡都栽在同一处）：Phaser 基础 `wordWrap` **只在空格处断行**，中文/emoji 整段不断行直接溢出容器——技能卡描述（`UpgradeOverlay._renderCards`）"旋风强风收退…"整行跑出卡片右缘，实机截图才发现。修法：文本块要么 `wordWrap: { width, useAdvancedWrap: true }`（按字断行），要么在生成端限长（`CounterHint.MAX_UNITS` 全宽当量 + 放不下就减少推荐项）。**新增任何动态中文文本先问"这行断得开吗"。**
+- **中文文案不能靠基础 wordWrap 兜底**（v9.58 简报 / v9.59 技能卡 / v9.60 章节过场，三犯）：Phaser 基础 `wordWrap` **只在空格处断行**，中文/emoji 整段不断行直接溢出容器——技能卡描述（`UpgradeOverlay._renderCards`）"旋风强风收退…"整行跑出卡片右缘；`StoryOverlay` 正文最宽 53 字约 900px，在 540 画布里左右两半都被裁掉（玩家："章节之间的过场剧情有时候没有办法完全显示"）。注意 `wordWrap: { align: 'center' }` 里的 align **不被 Phaser 读取**，必须写在样式外层。修法：文本块要么 `wordWrap: { width, useAdvancedWrap: true }`（按字断行），要么在生成端限长（`CounterHint.MAX_UNITS` 全宽当量 + 放不下就减少推荐项）。**新增任何动态中文文本先问"这行断得开吗"。**
 - **全屏阅读层要压过主菜单常驻层**（v9.59，接 v9.56 那条）：主菜单战力条是 depth 801/802（刻意压在 700 面板之上），剧情面板（原 700）滚到底时"第19章"行被"⚡战力 0"压住、下层按钮透上来。全屏列表/阅读类面板用 **810**（账号 880 / 登录 900 仍在上面），遮罩不透明度提到 **0.97**（0.94 时底部菜单按钮仍能透出"签到/属性"的影子）；**新面板选 depth 前先 `grep setDepth` 看主菜单有没有更高层的常驻元素**。
 - **动态布局防重叠**：固定锚点自底向上（gBottom→标题→按钮→词条区），极端值验算。
 - **构造器传参错位 JS 不报错**：GachaSystem 曾 7 实参塞 6 形参。

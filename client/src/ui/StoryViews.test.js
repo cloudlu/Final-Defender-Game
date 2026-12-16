@@ -30,7 +30,7 @@ function makeScene() {
     input: { on: vi.fn((evt, fn) => { inputHandlers[evt] = fn; }), off: vi.fn() },
     make: { graphics: mkMaskGraphics },
     add: {
-      text: (x, y, str) => { const o = mkObj(); o.x = x; o.y = y; o.text = String(str ?? ''); return o; },
+      text: (x, y, str, style) => { const o = mkObj(); o.x = x; o.y = y; o.text = String(str ?? ''); o.style = style; return o; },
       rectangle: (x, y, w, h) => { const o = mkObj(); o.x = x; o.y = y; o.width = w; o.height = h; return o; },
       container: () => mkObj(), graphics: mkMaskGraphics,
     },
@@ -115,6 +115,15 @@ describe('StoryOverlay', () => {
     so.destroy();
     expect(ev.remove).toHaveBeenCalled();
     expect(so.container).toBeNull();
+  });
+
+  // v9.60 玩家："章节之间的过场剧情有时候没有办法完全显示"——中文无空格，基础 wordWrap 整段不换行
+  it('正文按字断行（useAdvancedWrap）并居中，长文案不会横穿画布', () => {
+    const { scene } = makeScene();
+    const so = new StoryOverlay(scene, { ...entry, text: '【标题】' + '长'.repeat(80) }, vi.fn());
+    expect(so.bodyText.style.wordWrap.useAdvancedWrap).toBe(true);
+    expect(so.bodyText.style.wordWrap.width).toBe(540 - 90);
+    expect(so.bodyText.style.align).toBe('center'); // 必须在样式外层；wordWrap.align 不被读取
   });
 });
 
