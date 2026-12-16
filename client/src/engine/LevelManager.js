@@ -51,6 +51,16 @@ export class LevelManager {
   }
 
   /**
+   * 精英开关全局解锁后，单关准入：**该关普通模式已通关**才可打精英（v9.58，用户："不应该过了普通关卡才可以打精英关卡吗"）。
+   * 此前开关解锁后所有已解锁关（含 S1-01）都能直接开精英，`startLevel` 也不校验——引擎层零门槛，全靠 UI 按钮隐藏。
+   * 全局未解锁时恒为 false（先过 unlockAfter 再谈单关）。
+   */
+  canPlayElite(levelId) {
+    if (!this.isEliteUnlocked()) return false;
+    return !!this.save.cleared[levelId];
+  }
+
+  /**
    * 一组关卡 id 中的"最新进度"索引：第一个已解锁且未通关的关卡；全部通关则指向最后一关。
    * 用于进入章节时直接定位到玩家当前所在页，免去手动翻页。
    * @param {string[]} levelIds 按展示顺序排列的关卡 id
@@ -76,6 +86,22 @@ export class LevelManager {
     return Math.floor(s / 10) + 1; // 1-9→1, 10-19→2, 20-29→3 …
   }
 
+  /** 精英难度品阶加成：唯一来源 balance.json.eliteTierBonus（默认 1） */
+  static eliteTierBonus() {
+    return balanceData.eliteTierBonus ?? 1;
+  }
+
+  /**
+   * 掉落装备品阶（含精英加成）——GameState._dropTier 与 MenuScene 关卡卡预览的**唯一口径**（v9.58）。
+   * 此前 UI 侧没有预览，levels.json 的"第 N 关。品阶 K"文案又比公式少 1（第 10 关写品阶 1，实际掉 2 阶）。
+   * 现在 UI 数字和引擎掉落都从这里算，文案不再手写品阶。
+   */
+  static dropTierForStage(stage, { elite = false } = {}) {
+    let tier = LevelManager.tierForStage(stage);
+    if (elite) tier += LevelManager.eliteTierBonus();
+    return tier;
+  }
+
   /** 关卡 id → 全局序号（S1-01→1, S2-15→65, S4-50→200）；无法解析返回 1 */
   static stageForLevelId(levelId) {
     const m = /^S(\d)-(\d+)$/.exec(String(levelId || ''));
@@ -88,14 +114,20 @@ export class LevelManager {
     const lv = this.getLevel(levelId);
     if (!lv) throw new Error(`Unknown level: ${levelId}`);
     if (!this.isUnlocked(levelId)) throw new Error(`Level locked: ${levelId}`);
+    // v9.58：精英准入守卫——该关普通未通关（或精英开关未全局解锁）时静默降级为普通，
+    // 不抛错：MenuScene 在精英模式下会隐藏不可打的关，这里只是引擎层兜底（防止 registry 伪造 eliteMode 绕过 UI）
+    const eliteAllowed = elite && this.canPlayElite(levelId);
     return {
       levelId: lv.id,
       name: LevelManager.displayName(lv.id, lv.name),
       hasBoss: !!lv.bossId, // v9.26：UI 显示 BOSS 标记
+      // v9.58：bossId 透传给 GameState._spawnBoss。此前运行时没带这个字段 → 生产代码 cfgId 恒为 undefined
+      // → `find` 失败静默回退 bossConfig[0] → 所有剧情关 BOSS 都是"胖尸王"（测试手搓 rt 时带了 bossId，所以测试绿、生产错）
+      bossId: lv.bossId ?? null,
       brief: lv.brief,
       enemyWaves: lv.enemyWaves,
-      difficulty: lv.difficulty * (elite ? this.elite.difficultyMultiplier : 1),
-      elite,
+      difficulty: lv.difficulty * (eliteAllowed ? this.elite.difficultyMultiplier : 1),
+      elite: eliteAllowed,
       wallHp: lv.wallHp,
       totalWaves: lv.enemyWaves.length,
       // v9.53m：首通钻石只从 levels.json 读——此前 GameScene 写 `diamondReward || 50`，

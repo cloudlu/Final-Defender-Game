@@ -3,6 +3,7 @@ import { audio as audioSystem } from './AudioSystem.js';
 import { UiSkin } from './UiSkin.js';
 import { FONT_ROUND } from './FontKit.js';
 import { fx } from './FxSettings.js';
+import { speedPref } from '../engine/SpeedPreference.js';
 
 /** 特效档位按钮图标：完整 ✨ / 精简 ✦ / 关闭 ✧（三档视觉可区分，不需要文字） */
 const FX_ICON = { full: '✨', reduced: '✦', off: '✧' };
@@ -42,15 +43,18 @@ export class HudView {
       this.pauseBtn.setFillStyle(paused ? 0x886600 : 0x2a3a5a);
     });
 
-    this.speedBtn = this.scene.add.circle(BX.speed, ctrlY, 13, 0x2a3a5a).setDepth(101);
+    // v9.58：倍速按钮初始值取 state.speed（GameScene 已注入持久化偏好），不再硬编码 '1x'
+    const speedColor = (sp) => (sp > 1 ? 0x884400 : 0x2a3a5a);
+    this.speedBtn = this.scene.add.circle(BX.speed, ctrlY, 13, speedColor(s.speed)).setDepth(101);
     this.speedBtn.setStrokeStyle(1, 0x556688);
-    this.speedBtnText = this.scene.add.text(BX.speed, ctrlY, '1x', { fontSize: '9px', fill: '#ffffff', fontFamily: FONT_ROUND }).setOrigin(0.5).setDepth(102);
+    this.speedBtnText = this.scene.add.text(BX.speed, ctrlY, `${s.speed || 1}x`, { fontSize: '9px', fill: '#ffffff', fontFamily: FONT_ROUND }).setOrigin(0.5).setDepth(102);
     this.speedBtn.setInteractive({ useHandCursor: true });
     this.speedBtn.on('pointerdown', (p) => {
       p.event.stopPropagation();
       const speed = s.toggleSpeed();
+      speedPref.record(s); // 持久化：下一局沿用
       this.speedBtnText.setText(`${speed}x`);
-      this.speedBtn.setFillStyle(speed > 1 ? 0x884400 : 0x2a3a5a);
+      this.speedBtn.setFillStyle(speedColor(speed));
     });
 
     // v9.54 特效档位按钮：完整 → 精简 → 关闭震屏/闪光 循环，持久化

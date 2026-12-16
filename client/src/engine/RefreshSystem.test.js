@@ -58,13 +58,40 @@ describe('MathQuiz', () => {
 });
 
 describe('RefreshSystem', () => {
-  it('答题：每局 1 次，答错即作废', () => {
+  it('答题：每局 3 次，难度随次数递增（1→2→3），用完后 issueQuiz 返回 null（v9.58）', () => {
     const r = new RefreshSystem({ diamond: 0 });
+    expect(REFRESH_CONFIG.quizAttemptsPerRun).toBe(3);
     expect(r.canQuiz()).toBe(true);
-    const q = r.issueQuiz(new SeededRNG(1));
-    expect(q).toBeTruthy();
-    expect(r.canQuiz()).toBe(false); // 机会已用（无论对错）
+    expect(r.quizLeft()).toBe(3);
+    expect(r.quizTotal()).toBe(3);
+    // 第 n 次答题 = MathQuiz 难度 n：拦截 MathQuiz.generate 的 difficulty 入参
+    const seen = [];
+    const orig = MathQuiz.generate;
+    MathQuiz.generate = (d, rng) => { seen.push(d); return orig(d, rng); };
+    try {
+      for (let i = 0; i < 3; i++) expect(r.issueQuiz(new SeededRNG(1))).toBeTruthy();
+    } finally {
+      MathQuiz.generate = orig;
+    }
+    expect(seen).toEqual([1, 2, 3]); // 此前 quizAttemptsPerRun=1 → 难度 2/3 档模板从未被用到
+    expect(r.quizLeft()).toBe(0);
+    expect(r.canQuiz()).toBe(false);
     expect(r.issueQuiz(new SeededRNG(1))).toBeNull();
+  });
+
+  it('答错只作废本次机会，剩余次数仍可继续（v9.58 前答错一次本局全废）', () => {
+    const r = new RefreshSystem({ diamond: 0 });
+    const q1 = r.issueQuiz(new SeededRNG(1));
+    r.recordQuizResult(MathQuiz.check(q1, q1.answer + 1)); // 答错
+    expect(r.quizCorrect).toBe(0);
+    expect(r.canQuiz()).toBe(true);
+    expect(r.quizLeft()).toBe(2);
+    const q2 = r.issueQuiz(new SeededRNG(2));
+    r.recordQuizResult(MathQuiz.check(q2, q2.answer)); // 答对
+    expect(r.quizCorrect).toBe(1);
+    expect(r.quizLeft()).toBe(1);
+    expect(r.issueQuiz(new SeededRNG(3))).toBeTruthy();
+    expect(r.quizLeft()).toBe(0);
   });
 
   it('钻石定价：20 → 40 → 80 翻倍', () => {

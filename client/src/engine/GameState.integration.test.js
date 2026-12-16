@@ -9,6 +9,10 @@ import { Enemy } from './Enemy.js';
 import { EquipmentForgeSystem } from './EquipmentForgeSystem.js';
 import { GemSystem } from './GemSystem.js';
 import { EndlessComposer } from './EndlessComposer.js';
+import { LevelManager } from './LevelManager.js';
+import levelsData from '../data/levels.json';
+import bossJson from '../data/boss.json';
+const bossesData = bossJson.bosses;
 
 function createGame() {
   return new GameState(enemiesData, balanceData, equipmentData);
@@ -618,6 +622,55 @@ describe('GameState integration with real config data', () => {
       state.enemies.push(boss);
       expect(() => state._onKill(boss)).not.toThrow();
       expect(state.events.find(ev => ev.type === 'bossKill')?.gem).toBeNull();
+    });
+  });
+
+  describe('v9.58 回归：剧情关 BOSS 必须是 levels.json 配置的那只（此前全部是 bossConfig[0] 胖尸王）', () => {
+    // 根因：LevelManager.startLevel 返回的运行时没带 bossId → GameState._spawnBoss 的 cfgId 恒为 undefined
+    // → `find` 失败静默回退 bossConfig[0]。此前所有 BOSS 测试都手搓 rt 并自带 bossId，所以测试绿、生产错。
+    // 这里**走真实 startLevel**，不手搓运行时。
+    it('端到端：startLevel(S1-15) → _spawnBoss → 事件 name = 暴食者首领（boss_gluttony），不是 boss.json 第 0 个', () => {
+      const lm = new LevelManager({ levels: levelsData.levels, elite: levelsData.elite }, { cleared: {}, stars: {} });
+      for (const lv of levelsData.levels) { if (lv.id === 'S1-15') break; lm.save.cleared[lv.id] = true; }
+      const rt = lm.startLevel('S1-15');
+      expect(rt.bossId).toBe('boss_gluttony');
+      const state = new GameState(enemiesData, balanceData, [], rt, { bossConfig: bossesData, rngSeed: 1 });
+      state.events.length = 0;
+      state._spawnBoss();
+      const ev = state.events.find(e => e.type === 'bossSpawn');
+      expect(ev).toBeTruthy();
+      expect(ev.bossId).toBe('boss_gluttony');
+      expect(ev.name).toBe(bossesData.find(b => b.id === 'boss_gluttony').name);
+      expect(ev.name).not.toBe(bossesData[0].name); // 胖尸王
+    });
+
+    it('全部带 bossId 的剧情关：走 startLevel → _spawnBoss 都能解析到配置（不回退 [0]）', () => {
+      const lm = new LevelManager({ levels: levelsData.levels, elite: levelsData.elite }, { cleared: {}, stars: {} });
+      for (const lv of levelsData.levels) lm.save.cleared[lv.id] = true; // 全通关
+      let checked = 0;
+      const ids = new Set();
+      for (const lv of levelsData.levels) {
+        if (!lv.bossId) continue;
+        ids.add(lv.bossId);
+        const state = new GameState(enemiesData, balanceData, [], lm.startLevel(lv.id), { bossConfig: bossesData, rngSeed: 1 });
+        state.events.length = 0;
+        state._spawnBoss();
+        const ev = state.events.find(e => e.type === 'bossSpawn');
+        expect(ev?.bossId, lv.id).toBe(lv.bossId);
+        checked++;
+      }
+      expect(checked).toBeGreaterThan(30);
+      // 剧情关配置了 9 只（boss_king 胖尸王只在无尽轮换里出现——这正是"所有 BOSS 都是胖尸王"显得刺眼的原因：
+      // 它本应一只都不在剧情关出场，却因为回退 [0] 出现在每一关）
+      expect(ids.size).toBe(bossesData.length - 1);
+      expect(ids.has(bossesData[0].id)).toBe(false);
+    });
+
+    it('防御：bossConfig 缺该 id 时才允许回退 [0]（旧 runtime 无 bossId 的兼容路径）', () => {
+      const state = new GameState(enemiesData, balanceData, [], { levelId: 'X', enemyWaves: [['enemy_basic']], difficulty: 1, wallHp: 20, totalWaves: 1 }, { bossConfig: bossesData, rngSeed: 1 });
+      state.events.length = 0;
+      state._spawnBoss();
+      expect(state.events.find(e => e.type === 'bossSpawn')?.bossId).toBe(bossesData[0].id);
     });
   });
 

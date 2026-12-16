@@ -645,6 +645,55 @@ export class EquipmentForgeSystem {
     return { gold, stones };
   }
 
+  /**
+   * 一键分解的候选筛选（v9.58，纯逻辑）：
+   *  - 品质 ≤ maxQuality（QUALITY_ORDER 序：white < green < blue < …）
+   *  - 品阶 ≤ maxTier
+   *  - 排除穿戴中（equippedMap 的值集合）和词条锁定件（affixes 里有 locked）
+   * 不修改存档；执行用 scrapBulk。
+   * @returns {object[]} 命中的库存条目
+   */
+  findScrapCandidates({ maxQuality = 'blue', maxTier = 1, equippedMap = null } = {}) {
+    const qIdx = QUALITY_ORDER.indexOf(maxQuality);
+    const cap = qIdx < 0 ? QUALITY_ORDER.length - 1 : qIdx;
+    const worn = new Set(Object.values(equippedMap || this._equippedMap || {}));
+    return this.save.inventory.filter(it => {
+      if (worn.has(it.uid)) return false;
+      if ((it.tier || 1) > maxTier) return false;
+      if (QUALITY_ORDER.indexOf(it.quality) > cap) return false;
+      if ((it.affixes || []).some(a => a.locked)) return false;
+      return true;
+    });
+  }
+
+  /**
+   * 一键分解预览：候选件数 + 总收益（不改存档）
+   * @returns {{ count: number, gold: number, stones: number, items: object[] }}
+   */
+  previewScrapBulk(filter) {
+    const items = this.findScrapCandidates(filter);
+    return {
+      count: items.length,
+      gold: items.reduce((a, it) => a + this.getScrapValue(it.uid), 0),
+      stones: items.reduce((a, it) => a + this.getScrapStones(it.uid), 0),
+      items,
+    };
+  }
+
+  /**
+   * 一键分解执行：按 findScrapCandidates 口径移除并结算收益（只动库存；金币/锻造石由调用方入账——与单件 scrap 同约定）
+   * @returns {{ count: number, gold: number, stones: number }}
+   */
+  scrapBulk(filter) {
+    const items = this.findScrapCandidates(filter);
+    if (items.length === 0) return { count: 0, gold: 0, stones: 0 };
+    const gold = items.reduce((a, it) => a + this.getScrapValue(it.uid), 0);
+    const stones = items.reduce((a, it) => a + this.getScrapStones(it.uid), 0);
+    const ids = new Set(items.map(it => it.uid));
+    this.save.inventory = this.save.inventory.filter(it => !ids.has(it.uid));
+    return { count: items.length, gold, stones };
+  }
+
   /** 兼容：未入库件分解价 */
   getScrapValueForNew(qualityOrRefId) {
     return RARITY_REFUND[qualityOrRefId] || 50;

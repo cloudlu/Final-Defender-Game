@@ -744,6 +744,8 @@ export class MenuScene extends Phaser.Scene {
         this.eliteMode = !this.eliteMode;
         this.eliteText.setText(`💀精英:${this.eliteMode ? '开' : '关'}`);
         this.eliteBtn.setFillStyle(this.eliteMode ? 0xaa4411 : 0x553322);
+        // v9.58：精英模式下普通未通关的关会变锁定态 + 掉落预览 +1 阶，开关切换必须重绘卡片
+        this._renderLevelSelect(this.levelManager.isEliteUnlocked() ? this.levelManager.elite : null);
       });
     }
 
@@ -829,6 +831,8 @@ export class MenuScene extends Phaser.Scene {
   /** 关卡卡片（窄版 224 宽，2 列布局；挂进指定容器，翻页统一清理） */
   _buildLevelCardInto(root, cx, y, lv) {
     const locked = !lv.unlocked;
+    // v9.58：精英模式下，普通未通关的关不可打（引擎 canPlayElite 同口径）；卡片显示锁定态
+    const eliteLocked = !locked && this.eliteMode && !this.levelManager.canPlayElite(lv.id);
     const W = 224, H = 88;
     const cardG = this.add.graphics();
     const drawCard = (fill, border) => {
@@ -842,10 +846,10 @@ export class MenuScene extends Phaser.Scene {
       cardG.fillStyle(0xffffff, 0.08);
       cardG.fillRoundedRect(cx - W / 2 + 2, y - H / 2 + 2, W - 4, 24, { tl: 10, tr: 10, bl: 0, br: 0 });
     };
-    drawCard(locked ? 0x181826 : 0x1d2c45, locked ? 0x2a2a3c : 0x3d6a9a);
+    drawCard(locked ? 0x181826 : eliteLocked ? 0x1a1420 : 0x1d2c45, locked ? 0x2a2a3c : eliteLocked ? 0x5a3a3a : 0x3d6a9a);
     root.add(cardG);
     const card = this.add.rectangle(cx, y, W, H, 0xffffff, 0)
-      .setInteractive({ useHandCursor: !locked });
+      .setInteractive({ useHandCursor: !locked && !eliteLocked });
     root.add(card);
 
     // 关卡号：章内序号（1~10）。旧实现取 id 后半段（S1-31 → "31"），在 S 大区边界会错位
@@ -853,15 +857,20 @@ export class MenuScene extends Phaser.Scene {
     const stage = LevelManager.stageForLevelId(lv.id);
     const shortId = String(ChapterManager.shortIdOfLevel(lv.id)).padStart(2, '0');
     root.add(this.add.text(cx - W / 2 + 12, y - 20, shortId, {
-      fontSize: '19px', fill: locked ? '#444460' : '#ffcc44', fontFamily: 'Arial', fontStyle: 'bold',
+      fontSize: '19px', fill: (locked || eliteLocked) ? '#444460' : '#ffcc44', fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
     // 名称（v9.26 每关独立名）+ BOSS 标记
     const isBoss = !!lv.hasBoss;
     root.add(this.add.text(cx - W / 2 + 12, y + 2, locked ? '？？？' : `${isBoss && !locked ? '☠️ ' : ''}${lv.name}`, {
-      fontSize: '12px', fill: locked ? '#444460' : (isBoss ? '#ff8866' : '#ffffff'), fontFamily: 'Arial', fontStyle: 'bold',
+      fontSize: '12px', fill: locked ? '#444460' : (eliteLocked ? '#776660' : (isBoss ? '#ff8866' : '#ffffff')), fontFamily: 'Arial', fontStyle: 'bold',
     }).setOrigin(0, 0.5));
-    root.add(this.add.text(cx - W / 2 + 12, y + 22, locked ? '通关上一关解锁' : `第${stage}关 · ${lv.waves}波 x${lv.difficulty}`, {
-      fontSize: '9.5px', fill: locked ? '#383850' : '#8888aa', fontFamily: 'Arial',
+    // v9.58：副标题带掉落品阶（精英 +eliteTierBonus 并标"精英"）；精英未达门槛的关显示准入提示
+    const tierInfo = this._tierPreview(lv, stage);
+    const sub = locked
+      ? '通关上一关解锁'
+      : (eliteLocked ? '💀精英：需先通关普通' : `第${stage}关 · ${lv.waves}波 x${lv.difficulty}${tierInfo}`);
+    root.add(this.add.text(cx - W / 2 + 12, y + 22, sub, {
+      fontSize: '9.5px', fill: locked ? '#383850' : (eliteLocked ? '#aa6655' : '#8888aa'), fontFamily: 'Arial',
     }).setOrigin(0, 0.5));
     // BOSS 卡片描边高亮
     if (isBoss) cardG.lineStyle(2, 0xff5533, 0.9).strokeRoundedRect(cx - W / 2, y - H / 2, W, H, 10);
@@ -874,7 +883,7 @@ export class MenuScene extends Phaser.Scene {
       }).setOrigin(1, 0.5));
     }
 
-    if (!locked) {
+    if (!locked && !eliteLocked) {
       card.on('pointerover', () => drawCard(0x24385c, 0x55a0e0));
       card.on('pointerout', () => drawCard(0x1d2c45, 0x3d6a9a));
       card.on('pointerdown', () => {
@@ -887,11 +896,23 @@ export class MenuScene extends Phaser.Scene {
         this.registry.set('globalSave', this.globalUpgrades.save);
         this.scene.start('GameScene');
       });
+    } else if (eliteLocked) {
+      card.setInteractive({ useHandCursor: false });
+      card.on('pointerdown', () => this._flashLocked(cx, y, '💀 精英需先通关本关（普通难度）'));
     }
   }
 
-  _flashLocked(x, y) {
-    const t = this.add.text(x, y + 95, '🔒 通关前置章节解锁', {
+  /**
+   * 掉落品阶预览文案（v9.58）：与 GameState._dropTier 同源——LevelManager.dropTierForStage。
+   * @returns {string} 形如 ' · 📦2阶' / ' · 📦3阶(精英)'
+   */
+  _tierPreview(lv, stage) {
+    const tier = LevelManager.dropTierForStage(stage, { elite: this.eliteMode });
+    return this.eliteMode ? ` · 📦${tier}阶(精英)` : ` · 📦${tier}阶`;
+  }
+
+  _flashLocked(x, y, msg) {
+    const t = this.add.text(x, y + 95, msg || '🔒 通关前置章节解锁', {
       fontSize: '12px', fill: '#ff6666', fontFamily: 'Arial', fontStyle: 'bold',
       backgroundColor: '#000000cc', padding: { x: 10, y: 5 },
     }).setOrigin(0.5).setDepth(400);

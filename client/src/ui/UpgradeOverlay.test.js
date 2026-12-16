@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { RefreshSystem } from '../engine/RefreshSystem.js';
 
 // UpgradeOverlay 不依赖 Phaser 模块（只用 scene 对象的方法），但内部用 MathQuiz 纯逻辑
 // 用最小 mock scene 走通"刷新"分支：按钮重绘 / 钻石刷新 / 答题对错两条路径 / DOM 清理
@@ -20,14 +21,24 @@ function makeScene() {
   return scene;
 }
 
+/**
+ * 与 GameScene 注入的 cap 同形状（v9.58）：基于真实 RefreshSystem 包装，不再手写一份方法表——
+ * 此前手写 mock 没有 quizLeft/quizTotal/recordQuizResult，cap 新增方法时测试与生产漂移。
+ * overrides 仍可覆盖单个方法（如强制 issueQuiz 返回 null）。
+ */
 function makeCap(overrides = {}) {
+  const rs = new RefreshSystem({ diamond: 1000 });
+  const rng = { nextInt: (a, b) => a + Math.floor((b - a + 1) * ((a + b) % 7) / 7) };
   const cap = {
     onRefresh: vi.fn(() => [{ kind: 'stat', id: 'a', name: 'A', icon: 'x', rarity: 'white', description: 'a' }]),
-    canQuiz: vi.fn(() => true),
-    issueQuiz: vi.fn(() => ({ text: '3 + 4 = ?', answer: 7 })),
-    nextDiamondCost: vi.fn(() => 20),
-    canDiamond: vi.fn(() => true),
-    performDiamond: vi.fn(() => 20),
+    canQuiz: vi.fn(() => rs.canQuiz()),
+    quizLeft: vi.fn(() => rs.quizLeft()),
+    quizTotal: vi.fn(() => rs.quizTotal()),
+    issueQuiz: vi.fn(() => rs.issueQuiz(rng)),
+    recordQuizResult: vi.fn((ok) => rs.recordQuizResult(ok)),
+    nextDiamondCost: vi.fn(() => rs.nextDiamondCost()),
+    canDiamond: vi.fn(() => rs.canDiamond()),
+    performDiamond: vi.fn(() => rs.performDiamondRefresh()),
     ...overrides,
   };
   return cap;
@@ -90,46 +101,67 @@ describe('UpgradeOverlay 刷新分支', () => {
     expect(ov.options[0].id).toBe('old');
   });
 
-  it('答对：消耗机会 → 刷新选项 → 按钮重绘（做题按钮消失）', () => {
+  it('答对：消耗机会 → 刷新选项 → 按钮重绘（剩余次数减 1）', () => {
     const inputs = installDom();
     const scene = makeScene();
-    let quizLeft = 1;
-    const cap = makeCap({
-      canQuiz: vi.fn(() => quizLeft > 0),
-      issueQuiz: vi.fn(() => { quizLeft--; return { text: '3 + 4 = ?', answer: 7 }; }),
-    });
+    const cap = makeCap();
     const ov = new UpgradeOverlay(scene, vi.fn(), cap);
     ov.show([{ kind: 'stat', id: 'old', name: 'OLD', icon: 'x', rarity: 'white', description: '' }]);
+    expect(cap.quizLeft()).toBe(3);
     ov._openQuiz();
     expect(inputs.length).toBe(1);
     expect(ov.quizLayer).toBeTruthy();
     expect(inputs[0].focused).toBe(true);
+    expect(cap.quizLeft()).toBe(2); // 出题即扣机会
     inputs[0].value = '7';
     ov._submitQuiz({ text: '3 + 4 = ?', answer: 7 });
     expect(cap.onRefresh).toHaveBeenCalledTimes(1);
+    expect(cap.recordQuizResult).toHaveBeenCalledWith(true);
     expect(ov.options[0].id).toBe('a');
     expect(ov.quizLayer).toBeNull();
     expect(inputs[0].removed).toBe(true);  // DOM input 已移除
-    expect(ov.refreshBtns.length).toBe(1); // 只剩钻石按钮
+    expect(ov.refreshBtns.length).toBe(2); // 还剩 2 次：做题 + 钻石
   });
 
-  it('答错：机会作废，不刷新，关闭答题层并清理 DOM', () => {
+  it('答对 3 次后：做题按钮消失，只剩钻石', () => {
+    installDom();
+    const scene = makeScene();
+    const cap = makeCap();
+    const ov = new UpgradeOverlay(scene, vi.fn(), cap);
+    ov.show([{ kind: 'stat', id: 'old', name: 'OLD', icon: 'x', rarity: 'white', description: '' }]);
+    for (let i = 0; i < 3; i++) {
+      ov._openQuiz();
+      const q = cap.issueQuiz.mock.results.at(-1).value;
+      ov._domInput.value = String(q.answer); // 填真实答案
+      ov._submitQuiz(q);
+    }
+    expect(cap.onRefresh).toHaveBeenCalledTimes(3);
+    expect(cap.quizLeft()).toBe(0);
+    expect(ov.refreshBtns.length).toBe(1); // 只剩钻石按钮
+    // 再按做题：issueQuiz 返回 null → 不开层
+    ov._openQuiz();
+    expect(ov.quizLayer).toBeNull();
+  });
+
+  it('答错（v9.58）：只作废本次机会，不刷新，关闭答题层并清理 DOM；剩余次数仍可答', () => {
     const inputs = installDom();
     const scene = makeScene();
-    let quizLeft = 1;
-    const cap = makeCap({
-      canQuiz: vi.fn(() => quizLeft > 0),
-      issueQuiz: vi.fn(() => { quizLeft--; return { text: '3 + 4 = ?', answer: 7 }; }),
-    });
+    const cap = makeCap();
     const ov = new UpgradeOverlay(scene, vi.fn(), cap);
     ov.show([{ kind: 'stat', id: 'old', name: 'OLD', icon: 'x', rarity: 'white', description: '' }]);
     ov._openQuiz();
     inputs[0].value = '8';
     ov._submitQuiz({ text: '3 + 4 = ?', answer: 7 });
     expect(cap.onRefresh).not.toHaveBeenCalled();
+    expect(cap.recordQuizResult).toHaveBeenCalledWith(false);
     expect(ov.options[0].id).toBe('old');
     expect(inputs[0].removed).toBe(true);
-    expect(ov.refreshBtns.length).toBe(1); // 只剩钻石按钮
+    expect(cap.quizLeft()).toBe(2);
+    expect(ov.refreshBtns.length).toBe(2); // 还剩 2 次：做题按钮仍在（此前答错一次本局全废 → 只剩钻石）
+    // 继续答第二次：难度升到 2 档
+    ov._openQuiz();
+    expect(ov.quizLayer).toBeTruthy();
+    expect(cap.issueQuiz).toHaveBeenCalledTimes(2);
   });
 
   it('_openQuiz 在无机会（issueQuiz 返回 null）时不开层、不建 DOM', () => {

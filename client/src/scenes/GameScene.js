@@ -24,6 +24,8 @@ import { VipSystem } from '../engine/VipSystem.js';
 import { DailyRewardSystem } from '../engine/DailyRewardSystem.js';
 import { ReviveSystem } from '../engine/ReviveSystem.js';
 import { RefreshSystem } from '../engine/RefreshSystem.js';
+import { speedPref } from '../engine/SpeedPreference.js';
+import { buildCounterHints, textUnits, MAX_UNITS } from '../engine/CounterHint.js';
 import { rollWaveDrop } from '../engine/WaveDrop.js';
 import { StoryLog } from '../engine/StoryLog.js';
 import { StoryOverlay } from '../ui/StoryOverlay.js';
@@ -87,6 +89,8 @@ export class GameScene extends Phaser.Scene {
       gemSystem: this.gemSystem,
       composer: this.endlessComposer,
     });
+    // v9.58 倍速偏好持久化：上一局选的倍速沿用（此前每局 new GameState 重置 1x，用户反馈"倍速没保留"）
+    speedPref.apply(this.state);
     // 远端存档双写（权威源=远端；战斗内结算/BOSS 奖励等即时推送）
     this._remoteSave = (global) => {
       this._saveRepo = this._saveRepo || new SyncedSaveRepository();
@@ -128,12 +132,15 @@ export class GameScene extends Phaser.Scene {
 
     // 注：战斗中拾取装备不再弹窗（原版式）——进 pendingLoot 暂存栏，结算页统一处理
 
-    // v9.15 升级刷新：做题（每局 1 次，答对免费）/ 钻石（20 起翻倍，扣全局档）
+    // v9.15 升级刷新：做题（每局 3 次、难度递增，答对免费）/ 钻石（20 起翻倍，扣全局档）
     this.refreshSystem = new RefreshSystem(this.globalUpgradeSystem.save);
     const refreshCap = {
       onRefresh: () => this.state.getUpgradeOptions(3),
       canQuiz: () => this.refreshSystem.canQuiz(),
+      quizLeft: () => this.refreshSystem.quizLeft(),
+      quizTotal: () => this.refreshSystem.quizTotal(),
       issueQuiz: () => this.refreshSystem.issueQuiz(this.state.rng),
+      recordQuizResult: (ok) => this.refreshSystem.recordQuizResult(ok),
       nextDiamondCost: () => this.refreshSystem.nextDiamondCost(),
       canDiamond: () => this.refreshSystem.canDiamond(),
       performDiamond: () => {
@@ -210,11 +217,35 @@ export class GameScene extends Phaser.Scene {
     this._remoteSave?.(this.globalUpgradeSystem.save);
   }
 
-  /** 关卡任务简报（章节 + 关名 + 1-2 句，2.8 秒后淡出） */
+  /** 关卡任务简报（章节 + 关名 + 1-2 句 + 敌情应对策略，7 秒后淡出） */
   _showBriefing(level) {
     const { width } = this.cameras.main;
     const c = this.add.container(0, 0).setDepth(450);
-    c.add(this.add.rectangle(GAME_WIDTH / 2, 100, GAME_WIDTH - 40, 96, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
+    // v9.58 敌情应对策略（CounterHint 纯逻辑）：根据本关敌人弱点/抗性/行为推荐技能选择
+    const hints = this.isEndless ? [] : buildCounterHints(level);
+    // 面板高度随策略行数变化（原固定 96 高 y=52~148）；临时覆盖层，出怪前已淡出大半。
+    // 布局：tag 列固定 76px（左对齐整齐），文本从 x=112 起；可用宽 = 面板右缘 520 - 112 - 12 = 396px。
+    // 中文无空格 Phaser wordWrap 不会断行（实机 v958-brief-S1-40 抓到超宽 + 行重叠）——文本长度由 CounterHint.MAX_UNITS
+    // 保证单行；这里仍按 textUnits 做切行兜底（文案以后改长也不会压到下一行）。
+    const TAG_W = 76, TEXT_X = 30 + TAG_W + 6, LINE_H = 17;
+    const rows = [];
+    for (const h of hints) {
+      let rest = h.text;
+      let first = true;
+      while (rest) {
+        let cut = rest.length;
+        if (textUnits(rest) > MAX_UNITS) {
+          cut = 1;
+          while (cut < rest.length && textUnits(rest.slice(0, cut + 1)) <= MAX_UNITS) cut++;
+        }
+        rows.push({ tag: first ? h.tag : '', text: rest.slice(0, cut) });
+        rest = rest.slice(cut);
+        first = false;
+      }
+    }
+    const panelH = 96 + (rows.length ? 16 + (rows.length - 1) * LINE_H + 14 : 0);
+    const panelTop = 52;
+    c.add(this.add.rectangle(GAME_WIDTH / 2, panelTop + panelH / 2, GAME_WIDTH - 40, panelH, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
     const chap = this.chapterManager?.chapterOf(level.levelId);
     const chapTag = this.isEndless ? '' : (chap ? `第 ${chap.id} 章 · ${chap.name} · ` : '');
     c.add(this.add.text(GAME_WIDTH / 2, 74, `【${chapTag}${level.name}】${level.elite ? ' · 精英难度' : ''}`, {
@@ -229,13 +260,29 @@ export class GameScene extends Phaser.Scene {
     }).setOrigin(0.5));
     // 无尽：显示历史最高纪录（有纪录才显示"再创新高"的暗示）+ 荣誉制/跳关规则
     const best = this.isEndless ? EndlessComposer.getRecord(this.globalUpgradeSystem.save) : 0;
+    // v9.58：剧情关页脚带掉落品阶（与 GameState._dropTier 同源 LevelManager.dropTierForStage），精英 +1 阶显式标出
+    const tierTag = (!this.isEndless && level.stage)
+      ? ` · 📦掉落 ${LevelManager.dropTierForStage(level.stage, { elite: level.elite })}阶${level.elite ? '(精英+1)' : ''}`
+      : '';
     const footer = this.isEndless
       ? (best > 0 ? `历史最高：第 ${best} 波 · 荣誉挑战无装备材料 · 清波越快跳关越多` : '荣誉挑战 · 不发装备材料 · 清波越快跳关越多 · 每 10 波一个 BOSS')
-      : `共 ${level.totalWaves} 波进攻`;
+      : `共 ${level.totalWaves} 波进攻${tierTag}`;
     c.add(this.add.text(GAME_WIDTH / 2, 132, footer, {
       fontSize: '11px', fill: '#888899', fontFamily: FONT_ROUND,
     }).setOrigin(0.5));
-    this.tweens.add({ targets: c, alpha: 0, delay: 2800, duration: 500, onComplete: () => c.destroy() });
+    rows.forEach((r, i) => {
+      const y = 152 + i * LINE_H;
+      if (r.tag) {
+        c.add(this.add.text(30, y, r.tag, {
+          fontSize: '11px', fill: '#ffcc66', fontFamily: FONT_ROUND, fontStyle: 'bold',
+        }).setOrigin(0, 0.5));
+      }
+      c.add(this.add.text(TEXT_X, y, r.text, {
+        fontSize: '11px', fill: '#cfd8e8', fontFamily: FONT_ROUND,
+      }).setOrigin(0, 0.5));
+    });
+    // 策略需要时间读：淡出从 2.8s 延到 7s（首次三选一 2.6s 弹出会盖住它，选完技能还能对照策略再看一眼）
+    this.tweens.add({ targets: c, alpha: 0, delay: 7000, duration: 500, onComplete: () => c.destroy() });
   }
 
   _onLevelCleared() {

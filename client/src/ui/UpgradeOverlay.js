@@ -6,7 +6,7 @@ import { SKILL_RARITY_COLORS } from './SkillRarity.js';
  * UpgradeOverlay: 升级三选一弹层（向僵尸开炮式）。
  * 展示 3 个升级选项（新技能解锁 / 属性强化），玩家选一项后继续战斗。
  *
- * v9.15 刷新：底部两个按钮——📝 做题刷新（每局 1 次，答对免费）/ 💎 钻石刷新（20 起翻倍）。
+ * v9.15 刷新：底部两个按钮——📝 做题刷新（每局 3 次、难度随次数递增，答对免费）/ 💎 钻石刷新（20 起翻倍）。
  * 选项由 onRefresh 回调重新生成并原位重绘（不销毁弹层，避免与 pendingLevelUp 状态机打架）。
  */
 export class UpgradeOverlay {
@@ -16,7 +16,10 @@ export class UpgradeOverlay {
    * @param {object} [refresh] 刷新能力（可选，不传则不显示刷新按钮）
    * @param {() => object[]} refresh.onRefresh 返回新的 3 个选项（并已扣费/校验）
    * @param {() => boolean} refresh.canQuiz 是否还有做题机会
+   * @param {() => number} refresh.quizLeft 剩余做题次数
+   * @param {() => number} refresh.quizTotal 本局做题总次数
    * @param {() => { text: string, answer: number }|null} refresh.issueQuiz 出题（消耗机会）
+   * @param {(ok: boolean) => void} refresh.recordQuizResult 答题结果回写
    * @param {() => number} refresh.nextDiamondCost 下一次钻石价
    * @param {() => boolean} refresh.canDiamond 钻石是否够
    * @param {() => number|null} refresh.performDiamond 执行钻石刷新（返回花费或 null）
@@ -139,9 +142,12 @@ export class UpgradeOverlay {
     const canQuiz = this.refresh.canQuiz();
     const cost = this.refresh.nextDiamondCost();
     const canDia = this.refresh.canDiamond();
-    // 有做题机会：两个按钮并排；否则只显示钻石
+    // 剩余/总次数由 RefreshSystem 提供（不在 UI 写死数字——铁律 15）
+    const quizLeft = this.refresh.quizLeft();
+    const quizTotal = this.refresh.quizTotal();
+    // 有做题机会：两个按钮并排（📝 带剩余次数）；否则只显示钻石
     if (canQuiz) {
-      mk(width / 2 - 95, '📝 做题刷新', 0x2a6a3a, true, () => this._openQuiz());
+      mk(width / 2 - 95, `📝 做题刷新 ${quizLeft}/${quizTotal}`, 0x2a6a3a, true, () => this._openQuiz());
       mk(width / 2 + 95, `💎 ${cost} 刷新`, 0x3a4a8a, canDia, () => this._diamondRefresh());
     } else {
       mk(width / 2, `💎 ${cost} 刷新`, 0x3a4a8a, canDia, () => this._diamondRefresh());
@@ -169,7 +175,9 @@ export class UpgradeOverlay {
     layer.add(dim);
     const panel = this.scene.add.rectangle(cx, cy - 10, 400, 190, 0x101828).setStrokeStyle(2, 0x4488cc);
     layer.add(panel);
-    layer.add(this.scene.add.text(cx, cy - 75, '📝 答对即可免费刷新（每局仅 1 次机会）', {
+    const quizLeft = this.refresh.quizLeft();
+    const leftTip = quizLeft > 0 ? ` · 还剩 ${quizLeft} 次` : '';
+    layer.add(this.scene.add.text(cx, cy - 75, `📝 答对即可免费刷新（难度随次数递增${leftTip}）`, {
       fontSize: '13px', fill: '#ffdd88', fontFamily: FONT_ROUND, fontStyle: 'bold',
     }).setOrigin(0.5));
     layer.add(this.scene.add.text(cx, cy - 35, question.text, {
@@ -211,12 +219,17 @@ export class UpgradeOverlay {
   _submitQuiz(question) {
     const ok = MathQuiz.check(question, this._domInput?.value);
     this._closeQuiz();
+    this.refresh.recordQuizResult(ok); // 统计答对次数（v9.58）
     if (ok) {
       this.options = this.refresh.onRefresh() || [];
       this._renderCards();
       this._toast('✓ 答对了！已刷新', '#66ff88');
     } else {
-      this._toast(`✗ 答错了（答案是 ${question.answer}），本局不能再答题`, '#ff6666');
+      // v9.58：答错只作废本次机会；还有剩余时提示可继续（此前答错一次本局全废）
+      const left = this.refresh.quizLeft();
+      this._toast(left > 0
+        ? `✗ 答错了（答案是 ${question.answer}），还剩 ${left} 次机会`
+        : `✗ 答错了（答案是 ${question.answer}），本局答题机会已用完`, '#ff6666');
     }
     this._renderRefreshButtons();
   }

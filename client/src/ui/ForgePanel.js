@@ -123,18 +123,20 @@ export class ForgePanel {
 
     // ===== 快捷操作行（y=96 在资源行与部位卡之间）=====
     // v9.41：宝石独立为 GemPanel 后，装备面板不再放任何宝石操作——"一键合成宝石"已迁到宝石面板常驻。
-    // 两按钮等宽 164，间距 12：总宽 2×164+12=340，居中
+    // v9.58：3 按钮等宽 108，间距 12：总宽 3×108+2×12=348，居中（原 2×164+12=340）
+    const QUICK_W = 108, QUICK_GAP = 12, QUICK_N = 3;
     const mkQuick = (idx, label, color, onClick) => {
-      const x = cx - (2 * 164 + 12) / 2 + 164 / 2 + idx * (164 + 12);
-      const b = this.scene.add.rectangle(x, 96, 164, 28, color).setInteractive({ useHandCursor: true });
+      const x = cx - (QUICK_N * QUICK_W + (QUICK_N - 1) * QUICK_GAP) / 2 + QUICK_W / 2 + idx * (QUICK_W + QUICK_GAP);
+      const b = this.scene.add.rectangle(x, 96, QUICK_W, 28, color).setInteractive({ useHandCursor: true });
       this.container.add(b);
       this.container.add(this.scene.add.text(x, 96, label, {
-        fontSize: '11px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold',
+        fontSize: '10.5px', fill: '#fff', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0.5));
       b.on('pointerdown', onClick);
     };
-    mkQuick(0, '⚗️ 一键合成装备', 0x7755aa, () => this._combineAllEquipment());
-    mkQuick(1, '⬆️ 一键穿戴最强', 0x228866, () => this._equipBestAll());
+    mkQuick(0, '⚗️ 一键合成', 0x7755aa, () => this._combineAllEquipment());
+    mkQuick(1, '⬆️ 一键穿最强', 0x228866, () => this._equipBestAll());
+    mkQuick(2, '♻️ 一键分解', 0x884433, () => this._openBulkScrap());
 
     this.pageContainer = this.scene.add.container(0, 0);
     this.container.add(this.pageContainer);
@@ -629,7 +631,9 @@ export class ForgePanel {
     mkOp(3, `分解+${scrapVal}G`, equipped ? 0x3a3a4a : 0x884444, () => {
       const r = this.forge.scrap(sel.uid);
       this.save.gold = (this.save.gold || 0) + r.gold;
-      this.save.forgeStones = (this.save.forgeStones || 0) + r.stones;
+      // v9.58：锻造石入账到 equipment 子档（资源栏/洗练/升品读写处）。此前写顶层 this.save.forgeStones——
+      // 本会话内资源栏不涨，要等下次启动 absorbOrphanMaterials 才被合并回去（单件分解"石头没到账"的根因）
+      this.forge.save.forgeStones = (this.forge.save.forgeStones || 0) + r.stones;
       this.selectedUid = null;
       this.onPersist?.();
       this.refresh();
@@ -782,7 +786,120 @@ export class ForgePanel {
     this.scene.tweens.add({ targets: this._toastText, alpha: 0, delay: 1500, duration: 400, onComplete: () => this._toastText?.destroy() });
   }
 
+  // ================= v9.58 一键分解低阶装备 =================
+  // 用户："如何快速分解掉低阶段的装备？"——此前只有单件分解 + 结算页"分解白/蓝"，背包里堆了几十件低阶装只能一件件点。
+  // 筛选：品质上限（白 / 白+绿 / 白+绿+蓝）× 品阶上限；穿戴中和词条锁定件永远排除（引擎 findScrapCandidates 口径）。
+  // 分解前显示件数与收益，确认才执行。
+
+  static BULK_QUALITY_STEPS = ['white', 'green', 'blue'];
+
+  _openBulkScrap() {
+    this._closeBulkScrap();
+    const maxTier = this.forge.save.inventory.reduce((m, it) => Math.max(m, it.tier || 1), 1);
+    // 默认：品质 ≤ 蓝、品阶 < 背包最高阶（"低阶" = 比最好的低至少 1 阶）；只有 1 阶装备时退到 1
+    this._scrapQ = 2; // BULK_QUALITY_STEPS 索引：blue
+    this._scrapTier = Math.max(1, maxTier - 1);
+    const layer = this.scene.add.container(0, 0);
+    this.container.add(layer);
+    this.scrapContainer = layer;
+    this._renderBulkScrap();
+  }
+
+  _closeBulkScrap() {
+    this.scrapContainer?.destroy();
+    this.scrapContainer = null;
+  }
+
+  _scrapFilter() {
+    return { maxQuality: ForgePanel.BULK_QUALITY_STEPS[this._scrapQ], maxTier: this._scrapTier };
+  }
+
+  _renderBulkScrap() {
+    const layer = this.scrapContainer;
+    if (!layer) return;
+    layer.removeAll(true);
+    const cx = GAME_WIDTH / 2, cy = GAME_HEIGHT / 2;
+    const maxTier = this.forge.save.inventory.reduce((m, it) => Math.max(m, it.tier || 1), 1);
+    if (this._scrapTier > maxTier) this._scrapTier = maxTier;
+
+    layer.add(this.scene.add.rectangle(cx, cy, GAME_WIDTH, GAME_HEIGHT, 0x000000, 0.6).setInteractive());
+    const PW = 460, PH = 270;
+    layer.add(this.scene.add.rectangle(cx, cy, PW, PH, 0x101828).setStrokeStyle(2, 0xaa6655));
+    layer.add(this.scene.add.text(cx, cy - PH / 2 + 26, '♻️ 一键分解低阶装备', {
+      fontSize: '17px', fill: '#ffcc88', fontFamily: 'Arial', fontStyle: 'bold',
+    }).setOrigin(0.5));
+
+    const preview = this.forge.previewScrapBulk(this._scrapFilter());
+
+    // 行 1：品质上限（循环）
+    const mkCycle = (y, label, value, colors, onClick) => {
+      layer.add(this.scene.add.text(cx - PW / 2 + 24, y, label, {
+        fontSize: '12px', fill: '#99aabb', fontFamily: 'Arial',
+      }).setOrigin(0, 0.5));
+      const bx = cx + PW / 2 - 120, bw = 144;
+      const r = this.scene.add.rectangle(bx, y, bw, 28, colors.bg).setInteractive({ useHandCursor: true });
+      r.setStrokeStyle(1, colors.border, 0.9);
+      layer.add(r);
+      layer.add(this.scene.add.text(bx, y, value, {
+        fontSize: '12px', fill: colors.text, fontFamily: 'Arial', fontStyle: 'bold',
+      }).setOrigin(0.5));
+      r.on('pointerdown', onClick);
+    };
+    const qStep = ForgePanel.BULK_QUALITY_STEPS[this._scrapQ];
+    const qColors = RARITY_COLORS[qStep] || RARITY_COLORS.white;
+    const qLabel = qStep === 'white' ? '⬜ 白' : qStep === 'green' ? '⬜白 + 🟩绿' : '⬜白 + 🟩绿 + 🟦蓝';
+    mkCycle(cy - PH / 2 + 70, '品质上限', qLabel, { bg: 0x1e2a3c, border: qColors.border, text: qColors.color }, () => {
+      this._scrapQ = (this._scrapQ + 1) % ForgePanel.BULK_QUALITY_STEPS.length;
+      this._renderBulkScrap();
+    });
+    // 行 2：品阶上限（循环 1..maxTier）
+    mkCycle(cy - PH / 2 + 108, '品阶上限', `≤ ${this._scrapTier} 阶`, { bg: 0x1e2a3c, border: 0x66aaff, text: '#99ccff' }, () => {
+      this._scrapTier = this._scrapTier >= maxTier ? 1 : this._scrapTier + 1;
+      this._renderBulkScrap();
+    });
+
+    // 行 3：预览
+    const previewText = preview.count > 0
+      ? `将分解 ${preview.count} 件 → +${preview.gold} 💰  +${preview.stones} ⚒️`
+      : '当前筛选没有可分解的装备（穿戴中 / 词条锁定 / 高于上限的自动排除）';
+    layer.add(this.scene.add.text(cx, cy - PH / 2 + 150, previewText, {
+      fontSize: '12.5px', fill: preview.count > 0 ? '#ffdd88' : '#888899', fontFamily: 'Arial', fontStyle: 'bold',
+    }).setOrigin(0.5));
+    layer.add(this.scene.add.text(cx, cy - PH / 2 + 172, '穿戴中与词条锁定的装备永远不会被分解', {
+      fontSize: '10px', fill: '#667788', fontFamily: 'Arial',
+    }).setOrigin(0.5));
+
+    // 按钮
+    const mkBtn = (x, label, w, bg, enabled, onClick) => {
+      const r = this.scene.add.rectangle(x, cy + PH / 2 - 44, w, 36, enabled ? bg : 0x333340).setInteractive({ useHandCursor: enabled });
+      r.setStrokeStyle(1, enabled ? 0xffffff : 0x555560, 0.5);
+      layer.add(r);
+      layer.add(this.scene.add.text(x, cy + PH / 2 - 44, label, {
+        fontSize: '13px', fill: enabled ? '#ffffff' : '#777788', fontFamily: 'Arial', fontStyle: 'bold',
+      }).setOrigin(0.5));
+      if (enabled) r.on('pointerdown', onClick);
+    };
+    mkBtn(cx - 90, '✓ 确认分解', 150, 0x884433, preview.count > 0, () => this._confirmBulkScrap());
+    mkBtn(cx + 90, '取消', 150, 0x2a4a6a, true, () => this._closeBulkScrap());
+  }
+
+  _confirmBulkScrap() {
+    const r = this.forge.scrapBulk(this._scrapFilter());
+    if (r.count === 0) { this._closeBulkScrap(); this._toast('没有可分解的装备', '#ffaa66'); return; }
+    // 与单件分解同一入账约定：引擎只动库存，金币/锻造石由调用方入账
+    // 锻造石入账到 equipment 子档（this.forge.save）——资源栏/洗练/升品读写处；顶层 this.save.forgeStones 是历史双写的孤儿字段
+    this.save.gold = (this.save.gold || 0) + r.gold;
+    this.forge.save.forgeStones = (this.forge.save.forgeStones || 0) + r.stones;
+    this.selectedUid = null;
+    this.onPersist?.();
+    this._closeBulkScrap();
+    this.refresh();
+    fx.flash(this.scene, 180, 255, 160, 80);
+    this._toast(`♻️ 分解 ${r.count} 件 · +${r.gold}💰 +${r.stones}⚒️`, '#ffcc88');
+  }
+
   destroy() {
+    this.scrapContainer = null; // 随 container 一起销毁，只需断引用
     if (this.container) { this.container.destroy(); this.container = null; }
   }
 }

@@ -348,6 +348,84 @@ describe('EquipmentForgeSystem (v7.2 属性容器重构)', () => {
     expect(s.save.inventory.length).toBe(0);
   });
 
+  describe('v9.58 一键分解低阶装备（findScrapCandidates / previewScrapBulk / scrapBulk）', () => {
+    const equipped = { weapon: null, coat: null };
+    const mk = (tiers) => {
+      equipped.weapon = null; equipped.coat = null;
+      const s = new EquipmentForgeSystem(equipmentData, freshSave(), null, equipped);
+      const out = [];
+      for (const [slot, tier, quality] of tiers) out.push(s.generate({ slot, tier, quality, rngLike: rng01 }));
+      return { s, out };
+    };
+    const tiersOf = (s) => s.save.inventory.map(i => `${i.slot}:${i.tier}:${i.quality}`).sort();
+
+    it('筛选：品质 ≤ 上限 且 品阶 ≤ 上限；穿戴中与词条锁定件永远排除', () => {
+      const { s, out } = mk([
+        ['weapon', 1, 'white'], ['weapon', 2, 'white'], ['weapon', 3, 'white'],   // w1 w2 w3
+        ['coat', 1, 'green'], ['coat', 1, 'blue'], ['coat', 1, 'purple'],          // c1 c2 c3
+        ['pants', 1, 'white'],                                                     // p1（将穿戴）
+        ['shoes', 1, 'green'],                                                     // s1（将锁词条；白装 0 条词条不能用来测锁）
+      ]);
+      equipped.weapon = out[6].uid;                                     // p1 穿戴中
+      expect(out[7].affixes.length).toBeGreaterThan(0);
+      out[7].affixes[0].locked = true;                                  // s1 锁词条
+      const all = s.findScrapCandidates({ maxQuality: 'blue', maxTier: 3 });
+      const uids = new Set(all.map(i => i.uid));
+      expect(uids.has(out[0].uid)).toBe(true);  // 1 阶白
+      expect(uids.has(out[1].uid)).toBe(true);  // 2 阶白
+      expect(uids.has(out[2].uid)).toBe(true);  // 3 阶白
+      expect(uids.has(out[3].uid)).toBe(true);  // 绿
+      expect(uids.has(out[4].uid)).toBe(true);  // 蓝
+      expect(uids.has(out[5].uid)).toBe(false); // 紫 > 蓝上限
+      expect(uids.has(out[6].uid)).toBe(false); // 穿戴中
+      expect(uids.has(out[7].uid)).toBe(false); // 词条锁定
+      // 品阶上限收紧到 1：3 阶/2 阶白排除
+      const low = s.findScrapCandidates({ maxQuality: 'blue', maxTier: 1 });
+      expect(low.some(i => i.uid === out[1].uid)).toBe(false);
+      expect(low.some(i => i.uid === out[2].uid)).toBe(false);
+      // 品质上限只到白：绿/蓝排除
+      const whiteOnly = s.findScrapCandidates({ maxQuality: 'white', maxTier: 3 });
+      expect(whiteOnly.every(i => i.quality === 'white')).toBe(true);
+      // 非法品质 → 不抛错（按最高品质算）
+      expect(() => s.findScrapCandidates({ maxQuality: 'nope', maxTier: 3 })).not.toThrow();
+    });
+
+    it('preview 不改存档；scrapBulk 按同一口径移除并返回件数与总收益', () => {
+      const { s, out } = mk([['weapon', 1, 'white'], ['weapon', 1, 'white'], ['coat', 2, 'green'], ['coat', 5, 'blue']]);
+      equipped.weapon = out[0].uid; // 第一件穿戴
+      const before = tiersOf(s);
+      const filter = { maxQuality: 'green', maxTier: 2 };
+      const pv = s.previewScrapBulk(filter);
+      expect(pv.count).toBe(2); // 第二件白 + 绿（蓝 5 阶超品阶、第一件穿戴）
+      expect(pv.gold).toBe(s.getScrapValue(out[1].uid) + s.getScrapValue(out[2].uid));
+      expect(pv.stones).toBe(s.getScrapStones(out[1].uid) + s.getScrapStones(out[2].uid));
+      expect(tiersOf(s)).toEqual(before); // 预览不动存档
+      const r = s.scrapBulk(filter);
+      expect(r.count).toBe(2);
+      expect(r.gold).toBe(pv.gold);
+      expect(r.stones).toBe(pv.stones);
+      expect(tiersOf(s)).toEqual(['coat:5:blue', 'weapon:1:white'].sort()); // 只剩穿戴件和高阶蓝
+      expect(s.save.inventory.some(i => i.uid === out[0].uid)).toBe(true); // 穿戴件保住
+    });
+
+    it('无候选 → scrapBulk 返回 0 且不动存档', () => {
+      const { s } = mk([['weapon', 9, 'white']]);
+      const before = s.save.inventory.length;
+      const r = s.scrapBulk({ maxQuality: 'white', maxTier: 1 });
+      expect(r).toEqual({ count: 0, gold: 0, stones: 0 });
+      expect(s.save.inventory.length).toBe(before);
+    });
+
+    it('收益口径与单件 scrap 一致（批量 = Σ 单件）', () => {
+      const a = mk([['weapon', 2, 'white'], ['coat', 3, 'blue']]);
+      const b = mk([['weapon', 2, 'white'], ['coat', 3, 'blue']]);
+      const bulk = a.s.scrapBulk({ maxQuality: 'blue', maxTier: 3 });
+      const single = b.out.map(i => b.s.scrap(i.uid));
+      expect(bulk.gold).toBe(single.reduce((x, r) => x + r.gold, 0));
+      expect(bulk.stones).toBe(single.reduce((x, r) => x + r.stones, 0));
+    });
+  });
+
   it('combine: 3 same slot+quality → same slot one quality higher', () => {
     const s = new EquipmentForgeSystem(equipmentData, freshSave());
     const a = s.generate({ slot: 'weapon', tier: 1, quality: 'white', rngLike: rng01 });

@@ -1542,19 +1542,16 @@ export class GameState {
   }
 
   /**
-   * 掉落装备品阶（v9.19 修复）：按**全局关卡序号**每 10 关一档（原版规则）。
-   * 此前按 currentWave（关内波次 1~19）算 → 永远只有 1~2 阶，玩家打 35 关背包全是 1 阶。
-   * 精英难度 +3 阶（原版寰球救援对齐，v5.8 规则此前未落地）。
-   * 无 stage（endless/旧 runtime）回退旧公式，保证兼容。
+   * 掉落装备品阶：委托 LevelManager.dropTierForStage（唯一口径，v9.58；MenuScene 卡片预览同源）。
+   * 按全局关卡序号每 10 关一档（原版规则；v9.19 修复此前按 currentWave 算 → 永远只有 1~2 阶）。
+   * 精英难度 +balance.eliteTierBonus（默认 1）。原版 +3 对齐的是"寰球救援"独立副本，
+   * 我们的精英只是同关难度开关，+3 会让 S2-15 精英掉 10 阶跳 35 关进度（v9.31 玩家反馈）。
+   * 无 stage（旧 runtime）回退旧公式，保证兼容。
    */
   _dropTier() {
     const stage = this.waveManager?.isEndless ? this.waveManager.stage : this.levelRuntime?.stage;
-    let tier = stage ? LevelManager.tierForStage(stage) : Math.max(1, Math.ceil(this.waveManager.currentWave / 10));
-    // 精英难度品阶加成（balance.eliteTierBonus，默认 1）。
-    // 原版 +3 对齐的是"寰球救援"独立副本（有自己的进度门槛）；我们的精英只是同关难度开关，
-    // +3 会让 S2-15 精英掉 10 阶（= 普通第 100 关），跳 35 关进度，品阶成长失去意义（v9.31 玩家反馈）
-    if (this.levelRuntime?.elite) tier += this.balance.eliteTierBonus ?? 1;
-    return tier;
+    if (stage) return LevelManager.dropTierForStage(stage, { elite: !!this.levelRuntime?.elite });
+    return Math.max(1, Math.ceil(this.waveManager.currentWave / 10));
   }
 
   /** 生成关卡 BOSS（关卡模式按 levels.bossId；无尽模式按 composer 轮换；默认第一个） */
@@ -1579,7 +1576,7 @@ export class GameState {
     boss.bossMeta = { size: cfg.size, color: parseInt(String(cfg.color ?? '#cc4444').replace('#', ''), 16), icon: cfg.icon };
     this.enemies.push(boss);
     this.bossManager.register(boss);
-    this.events.push({ type: 'bossSpawn', bossId: boss.id, name: cfg.name });
+    this.events.push({ type: 'bossSpawn', bossId: cfg.id, name: cfg.name }); // bossId 用配置 id（boss.id 是 Enemy 自增数字，此前传错）
   }
 
   /**

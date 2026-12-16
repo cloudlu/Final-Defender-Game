@@ -62,8 +62,10 @@ describe('LevelManager', () => {
 
   it('startLevel applies elite difficulty multiplier', () => {
     const save = { cleared: {}, stars: {}, eliteUnlocked: true };
-    save.cleared[L(levelsData.levels.length)] = true; // 精英前置关（最后一关）
+    save.cleared[levelsData.elite.unlockAfter] = true; // 精英开关全局前置（S1-40）
+    save.cleared[L(1)] = true; // v9.58：精英准入要求该关普通已通关
     const lm = new LevelManager(levelsData, save);
+    expect(lm.isEliteUnlocked()).toBe(true);
     const normal = lm.startLevel(L(1));
     const elite = lm.startLevel(L(1), { elite: true });
     expect(elite.difficulty).toBeCloseTo(normal.difficulty * levelsData.elite.difficultyMultiplier, 5);
@@ -75,6 +77,68 @@ describe('LevelManager', () => {
     const save = { cleared: {}, stars: {}, eliteUnlocked: false };
     const lm = new LevelManager(levelsData, save);
     expect(lm.startLevel(L(1)).diamondReward).toBe(levelsData.levels[0].diamondReward);
+  });
+
+  it('startLevel 透传 bossId（v9.58：此前运行时没带 → 所有剧情关 BOSS 都回退成 bossConfig[0] 胖尸王）', () => {
+    const bossLevel = levelsData.levels.find(lv => lv.bossId);
+    // 先解锁到该关
+    const save = { cleared: {}, stars: {}, eliteUnlocked: false };
+    const lm2 = new LevelManager(levelsData, save);
+    for (const lv of levelsData.levels) { if (lv.id === bossLevel.id) break; save.cleared[lv.id] = true; }
+    const rt = lm2.startLevel(bossLevel.id);
+    expect(rt.bossId).toBe(bossLevel.bossId);
+    expect(rt.hasBoss).toBe(true);
+    // 无 BOSS 的关 → null（不是 undefined：GameState 用 `find(b => b.id === cfgId)` 匹配）
+    const lm = new LevelManager(levelsData, emptySave);
+    expect(lm.startLevel(L(1)).bossId).toBeNull();
+    expect(lm.startLevel(L(1)).hasBoss).toBe(false);
+  });
+
+  describe('精英单关准入 canPlayElite（v9.58，用户："不应该过了普通关卡才可以打精英关卡吗"）', () => {
+    const mk = (cleared = []) => {
+      const save = { cleared: Object.fromEntries(cleared.map(id => [id, true])), stars: {}, eliteUnlocked: false };
+      return new LevelManager(levelsData, save);
+    };
+    it('精英开关未全局解锁（未过 S1-40）→ 任何关都 false，即便该关普通已通关', () => {
+      const lm = mk([L(1), L(2), L(3)]);
+      expect(lm.isEliteUnlocked()).toBe(false);
+      expect(lm.canPlayElite(L(1))).toBe(false);
+    });
+    it('开关解锁后：普通已通关的关 true，未通关的关 false', () => {
+      const lm = mk([levelsData.elite.unlockAfter, L(1)]);
+      expect(lm.isEliteUnlocked()).toBe(true);
+      expect(lm.canPlayElite(L(1))).toBe(true);
+      expect(lm.canPlayElite(L(2))).toBe(false);
+      expect(lm.canPlayElite('NOPE')).toBe(false);
+    });
+    it('startLevel 精英请求未达门槛 → 静默降级为普通（elite=false、难度不乘），不抛错', () => {
+      const lm = mk([levelsData.elite.unlockAfter, L(1)]);
+      // L(2) 未通关但已解锁（L(1) 已通关）
+      const rt = lm.startLevel(L(2), { elite: true });
+      expect(rt.elite).toBe(false);
+      expect(rt.difficulty).toBe(lm.getLevel(L(2)).difficulty);
+      // L(1) 已通关 → 精英生效
+      const rt1 = lm.startLevel(L(1), { elite: true });
+      expect(rt1.elite).toBe(true);
+    });
+  });
+
+  describe('dropTierForStage：掉落品阶唯一口径（GameState._dropTier 与 MenuScene 预览同源，v9.58）', () => {
+    it('普通 = tierForStage；精英 = +balance.eliteTierBonus', () => {
+      const bonus = balanceData.eliteTierBonus;
+      for (const s of [1, 9, 10, 19, 35, 100, 200]) {
+        expect(LevelManager.dropTierForStage(s)).toBe(LevelManager.tierForStage(s));
+        expect(LevelManager.dropTierForStage(s, { elite: true })).toBe(LevelManager.tierForStage(s) + bonus);
+      }
+    });
+    it('levels.json 整十关 brief 的"品阶 K"与公式一致（此前文案比公式少 1：第 10 关写品阶 1、实际掉 2 阶）', () => {
+      for (const lv of levelsData.levels) {
+        const m = /^第 (\d+) 关。品阶 (\d+) 的装备在此掉落。$/.exec(lv.brief || '');
+        if (!m) continue;
+        expect(Number(m[2]), lv.id).toBe(LevelManager.tierForStage(lv._stage));
+        expect(Number(m[1]), lv.id).toBe(lv._stage);
+      }
+    });
   });
 
   it('startLevel throws on locked or unknown level', () => {

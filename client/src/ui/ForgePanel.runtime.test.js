@@ -317,3 +317,126 @@ describe('v9.56 系列转移（ForgePanel 操作行 + 6 选 1 选择条）', () 
     expect(onPopupToggle.mock.calls.at(-1)[0]).toBe(false);
   });
 });
+
+describe('v9.58 一键分解低阶装备（ForgePanel._openBulkScrap / _confirmBulkScrap）', () => {
+  const findRectBelow = (created, textObj) => created.find(o => o.kind === 'rect' && Math.abs(o.y - textObj.y) < 2 && Math.abs(o.x - textObj.x) < 2);
+  const findRectAt = (created, x, y) => created.find(o => o.kind === 'rect' && o.x === x && o.y === y);
+  const findText = (created, re) => created.filter(o => o.kind === 'text' && re.test(o.text)).at(-1);
+  const lastToast = (created, re) => { const t = created.filter(o => o.kind === 'text' && re.test(o.text)); return t.length ? t[t.length - 1].text : ''; };
+
+  function setup() {
+    const save = freshSave();
+    const globalSave = { gold: 0, diamond: 0, equipped: {} };
+    // 与 MenuScene 同构：构造器第 4 参接 globalSave.equipped（穿戴守卫靠它）
+    const forge = new EquipmentForgeSystem([], save, null, globalSave.equipped);
+    // 背包：3 白 2 阶 + 2 绿 2 阶 + 1 蓝 5 阶 + 1 白 5 阶（穿戴）
+    for (let i = 0; i < 3; i++) forge.generate({ slot: 'weapon', tier: 2, quality: 'white', rngLike: rng0 });
+    for (let i = 0; i < 2; i++) forge.generate({ slot: 'coat', tier: 2, quality: 'green', rngLike: rng0 });
+    const blue5 = forge.generate({ slot: 'pants', tier: 5, quality: 'blue', rngLike: rng0 });
+    const white5 = forge.generate({ slot: 'shoes', tier: 5, quality: 'white', rngLike: rng0 });
+    globalSave.equipped.shoes = white5.uid;
+    const { scene, created } = makeScene();
+    const onPersist = vi.fn();
+    const panel = new ForgePanel(scene, forge, globalSave, { onClose: vi.fn(), onPersist });
+    return { panel, forge, globalSave, created, onPersist, blue5, white5 };
+  }
+
+  it('默认筛选：品质≤蓝、品阶 < 背包最高阶（5→4）→ 预览 5 件（3 白 2 阶 + 2 绿 2 阶），5 阶与穿戴件排除', () => {
+    const { panel, created, blue5, white5 } = setup();
+    panel._openBulkScrap();
+    expect(panel._scrapTier).toBe(4);
+    expect(ForgePanel.BULK_QUALITY_STEPS[panel._scrapQ]).toBe('blue');
+    const pv = findText(created, /将分解 5 件/);
+    expect(pv).toBeTruthy();
+    // 品阶上限按钮循环到 5 后，5 阶蓝装（未穿戴）也进候选 → 6 件；5 阶白装穿戴中仍排除
+    const tierBtn = findText(created, /^≤ 4 阶$/);
+    expect(tierBtn).toBeTruthy();
+    findRectBelow(created, tierBtn).click();
+    expect(panel._scrapTier).toBe(5);
+    expect(findText(created, /将分解 6 件/)).toBeTruthy();
+    expect(panel.forge.save.inventory.some(i => i.uid === blue5.uid)).toBe(true); // 还没执行
+    expect(panel.forge.save.inventory.some(i => i.uid === white5.uid)).toBe(true);
+  });
+
+  it('品质上限循环：蓝（默认）→ 白 → 绿 → 蓝', () => {
+    const { panel, created } = setup();
+    panel._openBulkScrap();
+    expect(panel._scrapQ).toBe(2); // 默认蓝
+    findRectBelow(created, findText(created, /🟦蓝$/)).click();
+    expect(panel._scrapQ).toBe(0);
+    expect(findText(created, /^⬜ 白$/)).toBeTruthy();
+    findRectBelow(created, findText(created, /^⬜ 白$/)).click();
+    expect(panel._scrapQ).toBe(1);
+    expect(findText(created, /🟩绿$/)).toBeTruthy();
+    findRectBelow(created, findText(created, /🟩绿$/)).click();
+    expect(panel._scrapQ).toBe(2);
+  });
+
+  it('确认分解：按当前筛选移除、金币/锻造石入账、onPersist、弹层关闭、refresh', () => {
+    const { panel, globalSave, created, onPersist, forge } = setup();
+    panel._openBulkScrap();
+    const pv = forge.previewScrapBulk(panel._scrapFilter());
+    expect(pv.count).toBe(5);
+    expect(globalSave.forgeStones).toBeUndefined(); // 顶层不该出现锻造石（历史双写孤儿字段）
+    findRectBelow(created, findText(created, /^✓ 确认分解$/)).click();
+    findRectBelow(created, findText(created, /^✓ 确认分解$/)).click();
+    expect(forge.save.inventory.length).toBe(2); // 5 阶蓝 + 5 阶白（穿戴）
+    expect(globalSave.gold).toBe(pv.gold);
+    expect(forge.save.forgeStones).toBe(0 + pv.stones);
+    expect(onPersist).toHaveBeenCalled();
+    expect(panel.scrapContainer).toBeNull();
+    expect(lastToast(created, /♻️ 分解 5 件/)).toMatch(/⚒️/);
+  });
+
+  it('取消：关闭弹层，不动存档', () => {
+    const { panel, created, forge, globalSave } = setup();
+    const before = forge.save.inventory.length;
+    panel._openBulkScrap();
+    findRectBelow(created, findText(created, /^取消$/)).click();
+    expect(panel.scrapContainer).toBeNull();
+    expect(forge.save.inventory.length).toBe(before);
+    expect(globalSave.gold).toBe(0);
+  });
+
+  it('无候选：确认按钮禁用（点击不触发），提示文案为"没有可分解"', () => {
+    const save = freshSave();
+    const forge = new EquipmentForgeSystem([], save);
+    const w = forge.generate({ slot: 'weapon', tier: 3, quality: 'white', rngLike: rng0 });
+    const globalSave = { gold: 0, diamond: 0, equipped: { weapon: w.uid } }; // 唯一一件穿戴
+    const { scene, created } = makeScene();
+    const panel = new ForgePanel(scene, forge, globalSave, { onClose: vi.fn(), onPersist: vi.fn() });
+    panel._openBulkScrap();
+    expect(findText(created, /没有可分解的装备/)).toBeTruthy();
+    const ok = findText(created, /^✓ 确认分解$/);
+    const rect = findRectBelow(created, ok);
+    // 禁用按钮没有 pointerdown 处理器
+    expect(rect.handlers.pointerdown).toBeUndefined();
+  });
+
+  it('destroy 后分解弹层随面板销毁（引用断开）', () => {
+    const { panel } = setup();
+    panel._openBulkScrap();
+    expect(panel.scrapContainer).toBeTruthy();
+    panel.destroy();
+    expect(panel.scrapContainer).toBeNull();
+  });
+
+  it('单件分解（部位弹窗「分解+N G」）：锻造石入账到 equipment 子档而非顶层——此前写 this.save.forgeStones，本会话资源栏不涨，要等下次启动 absorbOrphanMaterials 才合并回去', () => {
+    const save = freshSave();
+    const globalSave = { gold: 0, diamond: 0, equipped: {} };
+    const forge = new EquipmentForgeSystem([], save, null, globalSave.equipped);
+    const e = forge.generate({ slot: 'weapon', tier: 3, quality: 'green', rngLike: rng0 }); // 绿 3 阶：未穿戴
+    const { panel, created, onPersist } = mkPanel(forge, globalSave);
+    panel.activeSlot = 'weapon';
+    panel.selectedUid = e.uid;
+    panel.refresh();
+    const expectGold = forge.getScrapValue(e.uid), expectStones = forge.getScrapStones(e.uid);
+    expect(expectStones).toBeGreaterThan(0);
+    findRectAt(created, findText(created, /^分解\+\d+G$/).x, findText(created, /^分解\+\d+G$/).y).click();
+    expect(globalSave.gold).toBe(expectGold);
+    expect(forge.save.forgeStones).toBe(expectStones);
+    expect(globalSave.forgeStones).toBeUndefined(); // 不再产生顶层孤儿字段
+    expect(forge.save.inventory.some(i => i.uid === e.uid)).toBe(false);
+    expect(onPersist).toHaveBeenCalled();
+  });
+});
