@@ -37,7 +37,7 @@ function makeCtx() {
     add: {
       text: (x, y, str) => { const o = mkObj(); o.x = x; o.y = y; o.text = String(str ?? ''); texts.push(o); return o; },
       circle: mkObj, ellipse: mkObj, triangle: mkObj, line: mkObj, arc: mkObj, container: mkObj, graphics: mkGraphics, image: mkObj, star: mkObj,
-      rectangle: () => mkObj(),
+      rectangle: (x, y, w, h) => { const o = mkObj(); o.x = x; o.y = y; o.width = w; o.height = h; return o; },
     },
     tweens: { add: () => ({}) },
     time: { now: 0, delayedCall: (_m, fn) => ({ remove() {} }), addEvent: () => ({ remove() {} }) },
@@ -262,13 +262,13 @@ describe('GameScene 无尽接线', () => {
     expect(allText(ctx.texts)).not.toContain('Infinity');
   });
 
-  it('_showBriefing 剧情：保持章节前缀与波数', () => {
+  it('_showBriefing 剧情：标题含第几章 + 第几关 + 波数', () => {
     const ctx = makeCtx();
     const s = attach(GameScene, ctx);
     s.isEndless = false;
     s.chapterManager = { chapterOf: () => ({ id: 4, name: '元素封锁', sub: 'x' }) };
     s._showBriefing({ levelId: 'S1-35', name: '废墟开垦', brief: 's', totalWaves: 6 });
-    expect(allText(ctx.texts)).toContain('第 4 章 · 元素封锁 · 废墟开垦');
+    expect(allText(ctx.texts)).toContain('第 4 章 · 第 35 关 · 废墟开垦');
     expect(allText(ctx.texts)).toContain('共 6 波');
   });
 });
@@ -298,7 +298,7 @@ describe('GameScene 关卡简报阻塞（v9.59）', () => {
 
   it('点"开始战斗"才解除阻塞，并立刻弹首次三选一（不再有 2.6s 定时器）', () => {
     const { s } = setup();
-    const btn = s.briefingContainer.list.find(o => o.__h && o.__h.length > 0);
+    const btn = s._briefingStartBtn;
     expect(btn).toBeTruthy();
     btn.__h[0]();
     expect(s._briefingOpen).toBe(false);
@@ -308,6 +308,29 @@ describe('GameScene 关卡简报阻塞（v9.59）', () => {
     // 幂等：再点一次不炸、不重复改状态
     s.state.pendingLevelUp = false;
     expect(() => s._closeBriefing()).not.toThrow();
+    expect(s.state.pendingLevelUp).toBe(false);
+  });
+
+  // v9.60 玩家："新弹窗应该出现在正中央……显示应该包含第几章第几关，而不是只有第几章"
+  it('面板垂直居中、标题含章号与关号、开始/退出两个按钮都在', () => {
+    const { ctx, s } = setup();
+    const panel = s.briefingContainer.list.find(o => o.width === 500);
+    expect(panel).toBeTruthy();
+    expect(Math.abs(panel.y - 480)).toBeLessThanOrEqual(0.5); // 画布 960 的正中
+    expect(allText(ctx.texts)).toContain('第 1 章 · 第 1 关');
+    expect(s._briefingStartBtn).toBeTruthy();
+    expect(s._briefingExitBtn).toBeTruthy();
+    expect(allText(ctx.texts)).toContain('退出战斗');
+  });
+
+  it('点"退出战斗"直接回主菜单：不弹三选一', () => {
+    const { s } = setup();
+    const start = vi.fn();
+    s.scene = { start };
+    s._briefingExitBtn.__h[0]();
+    expect(start).toHaveBeenCalledWith('MenuScene');
+    expect(s._briefingOpen).toBe(false);
+    expect(s.briefingContainer).toBeNull();
     expect(s.state.pendingLevelUp).toBe(false);
   });
 });

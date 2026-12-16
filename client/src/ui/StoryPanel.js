@@ -6,6 +6,7 @@
  * 此前没有滚动，最后几章在画布外永远点不到。现在：
  * - 标题/统计固定在顶部，条目区裁剪到 [viewTop, viewBottom]，内容整体上下平移（geometry mask 裁掉溢出）
  * - 手指/鼠标拖动 + 滚轮，超出时右侧显示滚动条；点（未拖动）条目才展开，拖完松手不误触
+ * - 滚动条轨道/拇指按"顶对齐"画（v9.60：此前把 y 当中心，轨道从屏幕顶部伸到列表半截），拇指可拖动
  */
 export class StoryPanel {
   /**
@@ -24,6 +25,13 @@ export class StoryPanel {
     this._maxScroll = 0;
     this._drag = null;
     this._dragMoved = false;
+    this._thumbDrag = false;
+    this._thumbGrabY = 0;
+    this._thumbGrabScroll = 0;
+    this._barX = 0;
+    this._trackTop = 0;
+    this._trackH = 0;
+    this._thumbH = 0;
     this.build();
   }
 
@@ -33,7 +41,7 @@ export class StoryPanel {
     this.container = this.scene.add.container(0, 0).setDepth(810);
     // v9.59：depth 810 而非其他面板惯例的 700——主菜单战力条是 801/802（v9.42 刻意压在面板之上），
     // 剧情是全屏阅读层，战力条会压在"第 19 章"行上；这里让阅读层盖过它（账号面板 880 / 登录 900 仍在上面）
-    const bg = this.scene.add.rectangle(cx, height / 2, width, height, 0x000000, 0.94).setInteractive();
+    const bg = this.scene.add.rectangle(cx, height / 2, width, height, 0x000000, 0.97).setInteractive();
     this.container.add(bg);
 
     const p = this.log.progress();
@@ -74,18 +82,38 @@ export class StoryPanel {
   _bindScroll() {
     const input = this.scene.input;
     this._onDown = (pointer) => {
+      // 滚动条：拖拇指 / 点轨道跳转（v9.60）。放到"拖动列表"之前，避免同时拖内容
+      if (this._onBar(pointer)) {
+        this._thumbDrag = true;
+        this._dragMoved = true; // 滚动条交互不算"点空白"，松手不能关面板
+        const trackTop = this._trackTop;
+        const range = this._trackH - this._thumbH;
+        const thumbTop = trackTop + range * (this._maxScroll ? this.scrollTop / this._maxScroll : 0);
+        if (pointer.y < thumbTop || pointer.y > thumbTop + this._thumbH) {
+          // 点轨道空白：拇指中心先跳到点击处，后续拖动从新位置继续
+          if (range > 0) this._setScroll((pointer.y - trackTop - this._thumbH / 2) / range * this._maxScroll);
+        }
+        this._thumbGrabY = pointer.y;
+        this._thumbGrabScroll = this.scrollTop;
+        return;
+      }
       if (!this._inView(pointer)) return;
       this._drag = { startY: pointer.y, startScroll: this.scrollTop };
       this._dragMoved = false;
     };
     this._onMove = (pointer) => {
+      if (this._thumbDrag) {
+        const range = this._trackH - this._thumbH;
+        if (range > 0) this._setScroll(this._thumbGrabScroll + (pointer.y - this._thumbGrabY) * this._maxScroll / range);
+        return;
+      }
       if (!this._drag) return;
       const dy = pointer.y - this._drag.startY;
       if (Math.abs(dy) > 6) this._dragMoved = true;
       if (this._dragMoved) this._setScroll(this._drag.startScroll - dy);
     };
     // 对象自己的 pointerup（行展开/背景关闭）先于场景事件触发，此处复位标记不影响它们
-    this._onUp = () => { this._drag = null; this._dragMoved = false; };
+    this._onUp = () => { this._drag = null; this._dragMoved = false; this._thumbDrag = false; };
     this._wheel = (pointer, over, dx, dy) => {
       if (pointer && typeof pointer.y === 'number' && !this._inView(pointer)) return;
       this._setScroll(this.scrollTop + dy * 0.5);
@@ -98,6 +126,13 @@ export class StoryPanel {
 
   _inView(pointer) {
     return pointer && pointer.y >= this.viewTop && pointer.y <= this.viewBottom;
+  }
+
+  /** 指针是否落在右侧滚动条上（x 给 12px 容差，细条不好点） */
+  _onBar(pointer) {
+    if (!pointer || this._maxScroll <= 0 || !this.scrollThumb) return false;
+    return Math.abs(pointer.x - this._barX) <= 12
+      && pointer.y >= this._trackTop && pointer.y <= this._trackTop + this._trackH;
   }
 
   _setScroll(v) {
@@ -117,18 +152,21 @@ export class StoryPanel {
     const entries = this.log.entries();
     const rowH = 56;
     const startY = 150;
+    // 右侧留 32px：滚动条（x≈525）与条目右缘（508）之间留 17px，不再贴着屏幕边
+    const ROW_W = width - 64;
+    const rowX = cx - ROW_W / 2;
     let contentBottom = startY;
     entries.forEach((e, i) => {
       // 注意 _expanded 可能为 0（第一条）——不能用 `this._expanded &&` 判真，否则展开首条时下方行不后移，正文盖在下一行上
       const y = startY + i * rowH + (this._expanded !== null && i > this._expandedIdx ? this._expandedH : 0);
-      const row = this.scene.add.rectangle(cx, y, width - 40, rowH - 8, e.unlocked ? 0x16243a : 0x101418)
+      const row = this.scene.add.rectangle(cx, y, ROW_W, rowH - 8, e.unlocked ? 0x16243a : 0x101418)
         .setStrokeStyle(1, e.unlocked ? 0x3d6a9a : 0x222830);
       row.setInteractive({ useHandCursor: e.unlocked });
       this.listLayer.add(row);
-      this.listLayer.add(this.scene.add.text(cx - (width - 40) / 2 + 14, y, `第${e.chapter ?? '?'}章`, {
+      this.listLayer.add(this.scene.add.text(rowX + 14, y, `第${e.chapter ?? '?'}章`, {
         fontSize: '13px', fill: e.unlocked ? '#ffcc44' : '#444c58', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0, 0.5));
-      this.listLayer.add(this.scene.add.text(cx - (width - 40) / 2 + 90, y, e.unlocked ? `${e.title}  ·  ${e.chapterName || ''}` : `🔒 ${e.chapterName || '未解锁'}`, {
+      this.listLayer.add(this.scene.add.text(rowX + 90, y, e.unlocked ? `${e.title}  ·  ${e.chapterName || ''}` : `🔒 ${e.chapterName || '未解锁'}`, {
         fontSize: '13px', fill: e.unlocked ? '#ffffff' : '#444c58', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0, 0.5));
       contentBottom = y + rowH / 2;
@@ -164,12 +202,20 @@ export class StoryPanel {
   _renderScrollbar() {
     if (this.scrollTrack) { this.scrollTrack.destroy(); this.scrollTrack = null; }
     if (this.scrollThumb) { this.scrollThumb.destroy(); this.scrollThumb = null; }
+    this._thumbH = 0;
     if (this._maxScroll <= 0) return;
-    const trackH = this.viewH - 8;
-    const thumbH = Math.max(30, trackH * this.viewH / (this.viewH + this._maxScroll));
-    const x = this.scene.cameras.main.width / 2 + 258;
-    this.scrollTrack = this.scene.add.rectangle(x, this.viewTop + 4, 4, trackH, 0x223044, 0.8).setDepth(701);
-    this.scrollThumb = this.scene.add.rectangle(x, this.viewTop + 4, 4, thumbH, 0x66aaff, 0.8).setDepth(702);
+    // v9.60：矩形 y 是**中心**。此前写 `y = viewTop + 4` 当顶边用，轨道从屏幕顶部一直伸到列表半截
+    // （实机截图：右侧一条蓝线穿过标题）。现在统一"顶边 → 中心"换算。
+    const BAR_W = 6;
+    this._barX = this.scene.cameras.main.width - 15; // 右缘留 12px，不贴屏幕边
+    this._trackTop = this.viewTop + 8;
+    this._trackH = this.viewH - 16;
+    this._thumbH = Math.max(40, this._trackH * this.viewH / (this.viewH + this._maxScroll));
+    // 轨道也 setInteractive：点轨道时由它接 pointerup，不会冒泡到"点空白关闭"
+    this.scrollTrack = this.scene.add.rectangle(this._barX, this._trackTop + this._trackH / 2, BAR_W, this._trackH, 0x2c3b52, 0.9)
+      .setInteractive();
+    this.scrollThumb = this.scene.add.rectangle(this._barX, this._trackTop + this._thumbH / 2, BAR_W, this._thumbH, 0x66aaff, 0.9)
+      .setInteractive({ useHandCursor: true });
     this.container.add(this.scrollTrack);
     this.container.add(this.scrollThumb);
     this._syncThumb();
@@ -177,9 +223,8 @@ export class StoryPanel {
 
   _syncThumb() {
     if (!this.scrollThumb || this._maxScroll <= 0) return;
-    const trackH = this.viewH - 8;
-    const thumbH = this.scrollThumb.height;
-    this.scrollThumb.setY(this.viewTop + 4 + (trackH - thumbH) * (this.scrollTop / this._maxScroll));
+    const t = this.scrollTop / this._maxScroll;
+    this.scrollThumb.setY(this._trackTop + this._thumbH / 2 + (this._trackH - this._thumbH) * t);
   }
 
   _toggle(i) {

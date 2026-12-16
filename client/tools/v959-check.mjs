@@ -80,6 +80,9 @@ const storyTop = await page.evaluate(() => {
     firstY: Math.round(chapters[0].y + p.listLayer.y),
     lastY: Math.round(chapters[chapters.length - 1].y + p.listLayer.y),
     thumb: p.scrollThumb ? Math.round(p.scrollThumb.y) : null,
+    thumbH: p.scrollThumb ? Math.round(p.scrollThumb.height) : null,
+    trackTop: p.scrollTrack ? Math.round(p.scrollTrack.y - p.scrollTrack.height / 2) : null,
+    trackBottom: p.scrollTrack ? Math.round(p.scrollTrack.y + p.scrollTrack.height / 2) : null,
     hint: p.hintText?.text,
   };
 });
@@ -110,6 +113,28 @@ const storyBottom = await page.evaluate(() => {
 });
 console.log('storyBottom', JSON.stringify(storyBottom));
 await shoot('v959-story-bottom.png');
+
+// v9.60：真实鼠标拖滚动条拇指（此前滚动条画错位置且不可拖）
+await page.evaluate(() => { window.game.scene.getScene('MenuScene')._storyPanel._setScroll(0); });
+await step(2);
+const thumbBox = await page.evaluate(() => {
+  const p = window.game.scene.getScene('MenuScene')._storyPanel;
+  return { x: p._barX, y: p.scrollThumb.y };
+});
+await page.mouse.move(canvasBox.x + (thumbBox.x / 540) * canvasBox.w, canvasBox.y + (thumbBox.y / 960) * canvasBox.h);
+await page.mouse.down();
+await page.mouse.move(
+  canvasBox.x + (thumbBox.x / 540) * canvasBox.w,
+  canvasBox.y + ((thumbBox.y + 90) / 960) * canvasBox.h,
+  { steps: 8 },
+);
+await page.mouse.up();
+await page.waitForTimeout(150);
+const storyDrag = await page.evaluate(() => {
+  const p = window.game.scene.getScene('MenuScene')._storyPanel;
+  return { open: !!p.container, scrollTop: Math.round(p.scrollTop), thumb: Math.round(p.scrollThumb.y) };
+});
+console.log('storyDrag', JSON.stringify(storyDrag));
 
 // 展开最后一章正文：拖动不误触、点击才展开
 const storyExpand = await page.evaluate(() => {
@@ -147,7 +172,10 @@ await step(3);
 const briefOpen = await page.evaluate(() => {
   const gs = window.game.scene.getScene('GameScene');
   const c = gs.briefingContainer;
-  const btn = c?.list.find(o => o.type === 'Rectangle' && o.width === 168);
+  const panel = c?.list.find(o => o.type === 'Rectangle' && o.width === 500);
+  const title = c?.list.find(o => o.type === 'Text' && /第\s*\d+\s*章/.test(o.text));
+  const start = gs._briefingStartBtn;
+  const exit = gs._briefingExitBtn;
   return {
     briefingOpen: gs._briefingOpen,
     overlayVisible: gs._anyOverlayVisible(),
@@ -155,7 +183,10 @@ const briefOpen = await page.evaluate(() => {
     enemies: gs.state.enemies.length,
     pendingLevelUp: gs.state.pendingLevelUp,
     upgradeVisible: gs.upgradeOverlay.isVisible(),
-    btn: btn ? { x: Math.round(btn.x), y: Math.round(btn.y), w: btn.width, h: btn.height } : null,
+    panel: panel ? { y: Math.round(panel.y), h: Math.round(panel.height) } : null,
+    title: title?.text,
+    btn: start ? { x: Math.round(start.x), y: Math.round(start.y), w: start.width, h: start.height } : null,
+    exitBtn: exit ? { x: Math.round(exit.x), y: Math.round(exit.y), w: exit.width, h: exit.height } : null,
   };
 });
 console.log('briefOpen', JSON.stringify(briefOpen));
@@ -187,6 +218,36 @@ const afterConfirm = await page.evaluate(() => {
 });
 console.log('afterConfirm', JSON.stringify(afterConfirm));
 await shoot('v959-after-confirm.png');
+
+// ===== ③ 简报"退出战斗"：直接回主菜单，不进战斗 =====
+await page.evaluate(() => {
+  const g = window.game;
+  g.registry.set('selectedLevel', 'S1-20');
+  g.registry.set('eliteMode', false);
+  g.registry.set('endlessMode', false);
+  g.registry.set('playerSlot', 'v959_check');
+  g.registry.set('playerId', 'v959_check');
+  g.registry.set('globalSave', { levels: {} });
+  g.registry.set('levelProgress', { cleared: { 'S1-19': true } });
+  g.scene.getScene('GameScene').scene.restart();
+});
+await page.waitForTimeout(1000);
+await step(3);
+const exitBox = await page.evaluate(() => {
+  const gs = window.game.scene.getScene('GameScene');
+  return {
+    openBeforeClick: gs._briefingOpen,
+    btn: gs._briefingExitBtn ? { x: Math.round(gs._briefingExitBtn.x), y: Math.round(gs._briefingExitBtn.y) } : null,
+  };
+});
+if (exitBox.btn) await clickAt(exitBox.btn.x, exitBox.btn.y);
+await page.waitForTimeout(1500);
+const afterExit = await page.evaluate(() => ({
+  menuActive: window.game.scene.isActive('MenuScene'),
+  gameActive: window.game.scene.isActive('GameScene'),
+}));
+console.log('afterExit', JSON.stringify({ ...exitBox, ...afterExit }));
+await shoot('v959-exit.png');
 
 console.log('errors', errors.length, JSON.stringify(errors.slice(0, 10)));
 await browser.close();

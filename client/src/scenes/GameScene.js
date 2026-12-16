@@ -251,19 +251,27 @@ export class GameScene extends Phaser.Scene {
         first = false;
       }
     }
-    const rowsH = rows.length ? 16 + (rows.length - 1) * LINE_H + 14 : 0;
-    const panelH = 96 + rowsH + 44; // 底部 44px 给"开始战斗"按钮
-    const panelTop = 52;
-    c.add(this.add.rectangle(GAME_WIDTH / 2, panelTop + panelH / 2, GAME_WIDTH - 40, panelH, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
+    const rowsH = rows.length ? (rows.length - 1) * LINE_H + 10 : 0;
+    // v9.60 布局：面板垂直居中（此前 panelTop 固定 52，顶在屏幕上沿），底部两个按钮（退出 / 开始）
+    const PANEL_W = GAME_WIDTH - 40;
+    const BTN_W = 160, BTN_H = 36, BTN_GAP = 20, PAD_BOTTOM = 20;
+    const HEAD_H = 104; // 标题 26 / 描述 58 / 页脚 84 / 首行策略 104
+    const panelH = HEAD_H + rowsH + 16 + BTN_H + PAD_BOTTOM;
+    const panelTop = Math.round((height - panelH) / 2);
+    c.add(this.add.rectangle(GAME_WIDTH / 2, panelTop + panelH / 2, PANEL_W, panelH, 0x000000, 0.8).setStrokeStyle(2, 0x4488ff));
     const chap = this.chapterManager?.chapterOf(level.levelId);
-    const chapTag = this.isEndless ? '' : (chap ? `第 ${chap.id} 章 · ${chap.name} · ` : '');
-    c.add(this.add.text(GAME_WIDTH / 2, 74, `【${chapTag}${level.name}】${level.elite ? ' · 精英难度' : ''}`, {
+    // v9.60 玩家："显示应该包含第几章第几关，而不是只有第几章"
+    const stage = level.stage ?? LevelManager.stageForLevelId(level.levelId);
+    const chapTag = this.isEndless
+      ? ''
+      : (chap ? `第 ${chap.id} 章 · 第 ${stage} 关 · ` : `第 ${stage} 关 · `);
+    c.add(this.add.text(GAME_WIDTH / 2, panelTop + 26, `【${chapTag}${level.name}】${level.elite ? ' · 精英难度' : ''}`, {
       fontSize: '17px', fill: this.isEndless ? '#ff8844' : '#66ccff', fontFamily: FONT_ROUND, fontStyle: 'bold',
     }).setOrigin(0.5));
     const briefText = (level.brief && !/^第 \d+ 关。?$/.test(level.brief.trim()))
       ? level.brief
       : (chap?.sub || level.brief || ''); // 占位符 brief → 用章节副标题
-    c.add(this.add.text(GAME_WIDTH / 2, 108, briefText, {
+    c.add(this.add.text(GAME_WIDTH / 2, panelTop + 58, briefText, {
       fontSize: '12px', fill: '#ddddee', fontFamily: FONT_ROUND,
       // 同 v9.59 技能卡：中文无空格基础 wordWrap 不断行（当前最长 22 字，一行放得下；防以后写长句溢出面板）
       wordWrap: { width: GAME_WIDTH - 100, useAdvancedWrap: true }, align: 'center',
@@ -271,17 +279,17 @@ export class GameScene extends Phaser.Scene {
     // 无尽：显示历史最高纪录（有纪录才显示"再创新高"的暗示）+ 荣誉制/跳关规则
     const best = this.isEndless ? EndlessComposer.getRecord(this.globalUpgradeSystem.save) : 0;
     // v9.58：剧情关页脚带掉落品阶（与 GameState._dropTier 同源 LevelManager.dropTierForStage），精英 +1 阶显式标出
-    const tierTag = (!this.isEndless && level.stage)
-      ? ` · 📦掉落 ${LevelManager.dropTierForStage(level.stage, { elite: level.elite })}阶${level.elite ? '(精英+1)' : ''}`
+    const tierTag = (!this.isEndless && stage)
+      ? ` · 📦掉落 ${LevelManager.dropTierForStage(stage, { elite: level.elite })}阶${level.elite ? '(精英+1)' : ''}`
       : '';
     const footer = this.isEndless
       ? (best > 0 ? `历史最高：第 ${best} 波 · 荣誉挑战无装备材料 · 清波越快跳关越多` : '荣誉挑战 · 不发装备材料 · 清波越快跳关越多 · 每 10 波一个 BOSS')
       : `共 ${level.totalWaves} 波进攻${tierTag}`;
-    c.add(this.add.text(GAME_WIDTH / 2, 132, footer, {
+    c.add(this.add.text(GAME_WIDTH / 2, panelTop + 84, footer, {
       fontSize: '11px', fill: '#888899', fontFamily: FONT_ROUND,
     }).setOrigin(0.5));
     rows.forEach((r, i) => {
-      const y = 152 + i * LINE_H;
+      const y = panelTop + HEAD_H + i * LINE_H;
       if (r.tag) {
         c.add(this.add.text(30, y, r.tag, {
           fontSize: '11px', fill: '#ffcc66', fontFamily: FONT_ROUND, fontStyle: 'bold',
@@ -291,15 +299,26 @@ export class GameScene extends Phaser.Scene {
         fontSize: '11px', fill: '#cfd8e8', fontFamily: FONT_ROUND,
       }).setOrigin(0, 0.5));
     });
-    // 确认按钮：点它才开始出怪 + 弹首次三选一
-    const btnY = panelTop + panelH - 24;
-    const btn = this.add.rectangle(GAME_WIDTH / 2, btnY, 168, 32, 0x1f8a4c).setStrokeStyle(2, 0x55dd88)
+    // 底部按钮：左侧"退出战斗"（回主菜单，不发奖不弹三选一） / 右侧"开始战斗"（主操作）
+    const btnY = panelTop + panelH - PAD_BOTTOM - BTN_H / 2;
+    const exitX = GAME_WIDTH / 2 - (BTN_W + BTN_GAP) / 2;
+    const startX = GAME_WIDTH / 2 + (BTN_W + BTN_GAP) / 2;
+    const exitBtn = this.add.rectangle(exitX, btnY, BTN_W, BTN_H, 0x3a4450).setStrokeStyle(2, 0x7a8899)
       .setInteractive({ useHandCursor: true });
-    c.add(btn);
-    c.add(this.add.text(GAME_WIDTH / 2, btnY, '▶ 开始战斗', {
+    c.add(exitBtn);
+    c.add(this.add.text(exitX, btnY, '✕ 退出战斗', {
+      fontSize: '15px', fill: '#dde3ee', fontFamily: FONT_ROUND, fontStyle: 'bold',
+    }).setOrigin(0.5));
+    exitBtn.on('pointerdown', () => this._exitBriefing());
+    const startBtn = this.add.rectangle(startX, btnY, BTN_W, BTN_H, 0x1f8a4c).setStrokeStyle(2, 0x55dd88)
+      .setInteractive({ useHandCursor: true });
+    c.add(startBtn);
+    c.add(this.add.text(startX, btnY, '▶ 开始战斗', {
       fontSize: '15px', fill: '#ffffff', fontFamily: FONT_ROUND, fontStyle: 'bold',
     }).setOrigin(0.5));
-    btn.on('pointerdown', () => this._closeBriefing());
+    startBtn.on('pointerdown', () => this._closeBriefing());
+    this._briefingStartBtn = startBtn;
+    this._briefingExitBtn = exitBtn;
     this._briefingOpen = true;
     this.briefingContainer = c;
     this.tweens.add({ targets: c, alpha: { from: 0, to: 1 }, duration: 150 });
@@ -310,9 +329,21 @@ export class GameScene extends Phaser.Scene {
     if (!this._briefingOpen) return;
     this._briefingOpen = false;
     if (this.briefingContainer) { this.briefingContainer.destroy(); this.briefingContainer = null; }
+    this._briefingStartBtn = null;
+    this._briefingExitBtn = null;
     // 吞掉"确认"这一下点击：按钮已销毁，战场监听可能把它当成施放技能
     this._overlayJustOpenedAt = this.time.now;
     this.state.pendingLevelUp = true;
+  }
+
+  /** 简报里主动退出：本关未开始，不发奖、不弹三选一，直接回主菜单 */
+  _exitBriefing() {
+    if (!this._briefingOpen) return;
+    this._briefingOpen = false;
+    if (this.briefingContainer) { this.briefingContainer.destroy(); this.briefingContainer = null; }
+    this._briefingStartBtn = null;
+    this._briefingExitBtn = null;
+    this.scene.start('MenuScene');
   }
 
   _onLevelCleared() {

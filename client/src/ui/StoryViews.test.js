@@ -8,7 +8,8 @@ function makeScene() {
   const tweens = [], events = [], inputHandlers = {};
   const mkObj = () => {
     const o = { handlers: {}, visible: true, alpha: 1, list: [], text: '', height: 40 };
-    for (const m of ['setOrigin', 'setDepth', 'setAlpha', 'setStrokeStyle', 'setInteractive', 'setPosition', 'setColor', 'setScale', 'setMask', 'setY', 'setX']) o[m] = vi.fn(() => o);
+    for (const m of ['setOrigin', 'setDepth', 'setAlpha', 'setStrokeStyle', 'setInteractive', 'setPosition', 'setColor', 'setScale', 'setMask', 'setX']) o[m] = vi.fn(() => o);
+    o.setY = vi.fn((v) => { o.y = v; return o; });
     o.on = vi.fn((evt, fn) => { (o.handlers[evt] ||= []).push(fn); return o; });
     o.setVisible = vi.fn((v) => { o.visible = v; return o; });
     o.setText = vi.fn((t) => { o.text = t; return o; });
@@ -272,5 +273,47 @@ describe('StoryPanel', () => {
     const { scene } = makeScene();
     const panel = new StoryPanel(scene, new StoryLog({ cleared: {} }, {}), { onClose: vi.fn() });
     expect(panel.container.setDepth).toHaveBeenCalledWith(810);
+  });
+
+  // v9.60 实机截图：滚动条轨道从屏幕顶部伸到列表半截——rectangle 的 y 是中心，旧代码当顶边用
+  it('滚动条轨道顶对齐到视窗内（不越过标题/底部），拇指随滚动位置移动', () => {
+    const { scene, inputHandlers } = makeScene();
+    const panel = new StoryPanel(scene, new StoryLog({ cleared: {} }, {}), { onClose: vi.fn() });
+    const track = panel.scrollTrack;
+    const thumb = panel.scrollThumb;
+    expect(track.y - track.height / 2).toBe(panel.viewTop + 8);
+    expect(track.y + track.height / 2).toBeLessThanOrEqual(panel.viewBottom);
+    expect(thumb.y - thumb.height / 2).toBeGreaterThanOrEqual(panel.viewTop);
+    const thumbTop0 = thumb.y;
+    inputHandlers.wheel({ y: 500 }, [], 0, 600, 0);
+    expect(panel.scrollTop).toBeGreaterThan(0);
+    expect(panel.scrollThumb.y).toBeGreaterThan(thumbTop0);
+    inputHandlers.wheel({ y: 500 }, [], 0, -100000, 0);
+    expect(panel.scrollTop).toBe(0);
+    expect(panel.scrollThumb.y - panel.scrollThumb.height / 2).toBeCloseTo(panel.viewTop + 8, 1);
+  });
+
+  it('拖滚动条拇指滚动内容；点轨道空白跳转（不算"点空白关闭"）', () => {
+    const { scene, inputHandlers } = makeScene();
+    const panel = new StoryPanel(scene, new StoryLog({ cleared: {} }, {}), { onClose: vi.fn() });
+    const x = panel._barX;
+    const thumbY = panel.scrollThumb.y;
+    inputHandlers.pointerdown({ x, y: thumbY });
+    expect(panel._thumbDrag).toBe(true);
+    expect(panel._dragMoved).toBe(true); // 松手不能关面板
+    inputHandlers.pointermove({ x, y: thumbY + 100 });
+    expect(panel.scrollTop).toBeGreaterThan(0);
+    inputHandlers.pointerup({ x, y: thumbY + 100 });
+    expect(panel._thumbDrag).toBe(false);
+    const before = panel.scrollTop;
+    inputHandlers.pointerdown({ x, y: panel._trackTop + panel._trackH - 2 });
+    expect(panel.scrollTop).toBeGreaterThan(before);
+    inputHandlers.pointerup({ x, y: panel._trackTop + panel._trackH - 2 });
+    // 轨道之外（条目区）的按下仍走拖动列表，不会误判为滚动条
+    panel._setScroll(0);
+    inputHandlers.pointerdown({ x: 100, y: 900 });
+    expect(panel._thumbDrag).toBe(false);
+    expect(panel._dragMoved).toBe(false);
+    inputHandlers.pointerup({ x: 100, y: 900 });
   });
 });
