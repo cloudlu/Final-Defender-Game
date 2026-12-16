@@ -8,7 +8,7 @@ function installCtx() {
     state: 'running', sampleRate: 8000, currentTime: 0,
     destination: {}, __gains: [],
     createOscillator() {
-      const o = { type: '', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (t) => t, start: () => o, stop: () => o };
+      const o = { type: '', frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect: (t) => { (o.__connects ||= []).push(t); return t; }, start: () => o, stop: () => o };
       // 记录最终参数
       const rec = {};
       o.frequency.setValueAtTime = (f) => { rec.freq = f; };
@@ -40,7 +40,7 @@ function installCtx() {
       return s;
     },
     createBuffer() { return { getChannelData: () => new Float32Array(100) }; },
-    createBiquadFilter() { const f = { type: '', frequency: { value: 0 }, Q: { value: 0 }, connect: () => f }; return f; },
+    createBiquadFilter() { const f = { type: '', frequency: { value: 0 }, Q: { value: 0 }, connect: (t) => { (f.__connects ||= []).push(t); return t; } }; return f; },
     decodeAudioData: async () => ({ duration: 2 }),
   };
   globalThis.window = globalThis.window || {};
@@ -305,20 +305,21 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
   it('受击/击倒拟声有节流（150/160ms）+ 受击 35% 随机省略，音高按体型下调', () => {
     const { tones } = installCtx();
     const a = new AudioSystem();
-    const oscCount = () => tones.filter(t => !t.noise).length;
+    // 每次拟声 = 锯齿波 + 喉咙正弦 = 2 个振荡器；只数锯齿波
+    const gruntCount = () => tones.filter(t => !t.noise && t.__o && t.__o.type === 'sawtooth').length;
 
     a.enemyHurt(); a.enemyHurt(); a.enemyHurt(); // 连发三次：150ms 内只可能响一次
-    expect(oscCount()).toBeLessThanOrEqual(1);
+    expect(gruntCount()).toBeLessThanOrEqual(1);
     vi.advanceTimersByTime(160);
     a.enemyHurt();
-    expect(oscCount()).toBeLessThanOrEqual(2);
+    expect(gruntCount()).toBeLessThanOrEqual(2);
 
-    const before = oscCount();
+    const before = gruntCount();
     a.enemyDown(); a.enemyDown();
-    expect(oscCount()).toBe(before + 1); // 击倒无随机省略：必响，但 160ms 内只一次
+    expect(gruntCount()).toBe(before + 1); // 击倒无随机省略：必响，但 160ms 内只一次
     vi.advanceTimersByTime(200);
     a.enemyDown(0.55);
-    expect(oscCount()).toBe(before + 2);
+    expect(gruntCount()).toBe(before + 2);
 
     const freqs = tones.filter(t => !t.noise).map(t => t.freq);
     expect(Math.min(...freqs)).toBeLessThanOrEqual(70); // BOSS 体型基频明显更低
@@ -328,12 +329,42 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
     const { tones } = installCtx();
     const a = new AudioSystem();
     const rnd = vi.spyOn(Math, 'random');
+    const anyOsc = () => tones.filter(t => !t.noise).length;
     rnd.mockReturnValue(0.1); // < 0.35 → 省略
     a.enemyHurt();
-    expect(tones.filter(t => !t.noise).length).toBe(0);
+    expect(anyOsc()).toBe(0);
     vi.advanceTimersByTime(200);
     rnd.mockReturnValue(0.9); // ≥ 0.35 → 出声
     a.enemyHurt();
-    expect(tones.filter(t => !t.noise).length).toBe(1);
+    expect(anyOsc()).toBe(2); // 锯齿 + 喉咙
+  });
+
+  // v9.61 玩家："敌人受击/击倒/先锋官挨打声音听不到"——首版两个带通**串联**（bp1→bp2），通带不重叠，
+  // 第二个滤波器在第一个的阻带里工作，离线渲染峰值只有 hit() 的 0.18 倍。锁拓扑：源必须分别接进每个带通（并联），
+  // 带通输出汇到同一个包络节点；且带通路径必须带 FORMANT_GAIN 校准（带通输出远小于裸振荡器）。
+  it('_formant 共振峰必须并联相加（串联 = 近乎静音），且带增益校准', () => {
+    const { ctx, tones } = installCtx();
+    const filters = [];
+    const origFilter = ctx.createBiquadFilter;
+    ctx.createBiquadFilter = () => { const f = origFilter(); filters.push(f); return f; };
+    const a = new AudioSystem();
+    vi.spyOn(Math, 'random').mockReturnValue(0.9); // 绕过 35% 随机省略
+    a.enemyHurt();
+    const bps = filters.filter(f => f.type === 'bandpass' && f.Q.value >= 5);
+    expect(bps.length).toBe(2);
+    // 源锯齿波分别连到两个带通（并联），而不是 bp1 → bp2 串联
+    const saw = tones.map(t => t.__o).find(o => o && o.type === 'sawtooth');
+    expect(saw).toBeTruthy();
+    expect(saw.__connects).toContain(bps[0]);
+    expect(saw.__connects).toContain(bps[1]);
+    // 两个带通之间不得直连
+    expect(bps[0].__connects).not.toContain(bps[1]);
+    expect(bps[1].__connects).not.toContain(bps[0]);
+    // 带通各自的增益节点输出汇到同一个 gain（包络）——用 ctx.__gains 的 connects 判
+    const g1 = bps[0].__connects[0], g2 = bps[1].__connects[0];
+    const shared = g1.connects.find(g => g2.connects.includes(g));
+    expect(shared).toBeTruthy();
+    // 增益校准存在且 > 1（否则 volume 口径与 _tone 对不上，触发但听不见）
+    expect(AudioSystem.FORMANT_GAIN).toBeGreaterThan(1);
   });
 });

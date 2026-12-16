@@ -29,6 +29,9 @@ export class AudioSystem {
     this._bgmDucked = false;
   }
 
+  /** 共振峰合成的增益校准：带通输出远小于裸振荡器，乘上它让 volume 与 _tone 同口径（离线渲染校准） */
+  static FORMANT_GAIN = 6;
+
   _ensure() {
     if (this.ctx) return this.ctx;
     try {
@@ -95,28 +98,70 @@ export class AudioSystem {
   }
 
   /**
-   * 人声式拟声（v9.61）：锯齿波经两个带通滤波器（≈第一/第二共振峰）+ 下滑音高 + 气息噪声。
-   * 用途：敌人受击/击倒、先锋官挨打——这些每秒可能出现多次，用采样会糊成一片，也做不出变调。
+   * 人声式拟声（v9.61）：锯齿波 → **并联**两个带通（≈第一/第二共振峰 F1/F2）→ 相加，再加低频"喉咙"正弦补身体
+   * 和经同一组共振峰滤过的气息噪声；音高从 base 滑到 end（受击"呃"的下坠感）。
+   * 用途：敌人受击/击倒、先锋官挨打——每秒可能出现多次，用采样会糊成一片，也做不出变调。
+   *
+   * 首版把两个带通**串联**（bp1→bp2）：通带各约 100Hz 宽且不重叠，第二个滤波器在第一个的阻带里工作，
+   * 离线渲染峰值只有 hit() 的 0.18 倍——"计数响了 45 次，人耳一个都听不见"。共振峰合成必须并联相加。
    */
   _formant({ base = 150, end = 80, duration = 0.16, volume = 0.2, f1 = 700, f2 = 1150, breath = 0.6 }) {
     if (!this.enabled) return;
     const ctx = this._ensure();
     if (!ctx || ctx.state !== 'running') return;
     const t0 = ctx.currentTime;
+    // 带通只放行源信号的一小段频带，输出远小于同 volume 的裸振荡器；这里补一个固定增益让 volume 口径
+    // 与 _tone 对齐（离线渲染校准：enemyHurt 峰值 ≈ hit 的 1.0 倍，见 voice-level-check.mjs）
+    const peak = volume * this.volume * AudioSystem.FORMANT_GAIN;
+
+    // 声源：锯齿波（基频 + 谐波，共振峰从里面"挑"出元音）
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(base, t0);
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, end), t0 + duration);
-    const bp1 = ctx.createBiquadFilter(); bp1.type = 'bandpass'; bp1.frequency.value = f1; bp1.Q.value = 6;
-    const bp2 = ctx.createBiquadFilter(); bp2.type = 'bandpass'; bp2.frequency.value = f2; bp2.Q.value = 8;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.linearRampToValueAtTime(volume * this.volume, t0 + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
-    osc.connect(bp1).connect(bp2).connect(gain).connect(ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + duration + 0.02);
-    if (breath > 0) this._noise({ duration: duration * 0.8, volume: volume * breath * 0.5, filterFreq: f2 });
+
+    // 共振峰：并联带通，各有一段独立的通带，输出相加（F1 决定"喉音"，F2 决定"口型"）
+    const mkBp = (freq, q, g) => {
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
+      const gg = ctx.createGain(); gg.gain.value = g;
+      f.connect(gg);
+      return { input: f, output: gg };
+    };
+    const bp1 = mkBp(f1, 5, 1.0);
+    const bp2 = mkBp(f2, 7, 0.6);
+    // 喉咙：基频本身的正弦，给一点"胸腔"厚度（带通输出偏薄）
+    const throat = ctx.createOscillator(); throat.type = 'sine';
+    throat.frequency.setValueAtTime(base, t0);
+    throat.frequency.exponentialRampToValueAtTime(Math.max(20, end), t0 + duration);
+    const throatGain = ctx.createGain(); throatGain.gain.value = 0.35;
+
+    // 总包络：快起（10ms）→ 指数衰减
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(peak, t0 + 0.012);
+    env.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+
+    osc.connect(bp1.input); osc.connect(bp2.input);
+    throat.connect(throatGain);
+    bp1.output.connect(env); bp2.output.connect(env); throatGain.connect(env);
+    env.connect(ctx.destination);
+    osc.start(t0); osc.stop(t0 + duration + 0.02);
+    throat.start(t0); throat.stop(t0 + duration + 0.02);
+
+    // 气息：噪声经 F2 共振峰（不是独立白噪声——那样只是"沙"一声，不像喘息）
+    if (breath > 0) {
+      const n = Math.max(1, Math.floor(ctx.sampleRate * duration * 0.8));
+      const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const bf = ctx.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = f2; bf.Q.value = 2.5;
+      const bg = ctx.createGain();
+      bg.gain.setValueAtTime(peak * breath * 0.5, t0);
+      bg.gain.exponentialRampToValueAtTime(0.001, t0 + duration * 0.8);
+      src.connect(bf).connect(bg).connect(ctx.destination);
+      src.start(t0);
+    }
   }
 
   // ==================== 弹道音效（v9.25 按弹种分色） ====================
@@ -267,20 +312,21 @@ export class AudioSystem {
     if (!this._throttle('enemyHurt', 150)) return;
     if (Math.random() < 0.35) return;
     const base = 130 * pitch * (0.9 + Math.random() * 0.2);
-    this._formant({ base, end: base * 0.55, duration: 0.14, volume: 0.17, f1: 620, f2: 1050 });
+    // 低音高经同一组共振峰输出更小（锯齿波能量集中区偏离 F1）——按 1/√pitch 补回来，BOSS 听起来是"更重"不是"更小声"
+    this._formant({ base, end: base * 0.55, duration: 0.14, volume: 0.1 / Math.sqrt(pitch), f1: 620, f2: 1050 });
   }
 
-  /** 敌人击倒：更低更长的一声闷叫 + 倒地气息 */
+  /** 敌人击倒：更低更长的一声闷叫 + 倒地气息（离线峰值 ≈ hit 的 1.6 倍，比受击响一档） */
   enemyDown(pitch = 1) {
     if (!this._throttle('enemyDown', 160)) return;
     const base = 115 * pitch * (0.92 + Math.random() * 0.16);
-    this._formant({ base, end: base * 0.4, duration: 0.34, volume: 0.2, f1: 480, f2: 900, breath: 1.2 });
+    this._formant({ base, end: base * 0.4, duration: 0.34, volume: 0.15 / Math.sqrt(pitch), f1: 480, f2: 900, breath: 1.2 });
   }
 
-  /** 先锋官挨打（城墙被撞/BOSS 远程）：更亮更短的一声，低频撞墙声由 wallHit() 负责 */
+  /** 先锋官挨打（城墙被撞/BOSS 远程）：更亮更短的一声，与 wallHit 低频撞墙声叠放（离线 ≈ hit 的 1.8 倍） */
   playerHurt() {
     if (!this._throttle('playerHurt', 500)) return;
-    this._formant({ base: 190, end: 118, duration: 0.12, volume: 0.22, f1: 800, f2: 1450, breath: 0.4 });
+    this._formant({ base: 190, end: 118, duration: 0.12, volume: 0.17, f1: 800, f2: 1450, breath: 0.4 });
   }
 
   // ==================== 人声采样（v9.61 过场旁白） ====================

@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 891 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 892 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，891 用例，约 8s）
+npm test              # = cd client && npm test（vitest，892 用例，约 8s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -34,6 +34,7 @@ cd client && node tools/set-transfer-check.mjs # 系列转移 7 格选择条布�
 cd client && node tools/v959-check.mjs          # 剧情面板滚动/滚动条拖动、关卡简报阻塞+居中+双按钮+退出（v9.59/v9.60）
 cd client && node tools/story-overlay-check.mjs # 20 章过场正文逐条量宽高边界 + 旁白真的会念/duck/停（v9.60/v9.61）
 cd client && node tools/gen-voice.mjs        # 生成章节旁白 mp3（edge-tts，需 python venv；改章节文案后重跑 --force）（v9.61）
+cd client && node tools/voice-level-check.mjs    # 离线渲染各音效量峰值/RMS：拟声必须 ≥ hit 的 0.8 倍（v9.61）
 ```
 
 - **测试账号**：亮亮（**VIP15 重氪测试号**，含全部测试进度）、贝贝（第二个号）。**密码和真实姓名不写在任何入库文件里**（仓库是 public——v9.47c 清除了全部明文，包括登录页提示、自动补种、本文档旧版）。这两个号是本地 `users.json` 里已存在的账号，不是系统预置：全新数据目录启动后零账号，新号用 `/api/auth/register` 正常注册；忘记密码用 `resetPassword.js`。**调数值别只看亮亮**：贝贝只有 VIP5/6，keep=旧 cap 的设计就是为保证小V零变化。
@@ -49,7 +50,7 @@ cd client && node tools/gen-voice.mjs        # 生成章节旁白 mp3（edge-tts
 | `client/src/ui/ForgePanel.js` | **651** | 装备面板（主页 6 部位卡+部位弹窗）| 宝石已拆出（v9.40），弹窗内只保留跳转 |
 | `client/src/ui/StoryPanel.js` | 221 | 「📖 剧情」回顾：20 章列表 + 原地展开正文 | **v9.59 可滚动**：标题固定、条目区 geometry mask 裁剪、拖动（场景级 pointer + 6px 拖动阈值，拖动后松手不误触展开）+ 滚轮 + 滚动条；depth **810**（盖过主菜单战力条 801/802）。**v9.60 滚动条修好**：轨道/拇指按顶边→中心换算（此前把 y 当顶边，轨道从屏幕顶部伸到列表半截），拇指可拖动、点轨道跳转、轨道 setInteractive 吞 pointerup（点滚动条不会关面板） |
 | `client/src/ui/StoryOverlay.js` | 111 | 章节过场：黑幕 + 标题 + 正文逐字显现 + 继续（depth 660，压结算页 650）| **v9.60 正文按字断行**：`wordWrap: { width: 450, useAdvancedWrap: true }` + `align` 放样式外层；此前中文无空格整段不换行（实测 900px 挤出 540 画布）；实机 `node tools/story-overlay-check.mjs` 逐条量 20 章边界。**v9.61 旁白**：`chapterId` → `storyVoice.json`（`src/data/`，gen-voice.mjs 生成，20 章 1MB）→ `audio.narrate()`；打字节奏跟语音时长（`duration-400ms`，每字 28~400ms 夹紧）；继续/销毁 `stopVoice()` |
-| `client/src/ui/AudioSystem.js` | 452 | WebAudio 程序化音效合成（零素材）+ 章节主题 BGM 三轨 | **v9.61 人声**：`_formant`（锯齿+双带通共振峰，受击/击倒/先锋官挨打拟声，节流 150/160/500ms + 受击 35% 随机省略）；`loadVoice/playVoice/narrate`（采样通道，并发上限 3 抢最旧，`_voiceGain` 独立总线）；旁白期间 `_duckBgm` 压到 0.35；`voiceEnabled` 持久化 `localStorage.lastline_voice`（不进存档），HUD 🗣️ 按钮 |
+| `client/src/ui/AudioSystem.js` | 487 | WebAudio 程序化音效合成（零素材）+ 章节主题 BGM 三轨 | **v9.61 人声**：`_formant`（锯齿波 → **并联**双带通共振峰 + 喉咙正弦 + 气息，`FORMANT_GAIN` 校准到 hit 同口径；串联版本曾近乎静音）；`enemyHurt`（150ms 节流 + 35% 随机省略）/`enemyDown`（160ms）/`playerHurt`（500ms），BOSS 体型 pitch ×0.55~0.6 并按 1/√pitch 补音量；`loadVoice/playVoice/narrate`（采样通道，并发上限 3 抢最旧，`_voiceGain` 独立总线）；旁白期间 `_duckBgm` 压到 0.35；`voiceEnabled` 持久化 `localStorage.lastline_voice`（不进存档），HUD 🗣️ 按钮。响度用 `tools/voice-level-check.mjs` 离线渲染验证 |
 | `client/src/scenes/GameScene.js` | 1182 | 战斗场景：update 驱动/事件路由/UI 面板调度 | **进关先弹阻塞式简报**（v9.59/v9.60）：面板垂直居中、标题「第 N 章 · 第 X 关 · 关名」、底部「✕ 退出战斗 / ▶ 开始战斗」两个按钮；`_briefingOpen` 为真时 `update()` 第一行 return（不出怪/倒计时不动），点开始才 `_closeBriefing()` 并置 `pendingLevelUp` 弹首次三选一，点退出 `_exitBriefing()` 直接回主菜单 |
 | `client/src/scenes/MenuScene.js` | 898 | 主菜单：两级选关/底部栅格/登录门控/_persistGlobalMenuSave | **_bootAuth/_createAfterAuth 拆分结构勿动** |
 | `client/src/engine/EquipmentForgeSystem.js` | 620 | 装备引擎：生成/洗练/精炼/合成/升品；`getEquippedModifiers`（管线词条）+ `getSpecials`（special 聚合，v9.47 接入战斗）；**v9.53 套装**：`EQUIPMENT_SETS`（6 系列对齐六系元素）+ `getSetBonuses`/`getSetTotals`，2 件元素+15% / 4 件全伤+8%+攻+20 / 6 件元素+30%+枪械+10%，档位累加 | **special 词条一律不进管线**，由 GameState `_mergeEquipSpecials` 并入 gemSpecials；套装两路都接（管线 + specials） |
@@ -117,6 +118,7 @@ cd client && node tools/gen-voice.mjs        # 生成章节旁白 mp3（edge-tts
 - **headless 实机脚本别用 `waitUntil: 'networkidle'` 进游戏页**（v9.54）：Vite 的 HMR WebSocket 让网络永远不 idle，`page.goto` 必超时；用 `domcontentloaded` + `waitForFunction(window.game…)`。另：两个 headless 脚本不要并行跑（抢 CPU，`endless-check` 的 27 波推进会慢到像卡死）；项目没有 favicon，浏览器每次加载的 404 不是业务错误，脚本里要过滤。
 - **实机脚本里 `import('/src/xxx.js')` 拿到的可能不是游戏在用的那个模块**（v9.61）：Vite 开发态模块 URL 带 `?t=时间戳`（HMR），`import('/src/ui/AudioSystem.js')` 会创建**第二个单例**——`fx-level-check` 包了它去数 `enemyHurt` 调用，计数恒为 0，查了两轮才发现。要拿真实实例：`performance.getEntriesByType('resource').map(e => e.name).find(u => /\/src\/ui\/AudioSystem\.js/.test(u))` 再 import。另：v9.59 简报阻塞后，**所有进 GameScene 的实机脚本都要先 `gs._closeBriefing()`**，否则 `update()` 第一行 return、永远 wave 0（fx-level-check 三档全 0 就是这个）。
 - **Phaser Tween 实例没有 `onComplete` 属性**（v9.61）：回调在 config 里，实例上取是 `undefined`。headless 下手动推进要跑 `tween.update(dt)`（`fx-level-check` 的 `tweenStep` 写法），别指望 `tw.onComplete?.()`。
+- **"计数触发了"≠"听得见"——音频改动必须离线渲染量峰值**（v9.61，玩家："敌人受击/击倒/先锋官挨打声音听不到"）：首版 `_formant` 把两个带通**串联**（bp1→bp2），各约 100Hz 的通带不重叠，第二个滤波器在第一个的阻带里工作——实机计数 45/6/10 次全在响，离线渲染峰值却只有 `hit()` 的 **0.18 倍**（−15dB），在枪声+BGM 下等于没有。共振峰合成必须**并联相加**（源分别接进 F1/F2，输出汇到同一包络）。修完用 `tools/voice-level-check.mjs`（OfflineAudioContext 渲染每个音效量峰值/RMS，以 hit 为基准）校准：受击 ≈1.1x、击倒 ≈1.7x、先锋官 ≈1.7x；**低音高（BOSS pitch 0.55）经同一组滤波器输出更小，要按 1/√pitch 补**，否则"更重"变"更小声"。mock AudioContext 没有 DSP，vitest 只能锁拓扑（并联 + `FORMANT_GAIN` 存在），响度只能实机量。
 - **控制台 400/401 先看是谁在监听端口**（v9.56，用户贴 `vip/info 400 {"error":"Missing playerId"}`）：这个字符串在源码里**不存在**——30001 被一个两周前手动起的 `node src/index.js`（无 `--watch`）占着，鉴权中间件（v9.38）比它晚提交。`npm run dev` 的 `--watch` 进程因端口冲突静默失败，Vite 代理到旧后端。**接口行为和源码对不上 → `Get-NetTCPConnection -LocalPort 30001` 查 OwningProcess 再看 CreationDate**，别先怀疑代码。
 - **主菜单 depth 800+ 的元素会压在面板弹窗之上**（v9.56，截图抓到）：v9.42 把战力条（`menuPowerBg/Text`，y=842，x 375~525）提到面板之上是为了"面板开着也能看战力跳动"，但 ForgePanel 部位弹窗底栏 `btnY=840`、最后一格 x 416~508 与它**完全重合**——"换宝石"按钮被压了两周没人注意，换成"🧬转系列"后截图里变成"🧬战力0 70"才发现。修法：`ForgePanel.onPopupToggle(open)` 回调，弹窗开→藏战力条、关→显。**新增任何主菜单常驻元素，先对照面板的 `btnY`/`resY` 锚点。**
 - **"多套同构"是设计债，不是配置复用**（v9.57，用户："4 种不同方向的套装最后的效果都一致的？这样合理嘛？"）：v9.53 的 6 套装共用一张 `SET_BONUS`，只有"哪个元素吃 45%"不同，且 6 件档人人送枪械 +10%——系列没有身份，选哪套只看"先凑齐哪套"；枪械流没有自己的套（16 个主动技能没有"枪械元素"），只能在 6 件档吃大锅饭。修法不是给每套调数值，而是**让 6 件档挂到元素自带的状态效果/抗性表上**（灼烧/冻结/麻痹/击退/抗性/CD）+ 新增 🔫火线（`element:null`，枪械穿透 +1）。两条教训：① 同一张表给 N 个"平行选项"共用 = 它们其实是同一个选项，平行要有差异得有独立的维度（这里是对齐游戏已有的元素状态机制，不引新系统）；② "人人有份"的加成（枪械 +10%）要挪到专属套里，否则专属套没有存在价值。**首版控制加成只判 `effect.type` 不判 `_element`，被直达测试抓到**（寒霜给风系冻结也 ×1.3）——"元素套"和"通用控制套"差一个条件判断，新接线必须有"不该触发的元素不触发"的反向测试。
