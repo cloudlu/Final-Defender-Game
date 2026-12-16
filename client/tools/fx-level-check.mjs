@@ -36,9 +36,9 @@ await page.waitForFunction(() => window.game?.scene?.isActive('MenuScene'), null
 
 const results = [];
 const printRow = (r) => {
-  console.log(`${r.level.padEnd(10)} ${String(r.frames).padStart(5)} ${String(r.wave).padStart(4)} ${String(r.hits).padStart(4)} ${String(r.crits).padStart(5)} ${String(r.kills).padStart(4)} | ${String(r.floats).padStart(4)} ${String(r.impacts).padStart(4)} | ${String(r.shake).padStart(4)}/${String(Math.round(r.shakeMs)).padStart(5)} ${String(r.flash).padStart(4)}/${String(Math.round(r.flashMs)).padStart(5)} | ${r.hudIcon}`);
+  console.log(`${r.level.padEnd(10)} ${String(r.frames).padStart(5)} ${String(r.wave).padStart(4)} ${String(r.hits).padStart(4)} ${String(r.crits).padStart(5)} ${String(r.kills).padStart(4)} | ${String(r.floats).padStart(4)} ${String(r.impacts).padStart(4)} | ${String(r.shake).padStart(4)}/${String(Math.round(r.shakeMs)).padStart(5)} ${String(r.flash).padStart(4)}/${String(Math.round(r.flashMs)).padStart(5)} | ${r.hudIcon} ${r.voiceIcon} | 呻吟 ${String(r.hurt).padStart(3)}/${String(r.hits).padStart(3)} 倒地 ${String(r.down).padStart(3)}/${String(r.kills).padStart(3)} 挨打 ${r.player}`);
 };
-console.log('档位        帧数  wave  hit  crit kill | 飘字 冲击 | shake次/ms   flash次/ms | HUD');
+console.log('档位        帧数  wave  hit  crit kill | 飘字 冲击 | shake次/ms   flash次/ms | HUD 语音 | 拟声触发/事件');
 for (const level of ['full', 'reduced', 'off']) {
   // 每档新开一页，保证 GameState 从头跑、fx 档位干净
   if (level !== 'full') {
@@ -85,6 +85,8 @@ for (const level of ['full', 'reduced', 'off']) {
     let impacts = 0;
     const origImpact = gs.effects.hitImpact.bind(gs.effects);
     gs.effects.hitImpact = (...a) => { impacts++; return origImpact(...a); };
+    // v9.59 简报阻塞：不点"开始战斗"则 update() 第一行 return，永远不出怪（wave 0 / hit 0）
+    gs._closeBriefing();
 
     // 冻结真实循环，headlessStep 固定步长推进（同 endless-check）
     g.loop.sleep();
@@ -117,6 +119,17 @@ for (const level of ['full', 'reduced', 'off']) {
 
     gs.state.debugDmgMult = 3; // 有杀伤但不秒清：命中/暴击/击杀事件都要出来
     let hits = 0, crits = 0, kills = 0;
+    // v9.61 拟声计数：包 audio 的三个入口，看节流后实际触发几次（hit 事件几十次，人声不能几十次）。
+    // 必须拿 GameScene 正在用的那个单例：Vite 开发态下模块 URL 带 ?t=时间戳，裸 import('/src/ui/AudioSystem.js')
+    // 会创建第二个实例（fx-level-check 曾因此计数恒为 0）。从已加载的资源表里找回带时间戳的真实 URL。
+    const resUrl = performance.getEntriesByType('resource').map(e => e.name)
+      .find(u => /\/src\/ui\/AudioSystem\.js/.test(u));
+    const audioMod = await import(resUrl);
+    const vc = { hurt: 0, down: 0, player: 0 };
+    for (const [k, name] of [['hurt', 'enemyHurt'], ['down', 'enemyDown'], ['player', 'playerHurt']]) {
+      const orig = audioMod.audio[name].bind(audioMod.audio);
+      audioMod.audio[name] = (...a) => { vc[k]++; return orig(...a); };
+    }
     const origRoute = gs.routeEvents.bind(gs);
     // 事件计数：在 routeEvents 前先扫一遍事件（consumeEvents 会清空，这里用 onEvent 钩子不行，改为包 consumeEvents）
     const origConsume = gs.state.consumeEvents.bind(gs.state);
@@ -135,8 +148,8 @@ for (const level of ['full', 'reduced', 'off']) {
     while (frames < 60 * 45) { step(60); frames += 60; if (!gs.state.waveManager.waveActive && gs.state.waveManager.currentWave >= 1 && gs.state.enemies.filter(e => e.alive).length === 0) break; }
     return {
       level: mod.fx.level, frames, wave: gs.state.waveManager.currentWave,
-      hits, crits, kills, floats, impacts, ...count,
-      hudIcon: gs.hud.fxBtnText?.text, livesLost: startLives - gs.state.lives,
+      hits, crits, kills, floats, impacts, ...count, ...vc,
+      hudIcon: gs.hud.fxBtnText?.text, voiceIcon: gs.hud.voiceBtnText?.text, livesLost: startLives - gs.state.lives,
     };
   }, { level });
   results.push(r);
@@ -145,7 +158,7 @@ for (const level of ['full', 'reduced', 'off']) {
   try { await page.screenshot({ path: path.join(outDir, `fx-${level}.png`), timeout: 30000 }); } catch { /* headless 渲染慢时跳过截图，数据已拿到 */ }
 }
 
-console.log('\n档位        帧数  wave  hit  crit kill | 飘字 冲击 | shake次/ms   flash次/ms | HUD');
+console.log('\n档位        帧数  wave  hit  crit kill | 飘字 冲击 | shake次/ms   flash次/ms | HUD 语音 | 拟声触发/事件');
 for (const r of results) printRow(r);
 console.log('errors:', errors.length);
 errors.slice(0, 6).forEach(e => console.log(e));

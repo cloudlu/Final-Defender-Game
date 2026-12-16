@@ -1,5 +1,7 @@
 import { GAME_WIDTH, GAME_HEIGHT } from '../engine/GridConstants.js';
 import { StoryLog } from '../engine/StoryLog.js';
+import { audio } from './AudioSystem.js';
+import storyVoice from '../data/storyVoice.json';
 
 /**
  * StoryOverlay: 剧情节点全屏过场（通关 storyUnlock 关卡后弹出，必须点「继续」才进结算）。
@@ -17,6 +19,10 @@ export class StoryOverlay {
     this.entry = entry;
     this.onContinue = onContinue;
     this.done = false;
+    // v9.61 旁白：章节 id → storyVoice.json（gen-voice.mjs 生成）。查不到就纯文字（老存档/新章节不会卡）
+    this.chapterId = entry.chapterId ?? null;
+    this._voice = (this.chapterId != null && storyVoice.chapters[this.chapterId]) || null;
+    this._voiceDur = this._voice?.duration || 0;
     this.build();
   }
 
@@ -78,7 +84,11 @@ export class StoryOverlay {
   _startTyping() {
     this._typing = true;
     const chars = [...this._fullText];
-    const per = Math.max(18, Math.min(45, 1600 / Math.max(1, chars.length))); // 全文约 1.6s 内打完
+    // v9.61：有旁白时打字节奏跟随语音（文字与声音一起结束）；无旁白沿用 1.6s。
+    // 上限 400ms/字：再慢就变 PPT；下限 28ms/字：别抢在语音前面闪完。
+    const budget = this._voiceDur ? Math.min(20000, Math.max(2200, this._voiceDur * 1000 - 400)) : 1600;
+    const per = Math.max(28, Math.min(400, budget / Math.max(1, chars.length)));
+    if (this._voice?.file) audio.narrate(this.chapterId, this._voice.file);
     let n = 0;
     this._typeEvent = this.scene.time.addEvent({
       delay: per, repeat: chars.length - 1,
@@ -105,6 +115,8 @@ export class StoryOverlay {
     if (this.done || !this._typingDone) return;
     this.done = true;
     this._typeEvent?.remove();
+    audio.stopVoice(); // 跳过/继续后不再念（防止淡出期间台词继续）
+
     this.scene.tweens.add({
       targets: this.container, alpha: 0, duration: 350,
       onComplete: () => { this.destroy(); this.onContinue?.(); },
@@ -115,6 +127,7 @@ export class StoryOverlay {
   destroy() {
     this._typeEvent?.remove();
     this._typeEvent = null;
+    audio.stopVoice();
     this.container?.destroy();
     this.container = null;
   }

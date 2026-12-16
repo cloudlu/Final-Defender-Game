@@ -1,0 +1,106 @@
+{
+  "_doc": "章节过场旁白（v9.61）。由 client/tools/gen-voice.mjs 生成；文件在 client/public/voice/story/。改文案后重跑脚本即可。",
+  "voice": "zh-CN-YunjianNeural",
+  "chapters": {
+    "1": {
+      "file": "/voice/story/ch01.mp3",
+      "duration": 9.62,
+      "chars": 38
+    },
+    "2": {
+      "file": "/voice/story/ch02.mp3",
+      "duration": 9.24,
+      "chars": 38
+    },
+    "3": {
+      "file": "/voice/story/ch03.mp3",
+      "duration": 9.1,
+      "chars": 40
+    },
+    "4": {
+      "file": "/voice/story/ch04.mp3",
+      "duration": 8.98,
+      "chars": 38
+    },
+    "5": {
+      "file": "/voice/story/ch05.mp3",
+      "duration": 7.54,
+      "chars": 33
+    },
+    "6": {
+      "file": "/voice/story/ch06.mp3",
+      "duration": 6.53,
+      "chars": 26
+    },
+    "7": {
+      "file": "/voice/story/ch07.mp3",
+      "duration": 9.65,
+      "chars": 40
+    },
+    "8": {
+      "file": "/voice/story/ch08.mp3",
+      "duration": 8.62,
+      "chars": 36
+    },
+    "9": {
+      "file": "/voice/story/ch09.mp3",
+      "duration": 9.31,
+      "chars": 42
+    },
+    "10": {
+      "file": "/voice/story/ch10.mp3",
+      "duration": 11.4,
+      "chars": 47
+    },
+    "11": {
+      "file": "/voice/story/ch11.mp3",
+      "duration": 9.82,
+      "chars": 39
+    },
+    "12": {
+      "file": "/voice/story/ch12.mp3",
+      "duration": 7.66,
+      "chars": 29
+    },
+    "13": {
+      "file": "/voice/story/ch13.mp3",
+      "duration": 7.92,
+      "chars": 33
+    },
+    "14": {
+      "file": "/voice/story/ch14.mp3",
+      "duration": 8.98,
+      "chars": 39
+    },
+    "15": {
+      "file": "/voice/story/ch15.mp3",
+      "duration": 7.63,
+      "chars": 29
+    },
+    "16": {
+      "file": "/voice/story/ch16.mp3",
+      "duration": 8.45,
+      "chars": 36
+    },
+    "17": {
+      "file": "/voice/story/ch17.mp3",
+      "duration": 8.71,
+      "chars": 35
+    },
+    "18": {
+      "file": "/voice/story/ch18.mp3",
+      "duration": 7.75,
+      "chars": 34
+    },
+    "19": {
+      "file": "/voice/story/ch19.mp3",
+      "duration": 7.75,
+      "chars": 32
+    },
+    "20": {
+      "file": "/voice/story/ch20.mp3",
+      "duration": 9.91,
+      "chars": 42
+    }
+  }
+}

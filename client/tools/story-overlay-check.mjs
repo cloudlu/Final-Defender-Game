@@ -125,4 +125,59 @@ await page.screenshot({ path: file });
 console.log('shot', file);
 
 console.log('errors', errors.length, JSON.stringify(errors.slice(0, 10)));
+
+// ===== v9.61 旁白：mp3 能被 Vite 托管 + 真实 decodeAudioData 成功 + 过场真的会念（走 GameScene 同一个 audio 单例）=====
+const voice = await page.evaluate(async () => {
+  // 必须拿 GameScene 正在用的那个单例：Vite 开发态模块 URL 带 ?t=时间戳，裸 import 会得到第二个实例
+  const resUrl = performance.getEntriesByType('resource').map(e => e.name).find(u => /\/src\/ui\/AudioSystem\.js/.test(u));
+  const { audio } = await import(resUrl);
+  const manifest = (await import('/src/data/storyVoice.json')).default;
+  audio.unlock();
+  const g = window.game;
+  g.hasFocus = true; g.loop.focus(); g.loop.resume();
+  const ctx = audio._ensure();
+  try { await ctx.resume(); } catch { /* 忽略 */ }
+  const first = await audio.loadVoice('story:1', manifest.chapters[1].file).catch((e) => ({ err: e.message }));
+  const decoded = first && first.buffer ? Math.round(first.duration * 100) / 100 : first;
+
+  // 走真实路径：先开 BGM，再建一个带 chapterId 的 StoryOverlay，flush 入场 tween → _startTyping → narrate
+  const gs = g.scene.getScene('GameScene');
+  const { StoryOverlay } = await import(performance.getEntriesByType('resource').map(e => e.name).find(u => /\/src\/ui\/StoryOverlay\.js/.test(u)));
+  audio.startBgm(1);
+  const ov = new StoryOverlay(gs, {
+    levelId: 'S1-10', text: '【跨海大桥】跨海大桥收复。低级僵尸源源不断。', title: '跨海大桥', chapter: '第 1 章', chapterId: 1, index: 1, total: 20,
+  }, () => {});
+  // 入场 tween：黑幕淡入 → 标题 → 打字。headless 下 Phaser TweenManager 用 Date.now() 不走，
+  // 按游戏自己的 headlessStep 方式手动跑 tween.update(dt)（同 fx-level-check）。
+  const tweenStep = (dt) => {
+    const tm = gs.tweens; if (tm.processing) return;
+    const list = tm.tweens, done = [];
+    tm.processing = true;
+    try { for (let i = 0; i < list.length; i++) if (list[i].update(dt)) done.push(list[i]); }
+    finally { tm.processing = false; }
+    for (const tw of done) { const i = list.indexOf(tw); if (i > -1 && (tw.isPendingRemove() || tw.isDestroyed())) { list.splice(i, 1); tw.destroy(); } }
+  };
+  for (let f = 0; f < 120 && !ov._typeEvent; f++) tweenStep(1000 / 30); // 400ms+350ms 入场
+  await new Promise(r => setTimeout(r, 300)); // narrate 是 async（首次 load 已缓存，这里等 microtask）
+  const typing = {
+    typingStarted: !!ov._typeEvent, voiceFile: ov._voice?.file, delay: ov._typeEvent?.delay,
+    active: audio._activeVoices.length, ducked: audio._bgmDucked, bgm: Math.round((audio._bgmGain?.gain.value || 0) * 100) / 100,
+  };
+  ov.continue_ && (ov._typingDone = true, ov.continue_());
+  const afterContinue = { active: audio._activeVoices.length, ducked: audio._bgmDucked };
+
+  const sizes = {};
+  for (const id of [1, 10, 20]) {
+    const r = await fetch(manifest.chapters[id].file, { method: 'HEAD' }).catch(() => null);
+    sizes[id] = r ? r.status : 'fetch-fail';
+  }
+  audio.stopVoice(); audio.stopBgm();
+  return {
+    ctxState: ctx.state,
+    decoded, manifestDuration: manifest.chapters[1].duration,
+    typing, afterContinue, headStatus: sizes,
+    voiceBtn: gs.hud?.voiceBtnText?.text,
+  };
+});
+console.log('voice', JSON.stringify(voice));
 await browser.close();

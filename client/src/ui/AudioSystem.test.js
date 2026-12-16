@@ -28,9 +28,20 @@ function installCtx() {
       ctx.__gains.push(g);
       return g;
     },
-    createBufferSource() { const s = { buffer: null, connect: () => s, start: () => s }; tones.push({ noise: true, __o: s }); return s; },
+    createBufferSource() {
+      const s = {
+        buffer: null, onended: null, started: false, stopped: false,
+        playbackRate: { value: 1 },
+        connect: (t) => t,
+        start() { s.started = true; },
+        stop() { s.stopped = true; },
+      };
+      tones.push({ noise: true, __o: s });
+      return s;
+    },
     createBuffer() { return { getChannelData: () => new Float32Array(100) }; },
-    createBiquadFilter() { const f = { type: '', frequency: { value: 0 }, connect: () => f }; return f; },
+    createBiquadFilter() { const f = { type: '', frequency: { value: 0 }, Q: { value: 0 }, connect: () => f }; return f; },
+    decodeAudioData: async () => ({ duration: 2 }),
   };
   globalThis.window = globalThis.window || {};
   globalThis.window.AudioContext = function () { return ctx; };
@@ -215,5 +226,114 @@ describe('AudioSystem 章节主题 BGM（v9.25）', () => {
     installCtx();
     const a = new AudioSystem();
     expect(() => a.stopBgm()).not.toThrow();
+  });
+});
+
+describe('AudioSystem 人声与旁白（v9.61）', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] }); installCtx(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); delete globalThis.window?.localStorage; });
+  it('旁白走人声总线；播放时 BGM 压到 0.35，停止后恢复', () => {
+    const { ctx } = installCtx();
+    const a = new AudioSystem();
+    a.startBgm(1);
+    a._voiceCache.set('story:1', { buffer: {}, duration: 9 });
+    const h = a.playVoice('story:1', { volume: 0.9 });
+    expect(h.duration).toBe(9);
+    expect(a._voiceGain.connects).toContain(ctx.destination); // 人声有独立总线
+    expect(a._bgmGain.__rampTo).toBe(0.35);                    // 压低 BGM，别盖住台词
+    h.stop();
+    expect(a._bgmGain.__rampTo).toBe(1);
+    expect(a._activeVoices.length).toBe(0);
+  });
+
+  it('并发上限 3：第 4 条抢掉最旧的（AOE 命中不会叠成一片）', () => {
+    installCtx();
+    const a = new AudioSystem();
+    a._voiceCache.set('k', { buffer: {}, duration: 5 });
+    const hs = [1, 2, 3, 4].map(() => a.playVoice('k'));
+    expect(a._activeVoices.length).toBe(3);
+    expect(hs[0].src.stopped).toBe(true);
+    expect(a._activeVoices.includes(hs[0])).toBe(false);
+  });
+
+  it('语音开关关闭：返回 null；正在播的立即停（总开关也停人声）', () => {
+    installCtx();
+    const a = new AudioSystem();
+    a._voiceCache.set('k', { buffer: {}, duration: 5 });
+    const h = a.playVoice('k');
+    expect(h).toBeTruthy();
+    a.setVoiceEnabled(false);
+    expect(a._activeVoices.length).toBe(0);
+    expect(a.playVoice('k')).toBeNull();
+    a.setVoiceEnabled(true);
+    a.playVoice('k');
+    a.setEnabled(false);
+    expect(a._activeVoices.length).toBe(0);
+  });
+
+  it('语音开关持久化到 localStorage（纯听觉偏好，不进存档）', () => {
+    installCtx();
+    const store = {};
+    globalThis.window.localStorage = {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = v; },
+    };
+    const a = new AudioSystem();
+    expect(a.voiceEnabled).toBe(true); // 默认开
+    a.setVoiceEnabled(false);
+    expect(store.lastline_voice).toBe('0');
+    expect(new AudioSystem().voiceEnabled).toBe(false); // 重开游戏仍然关
+  });
+
+  it('narrate 首次 fetch 并解码，第二次命中缓存；加载失败静默返回 null', async () => {
+    installCtx();
+    const a = new AudioSystem();
+    const f = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+    vi.stubGlobal('fetch', f);
+    const h = await a.narrate(3, '/voice/story/ch03.mp3');
+    expect(h.key).toBe('story:3');
+    expect(f).toHaveBeenCalledTimes(1);
+    await a.narrate(3, '/voice/story/ch03.mp3');
+    expect(f).toHaveBeenCalledTimes(1); // 缓存命中不重复下载
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await a.narrate(4, '/voice/story/nope.mp3')).toBeNull(); // 无配音也要能看剧情
+    warn.mockRestore();
+  });
+
+  it('受击/击倒拟声有节流（150/160ms）+ 受击 35% 随机省略，音高按体型下调', () => {
+    const { tones } = installCtx();
+    const a = new AudioSystem();
+    const oscCount = () => tones.filter(t => !t.noise).length;
+
+    a.enemyHurt(); a.enemyHurt(); a.enemyHurt(); // 连发三次：150ms 内只可能响一次
+    expect(oscCount()).toBeLessThanOrEqual(1);
+    vi.advanceTimersByTime(160);
+    a.enemyHurt();
+    expect(oscCount()).toBeLessThanOrEqual(2);
+
+    const before = oscCount();
+    a.enemyDown(); a.enemyDown();
+    expect(oscCount()).toBe(before + 1); // 击倒无随机省略：必响，但 160ms 内只一次
+    vi.advanceTimersByTime(200);
+    a.enemyDown(0.55);
+    expect(oscCount()).toBe(before + 2);
+
+    const freqs = tones.filter(t => !t.noise).map(t => t.freq);
+    expect(Math.min(...freqs)).toBeLessThanOrEqual(70); // BOSS 体型基频明显更低
+  });
+
+  it('enemyHurt 随机省略：Math.random < 0.35 时不出声（受击是点缀）', () => {
+    const { tones } = installCtx();
+    const a = new AudioSystem();
+    const rnd = vi.spyOn(Math, 'random');
+    rnd.mockReturnValue(0.1); // < 0.35 → 省略
+    a.enemyHurt();
+    expect(tones.filter(t => !t.noise).length).toBe(0);
+    vi.advanceTimersByTime(200);
+    rnd.mockReturnValue(0.9); // ≥ 0.35 → 出声
+    a.enemyHurt();
+    expect(tones.filter(t => !t.noise).length).toBe(1);
   });
 });

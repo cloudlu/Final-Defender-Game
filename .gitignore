@@ -54,3 +54,8 @@ coverage/
 
 # ===== 实机截图（client/tools/*-check.mjs 默认输出）=====
 Temp/
+
+# ===== 配音生成副产物（v9.61）=====
+# client/public/voice/story/*.mp3 是运行时资产（入库，约 1MB）。gen-voice.mjs 的 .vtt 字幕写系统临时目录
+# 且用完即删；这里兜底防将来有人把字幕直接写进 public/（vite build 会把它一起拷进 dist）。
+client/public/voice/**/*.vtt

@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { StoryOverlay } from './StoryOverlay.js';
 import { StoryPanel } from './StoryPanel.js';
 import { StoryLog } from '../engine/StoryLog.js';
+import { audio } from './AudioSystem.js';
 
 /** 最小 mock scene：记录 tween/time 事件，可控触发 */
 function makeScene() {
@@ -124,6 +125,45 @@ describe('StoryOverlay', () => {
     expect(so.bodyText.style.wordWrap.useAdvancedWrap).toBe(true);
     expect(so.bodyText.style.wordWrap.width).toBe(540 - 90);
     expect(so.bodyText.style.align).toBe('center'); // 必须在样式外层；wordWrap.align 不被读取
+  });
+
+  // v9.61 旁白：打字节奏跟随语音时长，跳过/继续/销毁时停人声
+  it('无旁白：1.6s 打完；有旁白：打字总时长跟随语音（不再文字先闪完、声音还在念）', () => {
+    const { scene, tweens, events } = makeScene();
+    const so = new StoryOverlay(scene, entry, vi.fn()); // chapterId 缺省 → 无旁白
+    flush(tweens);
+    const plain = events[0].delay * (events[0].repeat + 1);
+    expect(plain).toBeGreaterThan(1400);
+    expect(plain).toBeLessThanOrEqual(1700);
+
+    const { scene: s2, tweens: t2, events: e2 } = makeScene();
+    // 第 10 章原文 47 字、旁白约 10s：打字必须跟着语音走
+    const sv = new StoryOverlay(s2, { ...entry, chapterId: 10, text: '【混沌之眼】' + '长'.repeat(46) }, vi.fn());
+    expect(sv._voiceDur).toBeGreaterThan(5);
+    flush(t2);
+    const total = e2[0].delay * (e2[0].repeat + 1);
+    expect(total).toBeGreaterThan(plain * 3); // 明显慢于纯文字
+    expect(e2[0].delay).toBeLessThanOrEqual(400); // 但别慢成 PPT
+    expect(audio._activeVoices.length).toBe(0); // 测试环境没有 AudioContext：静默不炸
+  });
+
+  it('跳过打字不停语音；点继续/销毁时停语音并恢复 BGM', () => {
+    const { scene, tweens, events } = makeScene();
+    const so = new StoryOverlay(scene, { ...entry, chapterId: 1 }, vi.fn());
+    flush(tweens);
+    events[0].callback();
+    const stop = vi.spyOn(audio, 'stopVoice');
+    so.container.list[0].handlers.pointerdown[0](); // 跳过打字：显示全文，语音继续
+    expect(stop).not.toHaveBeenCalled();
+    so.container.list[0].handlers.pointerdown[0](); // 继续 → 淡出开始前就停人声
+    flush(tweens);                                  // 淡出结束 → destroy 再兜底一次（幂等）
+    expect(stop.mock.calls.length).toBeGreaterThanOrEqual(1);
+    expect(audio._activeVoices.length).toBe(0);
+    const so2 = new StoryOverlay(scene, { ...entry, chapterId: 1 }, vi.fn());
+    const n = stop.mock.calls.length;
+    so2.destroy();
+    expect(stop.mock.calls.length).toBe(n + 1);
+    stop.mockRestore();
   });
 });
 

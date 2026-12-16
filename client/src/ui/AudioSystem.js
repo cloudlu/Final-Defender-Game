@@ -2,6 +2,15 @@
  * AudioSystem: WebAudio 程序化音效合成（零素材文件）。
  * 单例。所有音效由振荡器+噪声+包络合成，音量统一控制，支持开关。
  */
+/** 语音开关：纯听觉偏好，照 FxSettings 模式存 localStorage（不进存档） */
+const VOICE_PREF_KEY = 'lastline_voice';
+const readVoicePref = () => {
+  try { return (globalThis.localStorage ?? globalThis.window?.localStorage)?.getItem(VOICE_PREF_KEY) !== '0'; } catch { return true; }
+};
+const writeVoicePref = (on) => {
+  try { (globalThis.localStorage ?? globalThis.window?.localStorage)?.setItem(VOICE_PREF_KEY, on ? '1' : '0'); } catch { /* 隐私模式 */ }
+};
+
 export class AudioSystem {
   constructor() {
     this.ctx = null; // 懒初始化（首次用户交互后）
@@ -9,6 +18,15 @@ export class AudioSystem {
     this.volume = 0.35;
     this._lastPlay = {}; // 节流
     this._bgmGain = null; // BGM 总线（startBgm 建 / stopBgm 淡出断开）
+
+    // v9.61 人声：预生成旁白走采样通道，战斗拟声走合成。独立总线便于单独调音量/独立开关
+    this.voiceEnabled = readVoicePref();
+    this.voiceVolume = 1;
+    this._voiceGain = null;      // 人声总线
+    this._voiceCache = new Map(); // key → { buffer, duration }
+    this._voiceLoading = new Map(); // key → Promise（并发去重）
+    this._activeVoices = [];     // 正在播的采样（并发上限 3）
+    this._bgmDucked = false;
   }
 
   _ensure() {
@@ -74,6 +92,31 @@ export class AudioSystem {
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
     src.connect(filter).connect(gain).connect(bus || ctx.destination);
     src.start(t0);
+  }
+
+  /**
+   * 人声式拟声（v9.61）：锯齿波经两个带通滤波器（≈第一/第二共振峰）+ 下滑音高 + 气息噪声。
+   * 用途：敌人受击/击倒、先锋官挨打——这些每秒可能出现多次，用采样会糊成一片，也做不出变调。
+   */
+  _formant({ base = 150, end = 80, duration = 0.16, volume = 0.2, f1 = 700, f2 = 1150, breath = 0.6 }) {
+    if (!this.enabled) return;
+    const ctx = this._ensure();
+    if (!ctx || ctx.state !== 'running') return;
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(base, t0);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, end), t0 + duration);
+    const bp1 = ctx.createBiquadFilter(); bp1.type = 'bandpass'; bp1.frequency.value = f1; bp1.Q.value = 6;
+    const bp2 = ctx.createBiquadFilter(); bp2.type = 'bandpass'; bp2.frequency.value = f2; bp2.Q.value = 8;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(volume * this.volume, t0 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
+    osc.connect(bp1).connect(bp2).connect(gain).connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + duration + 0.02);
+    if (breath > 0) this._noise({ duration: duration * 0.8, volume: volume * breath * 0.5, filterFreq: f2 });
   }
 
   // ==================== 弹道音效（v9.25 按弹种分色） ====================
@@ -217,6 +260,136 @@ export class AudioSystem {
     });
   }
 
+  // ==================== 战斗拟声（v9.61：受击/击倒/先锋官挨打） ====================
+
+  /** 敌人受击：短促"呃"（音高按体型微调 + 随机抖动；35% 概率不出声——受击是点缀不是节拍器，连发时才不像机关枪） */
+  enemyHurt(pitch = 1) {
+    if (!this._throttle('enemyHurt', 150)) return;
+    if (Math.random() < 0.35) return;
+    const base = 130 * pitch * (0.9 + Math.random() * 0.2);
+    this._formant({ base, end: base * 0.55, duration: 0.14, volume: 0.17, f1: 620, f2: 1050 });
+  }
+
+  /** 敌人击倒：更低更长的一声闷叫 + 倒地气息 */
+  enemyDown(pitch = 1) {
+    if (!this._throttle('enemyDown', 160)) return;
+    const base = 115 * pitch * (0.92 + Math.random() * 0.16);
+    this._formant({ base, end: base * 0.4, duration: 0.34, volume: 0.2, f1: 480, f2: 900, breath: 1.2 });
+  }
+
+  /** 先锋官挨打（城墙被撞/BOSS 远程）：更亮更短的一声，低频撞墙声由 wallHit() 负责 */
+  playerHurt() {
+    if (!this._throttle('playerHurt', 500)) return;
+    this._formant({ base: 190, end: 118, duration: 0.12, volume: 0.22, f1: 800, f2: 1450, breath: 0.4 });
+  }
+
+  // ==================== 人声采样（v9.61 过场旁白） ====================
+
+  /** 人声总线（懒建）：独立 gain，便于单独调音量/整批停止 */
+  _voiceBus(ctx) {
+    if (!this._voiceGain) {
+      this._voiceGain = ctx.createGain();
+      this._voiceGain.gain.value = this.voiceVolume;
+      this._voiceGain.connect(ctx.destination);
+    }
+    return this._voiceGain;
+  }
+
+  /** 旁白播放期间压低 BGM（否则枪声+BGM 盖住台词）；没有 BGM 时静默跳过 */
+  _duckBgm(on) {
+    if (this._bgmDucked === on) return;
+    this._bgmDucked = on;
+    const bus = this._bgmGain;
+    if (!bus || !this.ctx) return;
+    try {
+      const t = this.ctx.currentTime;
+      bus.gain.cancelScheduledValues(t);
+      bus.gain.setValueAtTime(bus.gain.value, t);
+      bus.gain.linearRampToValueAtTime(on ? 0.35 : 1, t + (on ? 0.15 : 0.4));
+    } catch { /* ctx 已关闭 */ }
+  }
+
+  /** 预加载一条人声（fetch → decodeAudioData 缓存；并发调用共享同一个 Promise） */
+  loadVoice(key, url) {
+    if (this._voiceCache.has(key)) return Promise.resolve(this._voiceCache.get(key));
+    if (this._voiceLoading.has(key)) return this._voiceLoading.get(key);
+    const ctx = this._ensure();
+    if (!ctx || !url || typeof fetch !== 'function') return Promise.resolve(null);
+    const p = (async () => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`voice ${key}: HTTP ${res.status}`);
+      const buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+      const rec = { buffer, duration: buffer.duration };
+      this._voiceCache.set(key, rec);
+      return rec;
+    })().finally(() => this._voiceLoading.delete(key));
+    this._voiceLoading.set(key, p);
+    return p;
+  }
+
+  /**
+   * 播放已缓存的人声。并发上限 3：超了抢最旧的（一次 AOE 命中不能叠十几条人声）。
+   * @returns {{ key: string, duration: number, stop: () => void } | null}
+   */
+  playVoice(key, { volume = 1, rate = 1 } = {}) {
+    if (!this.enabled || !this.voiceEnabled) return null;
+    const rec = this._voiceCache.get(key);
+    if (!rec) return null;
+    const ctx = this._ensure();
+    if (!ctx || ctx.state !== 'running') return null;
+    while (this._activeVoices.length >= 3) this._activeVoices[0].stop();
+
+    const src = ctx.createBufferSource();
+    src.buffer = rec.buffer;
+    if (src.playbackRate) src.playbackRate.value = rate;
+    const gain = ctx.createGain();
+    gain.gain.value = volume * this.voiceVolume;
+    src.connect(gain).connect(this._voiceBus(ctx));
+
+    const handle = {
+      key, src, duration: rec.duration / rate,
+      stop: () => {
+        try { src.onended = null; src.stop(); } catch { /* 已结束 */ }
+        this._releaseVoice(handle);
+      },
+    };
+    src.onended = () => this._releaseVoice(handle);
+    this._activeVoices.push(handle);
+    this._duckBgm(true);
+    src.start();
+    return handle;
+  }
+
+  _releaseVoice(handle) {
+    const i = this._activeVoices.indexOf(handle);
+    if (i >= 0) this._activeVoices.splice(i, 1);
+    if (!this._activeVoices.length) this._duckBgm(false);
+  }
+
+  /** 章节过场旁白：加载后播放；失败静默（无配音也要能看剧情） */
+  async narrate(chapterId, url) {
+    if (!this.enabled || !this.voiceEnabled || !url) return null;
+    try {
+      await this.loadVoice(`story:${chapterId}`, url);
+      return this.playVoice(`story:${chapterId}`, { volume: 0.9 });
+    } catch (e) {
+      console.warn('[语音] 旁白加载失败:', e?.message || e);
+      return null;
+    }
+  }
+
+  /** 停掉全部人声并恢复 BGM（过场跳过/关闭时调用） */
+  stopVoice() {
+    for (const h of [...this._activeVoices]) h.stop();
+    this._duckBgm(false);
+  }
+
+  setVoiceEnabled(on) {
+    this.voiceEnabled = !!on;
+    writeVoicePref(this.voiceEnabled);
+    if (!on) this.stopVoice();
+  }
+
   // ==================== BGM（v9.25 程序化多轨：按章节风格 + BOSS 分层） ====================
 
   /**
@@ -355,7 +528,10 @@ export class AudioSystem {
 
   setEnabled(on) {
     this.enabled = on;
-    if (!on) this.stopBgm();
+    if (!on) {
+      this.stopBgm();
+      this.stopVoice(); // 人声也一起停（否则总开关关掉后旁白还在念）
+    }
   }
 }
 

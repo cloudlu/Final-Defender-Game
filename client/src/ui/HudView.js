@@ -29,9 +29,9 @@ export class HudView {
     this.waveText = this.scene.add.text(200, 8, '', { fontSize: '14px', fill: '#00ccff', fontFamily: FONT_ROUND, fontStyle: 'bold' }).setDepth(101);
     this.scoreText = this.scene.add.text(290, 8, '', { fontSize: '14px', fill: '#88ff88', fontFamily: FONT_ROUND, fontStyle: 'bold' }).setDepth(101);
 
-    // 控制按钮组（顶栏内，右侧等距 32px 排列）：⏸ ✨ 倍速 🔊（v9.54 加入特效档位后重排）
+    // 控制按钮组（顶栏内，右侧等距 32px 排列）：⏸ ✨ 倍速 🔊 🗣️（v9.61 加入语音开关后重排）
     const ctrlY = 16;
-    const BX = { pause: GAME_WIDTH - 128, fx: GAME_WIDTH - 96, speed: GAME_WIDTH - 64, sound: GAME_WIDTH - 32 };
+    const BX = { pause: GAME_WIDTH - 160, fx: GAME_WIDTH - 128, speed: GAME_WIDTH - 96, sound: GAME_WIDTH - 64, voice: GAME_WIDTH - 32 };
     this.pauseBtn = this.scene.add.circle(BX.pause, ctrlY, 13, 0x2a3a5a).setDepth(101);
     this.pauseBtn.setStrokeStyle(1, 0x556688);
     this.pauseBtnText = this.scene.add.text(BX.pause, ctrlY, '⏸', { fontSize: '11px' }).setOrigin(0.5).setDepth(102);
@@ -89,6 +89,18 @@ export class HudView {
       this.soundBtn.setFillStyle(this.soundOn ? 0x336655 : 0x555555);
     });
     audioSystem.startBgm();
+
+    // v9.61 语音开关（旁白 + 拟声）：独立于音效总开关，持久化 localStorage.lastline_voice
+    this.voiceBtn = this.scene.add.circle(BX.voice, ctrlY, 13, audioSystem.voiceEnabled ? 0x6a4a2a : 0x555555).setDepth(101);
+    this.voiceBtn.setStrokeStyle(1, 0xaa8855);
+    this.voiceBtnText = this.scene.add.text(BX.voice, ctrlY, audioSystem.voiceEnabled ? '🗣️' : '🤐', { fontSize: '10px' }).setOrigin(0.5).setDepth(102);
+    this.voiceBtn.setInteractive({ useHandCursor: true });
+    this.voiceBtn.on('pointerdown', (p) => {
+      p.event.stopPropagation();
+      audioSystem.setVoiceEnabled(!audioSystem.voiceEnabled);
+      this.voiceBtnText.setText(audioSystem.voiceEnabled ? '🗣️' : '🤐');
+      this.voiceBtn.setFillStyle(audioSystem.voiceEnabled ? 0x6a4a2a : 0x555555);
+    });
 
     // 墙血条（贴墙下方）
     const wallY = GRID.OFFSET_Y + s.wallRow * GRID.CELL_SIZE;

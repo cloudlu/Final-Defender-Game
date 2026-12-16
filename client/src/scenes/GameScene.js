@@ -391,6 +391,7 @@ export class GameScene extends Phaser.Scene {
           text: story,
           title: StoryLog.extractTitle(story) || this.levelRuntime.name,
           chapter: chap ? `第 ${chap.id} 章 · ${chap.name}` : '',
+          chapterId: chap?.id ?? null, // v9.61 旁白按章节 id 查 storyVoice.json
           index: idx + 1, total: entries.length,
         }, () => {
           log.markSeen(this.levelRuntime.levelId);
@@ -872,6 +873,9 @@ export class GameScene extends Phaser.Scene {
           if (ev.instakill) break; // 秒杀有自己的 ☠ 标签 + deathPoof + explode 音（见 instantKill 分支）
           if (isCrit || isKill) audio.crit();
           else audio.hit();
+          // v9.61 拟声：击倒 / 受击（内部有 90~160ms 节流，AOE 同时命中多个不会叠成一片）
+          if (isKill) audio.enemyDown(ev.target?.isBoss ? 0.55 : 1);
+          else audio.enemyHurt(ev.target?.isBoss ? 0.6 : 1);
           break;
         }
         case 'rage': {
@@ -1086,6 +1090,7 @@ export class GameScene extends Phaser.Scene {
           this.effects.wallHit(x, wallY, ev.damage);
           this.effects.floatingText(x, wallY - 18, `-${ev.damage}`, '#ff4444', 13);
           audio.wallHit();
+          audio.playerHurt(); // v9.61 先锋官挨打（500ms 节流；正向反馈"墙在被打"）
           break;
         }
         case 'bossSpawn': {
