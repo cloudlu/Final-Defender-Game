@@ -5,6 +5,7 @@ import { RefreshSystem } from '../engine/RefreshSystem.js';
 // 用最小 mock scene 走通"刷新"分支：按钮重绘 / 钻石刷新 / 答题对错两条路径 / DOM 清理
 
 function makeScene() {
+  const texts = [];
   const mkObj = () => {
     const o = {};
     for (const m of ['setOrigin', 'setDepth', 'setVisible', 'setAlpha', 'setScale', 'setStrokeStyle', 'setFillStyle', 'setSize', 'setInteractive', 'setPosition', 'on', 'add', 'setText', 'setColor', 'removeAll']) o[m] = vi.fn(() => o);
@@ -13,8 +14,12 @@ function makeScene() {
     return o;
   };
   const scene = {
+    texts,
     cameras: { main: { width: 540, height: 960 } },
-    add: { text: () => mkObj(), rectangle: () => mkObj(), container: () => mkObj(), circle: () => mkObj(), graphics: () => mkObj() },
+    add: {
+      text: (_x, _y, str, style) => { const o = mkObj(); o.text = str; o.style = style; texts.push({ str, style }); return o; },
+      rectangle: () => mkObj(), container: () => mkObj(), circle: () => mkObj(), graphics: () => mkObj(),
+    },
     tweens: { add: vi.fn() },
     game: { canvas: null, config: { width: 540 } },
   };
@@ -184,5 +189,18 @@ describe('UpgradeOverlay 刷新分支', () => {
     ov.hide();
     expect(inputs[0].removed).toBe(true);
     expect(ov.quizLayer).toBeNull();
+  });
+
+  // v9.59 实机截图抓到：技能卡描述（中文无空格）跑出卡片右缘——Phaser 基础 wordWrap 只在空格处断行
+  it('卡片描述启用 useAdvancedWrap（中文按字断行，不溢出卡片）', () => {
+    installDom();
+    const scene = makeScene();
+    const ov = new UpgradeOverlay(scene, vi.fn(), makeCap());
+    const desc = '旋风强风收退，拉开距离（升级击退+0.3/级）';
+    ov.show([{ kind: 'skill', id: 'cyclone', name: '旋风加农', icon: '🌪️', rarity: 'rare', description: desc }]);
+    const hit = scene.texts.find(t => t.str === desc);
+    expect(hit).toBeTruthy();
+    expect(hit.style.wordWrap.useAdvancedWrap).toBe(true);
+    expect(hit.style.wordWrap.width).toBe(150 - 24); // 卡片宽 150，左右各留 12
   });
 });

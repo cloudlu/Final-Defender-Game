@@ -273,6 +273,45 @@ describe('GameScene 无尽接线', () => {
   });
 });
 
+/** v9.59 玩家："每关提示应该和技能选择一样弹出，最高优先级，玩家点击确认后才弹出技能选择" */
+describe('GameScene 关卡简报阻塞（v9.59）', () => {
+  function setup() {
+    const ctx = makeCtx();
+    const s = attach(GameScene, ctx);
+    s.isEndless = false;
+    s.chapterManager = { chapterOf: () => ({ id: 1, name: 'x', sub: 'y' }) };
+    s.globalUpgradeSystem = { save: {} };
+    s.state = { gameOver: false, pendingLevelUp: false, update: vi.fn(() => ({ type: 'none' })) };
+    s.upgradeOverlay = { isVisible: () => false, show: vi.fn() };
+    s._showBriefing({ levelId: 'S1-01', name: 'n', brief: 'b', totalWaves: 5 });
+    return { ctx, s };
+  }
+
+  it('简报开着 = 阻塞层：update 不推进战斗、战场点击被判为覆盖层', () => {
+    const { s } = setup();
+    expect(s._briefingOpen).toBe(true);
+    expect(s._anyOverlayVisible()).toBe(true);
+    s.update(0, 16);
+    expect(s.state.update).not.toHaveBeenCalled();
+    expect(s.state.pendingLevelUp).toBe(false);
+  });
+
+  it('点"开始战斗"才解除阻塞，并立刻弹首次三选一（不再有 2.6s 定时器）', () => {
+    const { s } = setup();
+    const btn = s.briefingContainer.list.find(o => o.__h && o.__h.length > 0);
+    expect(btn).toBeTruthy();
+    btn.__h[0]();
+    expect(s._briefingOpen).toBe(false);
+    expect(s.briefingContainer).toBeNull();
+    expect(s.state.pendingLevelUp).toBe(true);
+    expect(s._anyOverlayVisible()).toBe(false);
+    // 幂等：再点一次不炸、不重复改状态
+    s.state.pendingLevelUp = false;
+    expect(() => s._closeBriefing()).not.toThrow();
+    expect(s.state.pendingLevelUp).toBe(false);
+  });
+});
+
 describe('MenuScene 无尽入口', () => {
   function setup(cleared, endless) {
     const ctx = makeCtx();

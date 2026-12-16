@@ -181,11 +181,11 @@ export class GameScene extends Phaser.Scene {
       }
     }, refreshCap);
 
+    this._briefingOpen = false;
     this._showBriefing(this.levelRuntime);
     this._createMercSprites();
     this.bindInput();
-    // 原版开局节奏：进关立即首次三选一（抢节奏）
-    this.time.delayedCall(2600, () => { this.state.pendingLevelUp = true; });
+    // 首次三选一由简报"开始战斗"触发（v9.59：此前 2.6s 定时器会在玩家读提示时抢屏）
     // 通关结算两阶段标志：发奖（一次性副作用）/ 面板（可重试），分开以支持自愈重试不重复发奖
     this._clearedRewarded = false;
     this._clearedHandled = false;
@@ -217,13 +217,21 @@ export class GameScene extends Phaser.Scene {
     this._remoteSave?.(this.globalUpgradeSystem.save);
   }
 
-  /** 关卡任务简报（章节 + 关名 + 1-2 句 + 敌情应对策略，7 秒后淡出） */
+  /**
+   * 关卡简报（阻塞弹层）：章节 + 关名 + 一句 + 敌情应对策略。
+   * v9.59 玩家："每关提示应该和技能选择一样弹出，最高优先级，玩家点击确认后才弹出技能选择"。
+   * 此前是非阻塞提示条（7s 自动淡出），战斗在下面照常开跑，玩家边打边读；现在 `_briefingOpen` 期间
+   * update() 直接 return（倒计时/出怪/结算全停）+ 战场点击不施放技能，点"▶ 开始战斗"后才继续，
+   * 并立即弹首次三选一（原来是 2.6s 定时器，会在读提示时抢屏）。
+   */
   _showBriefing(level) {
-    const { width } = this.cameras.main;
+    const { width, height } = this.cameras.main;
     const c = this.add.container(0, 0).setDepth(450);
+    // 半透明遮罩：告诉玩家"战斗还没开始"，同时吞掉落到战场上的点击
+    c.add(this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.55).setInteractive());
     // v9.58 敌情应对策略（CounterHint 纯逻辑）：根据本关敌人弱点/抗性/行为推荐技能选择
     const hints = this.isEndless ? [] : buildCounterHints(level);
-    // 面板高度随策略行数变化（原固定 96 高 y=52~148）；临时覆盖层，出怪前已淡出大半。
+    // 面板高度随策略行数变化；临时覆盖层，出怪前已淡出大半。
     // 布局：tag 列固定 76px（左对齐整齐），文本从 x=112 起；可用宽 = 面板右缘 520 - 112 - 12 = 396px。
     // 中文无空格 Phaser wordWrap 不会断行（实机 v958-brief-S1-40 抓到超宽 + 行重叠）——文本长度由 CounterHint.MAX_UNITS
     // 保证单行；这里仍按 textUnits 做切行兜底（文案以后改长也不会压到下一行）。
@@ -243,7 +251,8 @@ export class GameScene extends Phaser.Scene {
         first = false;
       }
     }
-    const panelH = 96 + (rows.length ? 16 + (rows.length - 1) * LINE_H + 14 : 0);
+    const rowsH = rows.length ? 16 + (rows.length - 1) * LINE_H + 14 : 0;
+    const panelH = 96 + rowsH + 44; // 底部 44px 给"开始战斗"按钮
     const panelTop = 52;
     c.add(this.add.rectangle(GAME_WIDTH / 2, panelTop + panelH / 2, GAME_WIDTH - 40, panelH, 0x000000, 0.72).setStrokeStyle(2, 0x4488ff));
     const chap = this.chapterManager?.chapterOf(level.levelId);
@@ -256,7 +265,8 @@ export class GameScene extends Phaser.Scene {
       : (chap?.sub || level.brief || ''); // 占位符 brief → 用章节副标题
     c.add(this.add.text(GAME_WIDTH / 2, 108, briefText, {
       fontSize: '12px', fill: '#ddddee', fontFamily: FONT_ROUND,
-      wordWrap: { width: GAME_WIDTH - 100 }, align: 'center',
+      // 同 v9.59 技能卡：中文无空格基础 wordWrap 不断行（当前最长 22 字，一行放得下；防以后写长句溢出面板）
+      wordWrap: { width: GAME_WIDTH - 100, useAdvancedWrap: true }, align: 'center',
     }).setOrigin(0.5));
     // 无尽：显示历史最高纪录（有纪录才显示"再创新高"的暗示）+ 荣誉制/跳关规则
     const best = this.isEndless ? EndlessComposer.getRecord(this.globalUpgradeSystem.save) : 0;
@@ -281,8 +291,28 @@ export class GameScene extends Phaser.Scene {
         fontSize: '11px', fill: '#cfd8e8', fontFamily: FONT_ROUND,
       }).setOrigin(0, 0.5));
     });
-    // 策略需要时间读：淡出从 2.8s 延到 7s（首次三选一 2.6s 弹出会盖住它，选完技能还能对照策略再看一眼）
-    this.tweens.add({ targets: c, alpha: 0, delay: 7000, duration: 500, onComplete: () => c.destroy() });
+    // 确认按钮：点它才开始出怪 + 弹首次三选一
+    const btnY = panelTop + panelH - 24;
+    const btn = this.add.rectangle(GAME_WIDTH / 2, btnY, 168, 32, 0x1f8a4c).setStrokeStyle(2, 0x55dd88)
+      .setInteractive({ useHandCursor: true });
+    c.add(btn);
+    c.add(this.add.text(GAME_WIDTH / 2, btnY, '▶ 开始战斗', {
+      fontSize: '15px', fill: '#ffffff', fontFamily: FONT_ROUND, fontStyle: 'bold',
+    }).setOrigin(0.5));
+    btn.on('pointerdown', () => this._closeBriefing());
+    this._briefingOpen = true;
+    this.briefingContainer = c;
+    this.tweens.add({ targets: c, alpha: { from: 0, to: 1 }, duration: 150 });
+  }
+
+  /** 关闭简报（幂等）：解除阻塞并触发首次技能三选一 */
+  _closeBriefing() {
+    if (!this._briefingOpen) return;
+    this._briefingOpen = false;
+    if (this.briefingContainer) { this.briefingContainer.destroy(); this.briefingContainer = null; }
+    // 吞掉"确认"这一下点击：按钮已销毁，战场监听可能把它当成施放技能
+    this._overlayJustOpenedAt = this.time.now;
+    this.state.pendingLevelUp = true;
   }
 
   _onLevelCleared() {
@@ -613,7 +643,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   _anyOverlayVisible() {
-    return this.upgradeOverlay.isVisible();
+    // v9.59 关卡简报也是阻塞层：开着时战场点击不能施放技能
+    return this.upgradeOverlay.isVisible() || !!this._briefingOpen;
   }
 
   /** 弹层刚打开后的短保护窗：吞掉打开瞬间穿透的点击（防"选卡时误攻击"） */
@@ -624,6 +655,8 @@ export class GameScene extends Phaser.Scene {
 
   update(time, delta) {
     if (this.state.gameOver) { this.showGameOver(); return; }
+    // v9.59 关卡简报阻塞：确认前不出怪、不递减倒计时、不结算（它的 60s 自愈不适用——等玩家读完）
+    if (this._briefingOpen) return;
     // 通关态自愈：levelCleared 已置位但结算面板未出（delayedCall 丢失/Clock 停摆/升级面板抢占）超过 1.5s → 强制结算。
     // levelCleared 会关闭出怪通道（countdown 不再递减），结算是唯一出口，必须幂等可达（v9.4 自愈思路同源）
     if (this.state.levelCleared && !this._clearedHandled) {

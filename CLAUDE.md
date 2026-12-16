@@ -1,7 +1,7 @@
 # 新会话快速上手指南（CLAUDE.md / AGENTS.md 等效文件）
 
 > **目的**：新会话（new session）开始时先读本文，10 分钟内获得全部上下文，避免重踩已修复的坑。
-> 最后更新：v9.53（2026-12-14）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
+> 最后更新：v9.59（2026-12-16）。详细版本历史见 `设计文档.md`（设计决策）与 `开发流程.md`（教训复盘）。
 
 ---
 
@@ -14,9 +14,9 @@
 ```bash
 # 根目录
 npm run dev          # 并发起前后端（前端 :30000 / 后端 :30001）
-npm run test:all      # 提交前一键：lint → client 798 例 → server 22 例（CI 跑的就是这个序列）
+npm run test:all      # 提交前一键：lint → client 876 例 → server 22 例（CI 跑的就是这个序列）
 npm run lint          # eslint，只开 no-undef 等白屏级规则——UI/scene 编辑后必跑（node --check 抓不到悬空引用）
-npm test              # = cd client && npm test（vitest，798 用例，约 5s）
+npm test              # = cd client && npm test（vitest，876 用例，约 8s）
 
 # 单独跑
 cd client && npx vitest run src/engine/XXX.test.js   # 单文件
@@ -44,7 +44,8 @@ cd client && node tools/set-transfer-check.mjs # 系列转移 7 格选择条布�
 | `client/src/engine/GameState.js` | **1550** | 战斗核心：update 主循环/弹道/技能结算/伤害/BOSS/存档读取 | **最大最复杂，改前必读上下文**。伤害统一入口 `_damageEnemy`（弹道）/`_hitEnemy`（结算尾段：闪避/秒杀/传送/质变）；墙伤折算唯一入口 `_wallDamageAfterReduce`（撞墙/BOSS 远程/环境灼烧）；`_collectAllMods` 聚合全部 mods + `gemSpecials`（宝石+装备 special 合并） |
 | `client/src/ui/GemPanel.js` | **416** | 独立宝石面板（v9.40）：6 部位 12 孔总览+按词条聚合列表+合成+洗练 | 主菜单 💎宝石 直达 |
 | `client/src/ui/ForgePanel.js` | **651** | 装备面板（主页 6 部位卡+部位弹窗）| 宝石已拆出（v9.40），弹窗内只保留跳转 |
-| `client/src/scenes/GameScene.js` | 1076 | 战斗场景：update 驱动/事件路由/UI 面板调度 | |
+| `client/src/ui/StoryPanel.js` | 205 | 「📖 剧情」回顾：20 章列表 + 原地展开正文 | **v9.59 可滚动**：标题固定、条目区 geometry mask 裁剪、拖动（场景级 pointer + 6px 拖动阈值，拖动后松手不误触展开）+ 滚轮 + 滚动条；depth **810**（盖过主菜单战力条 801/802） |
+| `client/src/scenes/GameScene.js` | 1076 | 战斗场景：update 驱动/事件路由/UI 面板调度 | **进关先弹阻塞式简报**（v9.59）：`_briefingOpen` 为真时 `update()` 第一行 return（不出怪/倒计时不动），点"▶ 开始战斗"才 `_closeBriefing()` 并置 `pendingLevelUp` 弹首次三选一 |
 | `client/src/scenes/MenuScene.js` | 898 | 主菜单：两级选关/底部栅格/登录门控/_persistGlobalMenuSave | **_bootAuth/_createAfterAuth 拆分结构勿动** |
 | `client/src/engine/EquipmentForgeSystem.js` | 620 | 装备引擎：生成/洗练/精炼/合成/升品；`getEquippedModifiers`（管线词条）+ `getSpecials`（special 聚合，v9.47 接入战斗）；**v9.53 套装**：`EQUIPMENT_SETS`（6 系列对齐六系元素）+ `getSetBonuses`/`getSetTotals`，2 件元素+15% / 4 件全伤+8%+攻+20 / 6 件元素+30%+枪械+10%，档位累加 | **special 词条一律不进管线**，由 GameState `_mergeEquipSpecials` 并入 gemSpecials；套装两路都接（管线 + specials） |
 | `client/src/engine/PowerScale.js` | 40 | **战力折算唯一权重表**（v9.53f）：`PCT_POWER`/`DEFENSE_STATS`/`affixPower`。装备/宝石/GameState 都引用这里，源码里不许再出现内联权重数字（`PowerScale.test.js` 扫源码锁定） | 改折算数值只改这里 |
@@ -61,7 +62,7 @@ cd client && node tools/set-transfer-check.mjs # 系列转移 7 格选择条布�
 | `server/src/services/CodeService.js` | 81 | 兑换码核销（codes/*.json，maxUses 生效）| |
 | `server/src/routes/*.js` | — | save / recharge / auth 三组路由 | 身份一律以 token 为准；body 自报 username 只做一致性校验（不一致 403） |
 
-其余：GemSystem（宝石数据+战力评分 gemPower）、BossManager（BOSS 技能调度+狂暴）、GachaSystem（抽卡，pull 内扣费）、EquipmentForgeSystem（装备生成/洗练/合成）、Enemy（被动行为 12 类）、ModifierPipeline（add/mul_pct/mul 三段公式）、**EndlessComposer（无尽模式 v9.29/v9.52：波次合成 + 荣誉制里程碑 + 跳关规则，纯逻辑）**。
+其余：GemSystem（宝石数据+战力评分 gemPower）、BossManager（BOSS 技能调度+狂暴）、GachaSystem（抽卡，pull 内扣费）、EquipmentForgeSystem（装备生成/洗练/合成）、Enemy（被动行为 12 类）、ModifierPipeline（add/mul_pct/mul 三段公式）、**EndlessComposer（无尽模式 v9.29/v9.52：波次合成 + 荣誉制里程碑 + 跳关规则，纯逻辑）**、**CounterHint（v9.58 敌情应对策略：按 weak/resist/elementImmune/freezeHeal/behavior 推荐技能，纯逻辑，文本限 `MAX_UNITS` 全宽当量）**、**SpeedPreference（v9.58 倍速记忆：localStorage.lastline_speed，同 FxSettings 模式）**、**RefreshSystem（做题刷新 3 次/局、难度 1→2→3）**。
 
 ## 四、当前架构铁律（违反=返工）
 
@@ -90,6 +91,8 @@ cd client && node tools/set-transfer-check.mjs # 系列转移 7 格选择条布�
 - **边缘分支必须有直达测试**：eliteDamage 分支、套装分支、pity 骨架——都是"只在特定玩家状态下执行"的路径，上线即炸。
 - **浮点尾数**：显示端一律 `Math.round(x*100)/100`（fmtVal 模式）；存档迁移归一（v8.12）。
 - **Phaser 布局**：网格先算总宽（540 画布，2 列×240 是上限）；wordWrap 换行文本高度不可预知，禁入流式布局；DOM 输入框用 getBoundingClientRect 等比映射。
+- **中文文案不能靠基础 wordWrap 兜底**（v9.58 简报 / v9.59 技能卡都栽在同一处）：Phaser 基础 `wordWrap` **只在空格处断行**，中文/emoji 整段不断行直接溢出容器——技能卡描述（`UpgradeOverlay._renderCards`）"旋风强风收退…"整行跑出卡片右缘，实机截图才发现。修法：文本块要么 `wordWrap: { width, useAdvancedWrap: true }`（按字断行），要么在生成端限长（`CounterHint.MAX_UNITS` 全宽当量 + 放不下就减少推荐项）。**新增任何动态中文文本先问"这行断得开吗"。**
+- **全屏阅读层要压过主菜单常驻层**（v9.59，接 v9.56 那条）：主菜单战力条是 depth 801/802（刻意压在 700 面板之上），剧情面板（原 700）滚到底时"第19章"行被"⚡战力 0"压住、下层按钮透上来。全屏列表/阅读类面板用 **810**（账号 880 / 登录 900 仍在上面），遮罩不透明度提到 0.94；**新面板选 depth 前先 `grep setDepth` 看主菜单有没有更高层的常驻元素**。
 - **动态布局防重叠**：固定锚点自底向上（gBottom→标题→按钮→词条区），极端值验算。
 - **构造器传参错位 JS 不报错**：GachaSystem 曾 7 实参塞 6 形参。
 - **可选链 `?.call` 是 bug 遮蔽器**：方法不存在时静默跳过。
@@ -141,7 +144,7 @@ console.table(out);
 - **宝石**：7 品质（白→至尊）数值定档无随机；通用 20 词条+部位专属 13 词条（minQuality 门槛）；3 同词条同品质→升档合成；**洗练**（v9.40：仅红/至尊，`rerollAffix` 等权池含专属、排除当前词条，锻造石 20）；战力=攻击力聚合 `gemPower`（攻击 1:1/伤害%×1/暴击 1%≈3.5/秒杀 200/头选 250；**防御不计战力**，单开 `gemSurvival`）。
 - **装备**：6 部位×7 品质×品阶；词条洗练（锻造石 10/次）；合成 3 同部位同品质→升档；部位强化 Lv10 槽位继承。词条池 14 条：7 条管线词条（攻击/暴击/暴伤/所有伤害/防线血量）+ 7 条 special（六系元素/枪械/对负面怪/对高血怪，v9.47 起经 `getSpecials` 并入 `gemSpecials` 生效）。**套装（v9.53）**：6 系列烈焰/寒霜/雷霆/狂风/破甲/聚能 ↔ 火/冰/电/风/物理/能量；`tier ≥ 3` 生成时随机带 `setId`（`setId:false` 显式关闭）；合成 3 件里 ≥2 件同系列继承多数，否则随机；**档位累加**（6 件 = 2+4+6 三档全开）；元素/枪械走 `getSpecials`、全伤%/攻击走 `getEquippedModifiers`（铁律 10 两处都接）。ForgePanel 主页部位卡下方有套装条（`n/6` + 三档 ●○ + 6 格进度条）。**老存档补发（v9.55）**：构造器 `_migrateSets` 一次性给 tier ≥ 3 无 `setId` 的装备随机补系列（`setsMigrated` 标记防二次构造误补 `setId:false` 的有意不带），tier < 3 不补。**系列转移（v9.56）**：`transferSet(uid, targetSetId)` 确定性换系列、不动词条，价 `20 + tier×5` 锻造石（`getTransferCost`，吃 VIP 折扣）；UI 在部位弹窗操作行第 4 格（原"换宝石"让位——弹窗顶部已有宝石面板入口），点开选择条（`_buildTransferPicker`，锚点 `dY-62`，每格 60 宽两行：系列名 + 6 件专属短文案）；无系列装备禁用并说明。实机：`cd client && node tools/set-transfer-check.mjs`（headless 绕过 `_bootAuth` 直接 `_createAfterAuth`，需关掉自动弹的签到面板）。**v9.57 套装身份重构**（用户："4 种套装效果都一致合理吗"→"枪械没专属不公平，加一个系列"）：之前 6 套共用 `SET_BONUS` 完全同构、6 件档人人送枪械 +10%。现在 **7 系列 = 六系元素 + 🔫火线（`element:null`，枪械专属）**；2/4 件档 7 套一致（元素或枪械 +15% ｜ 全伤 +8% 攻 +20），**6 件档按系列分化** `SET_SIX_PIECE`：烈焰灼烧 DoT +50% / 寒霜冰系冻结时长 +30% / 雷霆电系麻痹时长 +30% / 狂风风系击退 +30% / 破甲**物理系**无视 20% 抗性 / 聚能能量技能 CD -10% / 火线枪械穿透 +1。接线：`getSetTotals().six` → `getSpecials().setSix`（cdReduce 元素限定转 `setElementCd`）→ `_mergeEquipSpecials` 透传 → GameState 消费 5 处（`useSkill` 给 `result.effect` 打 `_element` 标记 + 元素 CD；`_applyEffect` 按元素放大 freeze/stun/knockback/burn；`_hitEnemy` 抗性预补偿 `damage ×= (1-r(1-p))/(1-r)`；枪械 `pierce` 加 `setSix.gunPierce`；`getBonusBreakdown` 列出）。**控制加成必须按元素限定**（测试抓到：首版只判 effect.type 不判 `_element`，寒霜给风系冻结也 ×1.3——又变回"通用控制套"）。加入火线后老存档**不重新补发**（用户决定）：老装备保持 6 系，火线靠新掉落 + 转移。UI 文案从 `SET_SIX_PIECE` 派生 `SET_SIX_LABEL`（不手抄第二份）。
 - **佣兵**：6 个（flame/shotgun/mg/sniper/arrow/chrono），被动攻击拥有即生效——**v9.36 起 1:1 注入 baseAttack 走 attackMult 独立乘区**（不再灌进 damage 顶穿软上限），出战 2 位有独立弹道+专属色。
-- **关卡**：4 章（S1-S4）×50 关 = 200 关（chapters.json 的 20 章是背景主题，非进度章），两级选关（章节卡→章内翻页+滑动），unlockAfter 链式解锁，精英难度开关（品阶 +eliteTierBonus=1）。
+- **关卡**：4 章（S1-S4）×50 关 = 200 关（chapters.json 的 20 章是背景主题，非进度章），两级选关（章节卡→章内翻页+滑动），unlockAfter 链式解锁，精英难度开关（**v9.58 门槛：该关普通通关才算解锁**，`LevelManager.canPlayElite`；未通关时 startLevel 静默降普通）。**进关简报（v9.59 阻塞式）**：敌情策略 1~3 行 + 掉落品阶，`_briefingOpen` 期间模拟全停，点"▶ 开始战斗"才继续并立刻弹首次三选一。
 - **无尽模式**（v9.29 / **v9.52 荣誉制 + 快速跳关**）：`EndlessComposer` 合成波次（每 5 波 +3 关卡档、每 10 波 BOSS 轮换）。**荣誉制**：`GameState.rewardPolicy='honor'`（有 composer 即默认）——击杀不掉装备、BOSS 不给金/钻/宝石、波次不掉锻造石/图纸/宝石、败局无 30% 安慰金；局内金币只是 HUD 数字不入全局档。**唯一奖励 = 一次性里程碑**（`ENDLESS_CONFIG.milestones`：10/25/50/100 波 → 500/1000/2000/5000 钻 + 材料 + 称号），存在 `globalSave.endless.milestones`，败局时 `claimMilestones` 把 ≤本次波数的所有未领档一起发。**跳关**：清波用时 <10s/<20s/<35s → 跳 3/2/1 波（`skipForWave`），**BOSS 波不可越过**（第 9 波秒清 → 第 10 波照打）、**漏怪的波不跳**（防撞墙换跳关）、计时用真实秒不受 2x/3x 倍速影响、**从首只怪出场起算**（`_waveClockStarted`——出怪节奏是系统定的不该算玩家的；`waveElapsed` 出场那帧归零）；跳过 = `WaveManager.skipWaves` 只推进计数，难度档位按新波数算（跳得越快怪越强）。**跳关可理解性（v9.53，用户问"为什么 4s 有时跳 1 有时跳 3"）**：`waveComplete.skip` **始终**带信息（`{skip, nextWave, seconds, wantSkip, reason}`，`reason` = `leak`/`boss`/`slow`/null），横幅按原因解释（漏怪 N 只本波不跳 / 下一波 BOSS 不可跳 / slow 不弹免刷屏），HUD 波中实时显示 `⏱6.2s · 跳 3`（绿≥3 / 黄≥1 / 灰 0；漏怪后红"漏怪不跳"）。`wantSkip = rawSkip`（不受 BOSS 截断的想跳数）。升级三选一由经验球驱动，与跳关无关照常弹。结算页按钮锚点随里程碑行数下移（`btnY = max(cy+37, y+12)`）。实机：`cd client && node tools/endless-check.mjs`（需 dev server；截 `endless-skip-banner.png` / `endless-gameover-milestones.png`；**横幅文字在 Container 里**，查 `scene.children.list` 要递归进 `Container.list`）。
 
 ## 八、已知未实现 / 后续项

@@ -5,10 +5,10 @@ import { StoryLog } from '../engine/StoryLog.js';
 
 /** 最小 mock scene：记录 tween/time 事件，可控触发 */
 function makeScene() {
-  const tweens = [], events = [];
+  const tweens = [], events = [], inputHandlers = {};
   const mkObj = () => {
     const o = { handlers: {}, visible: true, alpha: 1, list: [], text: '', height: 40 };
-    for (const m of ['setOrigin', 'setDepth', 'setAlpha', 'setStrokeStyle', 'setInteractive', 'setPosition', 'setColor', 'setScale']) o[m] = vi.fn(() => o);
+    for (const m of ['setOrigin', 'setDepth', 'setAlpha', 'setStrokeStyle', 'setInteractive', 'setPosition', 'setColor', 'setScale', 'setMask', 'setY', 'setX']) o[m] = vi.fn(() => o);
     o.on = vi.fn((evt, fn) => { (o.handlers[evt] ||= []).push(fn); return o; });
     o.setVisible = vi.fn((v) => { o.visible = v; return o; });
     o.setText = vi.fn((t) => { o.text = t; return o; });
@@ -17,12 +17,21 @@ function makeScene() {
     o.destroy = vi.fn();
     return o;
   };
+  const mkMaskGraphics = () => {
+    const o = mkObj();
+    o.fillStyle = vi.fn(() => o);
+    o.fillRect = vi.fn(() => o);
+    o.createGeometryMask = vi.fn(() => ({ destroy: vi.fn() }));
+    return o;
+  };
   const scene = {
     cameras: { main: { width: 540, height: 960 } },
+    input: { on: vi.fn((evt, fn) => { inputHandlers[evt] = fn; }), off: vi.fn() },
+    make: { graphics: mkMaskGraphics },
     add: {
       text: (x, y, str) => { const o = mkObj(); o.x = x; o.y = y; o.text = String(str ?? ''); return o; },
       rectangle: (x, y, w, h) => { const o = mkObj(); o.x = x; o.y = y; o.width = w; o.height = h; return o; },
-      container: () => mkObj(), graphics: () => mkObj(),
+      container: () => mkObj(), graphics: mkMaskGraphics,
     },
     tweens: { add: (cfg) => { tweens.push(cfg); return {}; } },
     time: {
@@ -32,7 +41,7 @@ function makeScene() {
       delayedCall: (_ms, fn) => { fn(); return { remove: vi.fn() }; },
     },
   };
-  return { scene, tweens, events, mkObj };
+  return { scene, tweens, events, mkObj, inputHandlers };
 }
 
 const flush = (arr) => { while (arr.length) arr.shift().onComplete?.(); };
@@ -179,7 +188,89 @@ describe('StoryPanel', () => {
     const onClose = vi.fn();
     const panel = new StoryPanel(scene, log, { onClose });
     const bg = panel.container.list[0];
-    bg.handlers.pointerdown[0]();
+    bg.handlers.pointerup[0]();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // v9.59 玩家："剧情按钮点击后没有办法滚动看到最底下"（20 章 × 56px 远超一屏）
+  it('内容超出视窗：可拖动/滚轮滚动，scrollTop 钳在 [0, maxScroll]，最后一章可达', () => {
+    const { scene, inputHandlers } = makeScene();
+    const log = new StoryLog({ cleared: {} }, {});
+    const panel = new StoryPanel(scene, log, { onClose: vi.fn() });
+    expect(panel._maxScroll).toBeGreaterThan(0);
+    expect(typeof inputHandlers.pointermove).toBe('function');
+    expect(typeof inputHandlers.wheel).toBe('function');
+    const lastRow = panel.listLayer.list.filter(o => /^第\s*\d+章$/.test(String(o.text))).pop();
+    const rowY0 = lastRow.y;
+    // 视窗外（未滚动时最后一行在画布外面）
+    expect(rowY0).toBeGreaterThan(panel.viewBottom);
+    // 向上拖 300px → 内容上移
+    inputHandlers.pointerdown({ y: 900 });
+    inputHandlers.pointermove({ y: 600 });
+    expect(panel.scrollTop).toBeGreaterThan(0);
+    expect(panel.listLayer.setY).toHaveBeenCalledWith(-panel.scrollTop);
+    // 拖过头 → 钳到 maxScroll（不会把内容拖出底部）
+    inputHandlers.pointermove({ y: -100000 });
+    expect(panel.scrollTop).toBe(panel._maxScroll);
+    expect(rowY0 - panel._maxScroll).toBeLessThanOrEqual(panel.viewBottom); // 最后一章进入视窗
+    // 往回拖到底 → 0
+    inputHandlers.pointermove({ y: 100000 });
+    expect(panel.scrollTop).toBe(0);
+    inputHandlers.pointerup({});
+    // 滚轮（视窗内）
+    inputHandlers.wheel({ y: 500 }, [], 0, 300, 0);
+    expect(panel.scrollTop).toBeGreaterThan(0);
+    // 视窗外的滚轮不动（标题区）
+    const before = panel.scrollTop;
+    inputHandlers.wheel({ y: 60 }, [], 0, 300, 0);
+    expect(panel.scrollTop).toBe(before);
+  });
+
+  it('拖动结束松手不展开条目；纯点击才展开', () => {
+    const { scene, inputHandlers } = makeScene();
+    const log = new StoryLog({ cleared: { 'S1-10': true } }, {});
+    const panel = new StoryPanel(scene, log, { onClose: vi.fn() });
+    const row = panel.listLayer.list.find(o => o.handlers?.pointerup);
+    expect(row).toBeTruthy();
+    // 拖动中（场景 move 已置 _dragMoved）→ 行 pointerup 被忽略
+    inputHandlers.pointerdown({ y: 900 });
+    inputHandlers.pointermove({ y: 800 });
+    expect(panel._dragMoved).toBe(true);
+    row.handlers.pointerup[0]();
+    expect(panel._expanded).toBeNull();
+    // 松手复位后，点击可展开
+    inputHandlers.pointerup({});
+    expect(panel._dragMoved).toBe(false);
+    row.handlers.pointerup[0]();
+    expect(panel._expanded).not.toBeNull();
+  });
+
+  it('展开正文后内容变高：maxScroll 增大；收起后回落', () => {
+    const { scene } = makeScene();
+    const log = new StoryLog({ cleared: { 'S1-10': true } }, {});
+    const panel = new StoryPanel(scene, log, { onClose: vi.fn() });
+    const before = panel._maxScroll;
+    panel._toggle(0);
+    expect(panel._maxScroll).toBeGreaterThan(before);
+    panel._toggle(0);
+    expect(panel._maxScroll).toBe(before);
+  });
+
+  it('close 解绑 pointer/wheel 监听并销毁容器', () => {
+    const { scene } = makeScene();
+    const log = new StoryLog({ cleared: {} }, {});
+    const panel = new StoryPanel(scene, log, { onClose: vi.fn() });
+    panel.close();
+    for (const evt of ['pointerdown', 'pointermove', 'pointerup', 'wheel']) {
+      expect(scene.input.off).toHaveBeenCalledWith(evt, expect.any(Function));
+    }
+    expect(panel.container).toBeNull();
+  });
+
+  // v9.59 实机截图抓到：主菜单战力条 depth 801/802 压在"第 19 章"行上
+  it('层级高于主菜单战力条（801/802），全屏阅读层不被压在行上', () => {
+    const { scene } = makeScene();
+    const panel = new StoryPanel(scene, new StoryLog({ cleared: {} }, {}), { onClose: vi.fn() });
+    expect(panel.container.setDepth).toHaveBeenCalledWith(810);
   });
 });

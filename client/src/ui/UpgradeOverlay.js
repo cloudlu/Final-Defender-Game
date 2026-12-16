@@ -101,7 +101,8 @@ export class UpgradeOverlay {
 
       const descText = this.scene.add.text(x, y + 35, opt.description, {
         fontSize: '11px', fill: '#ccccdd', fontFamily: FONT_ROUND,
-        wordWrap: { width: cardWidth - 24 }, align: 'center',
+        // useAdvancedWrap：中文无空格，普通 wordWrap 只在空格处断行 → 描述整行溢出卡片（v9.59 实机截图抓到）
+        wordWrap: { width: cardWidth - 24, useAdvancedWrap: true }, align: 'center',
       }).setOrigin(0.5);
       this.cardsLayer.add(descText);
 
