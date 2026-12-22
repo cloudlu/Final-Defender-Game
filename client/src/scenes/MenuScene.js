@@ -673,12 +673,16 @@ export class MenuScene extends Phaser.Scene {
         root.add(this.add.text(x, y + 24, unlocked ? ch.sub : '', {
           fontSize: '8.5px', fill: unlocked ? accent : '#444460', fontFamily: 'Arial',
         }).setOrigin(0.5));
-        // v9.62 章节星级汇总：普通/精英分开统计（⭐ 普通星 · 💀 精英星，满星 = 关数 × 3）
+        // v9.62 章节星级汇总：普通/精英分开统计（⭐ 星数，满星 = 关数 × 3）
+        // v9.63 完美通关角标：普通/精英**全部完美**才显示 🛡️（右上角，避免星行加宽后与精英行重叠——
+        // 118px 卡片容不下两条 64px 文本并排，v9.57 套装进度条压文案同族教训）
         const starMax = levels.length * 3;
-        let normalStars = 0, eliteStars = 0;
+        let normalStars = 0, eliteStars = 0, normalPerfect = 0, elitePerfect = 0;
         for (const l of levels) {
           normalStars += this.levelManager.save.stars[l.id] || 0;
           eliteStars += this.levelManager.save.stars[`${l.id}:elite`] || 0;
+          if (this.levelManager.save.perfect?.[l.id]) normalPerfect++;
+          if (this.levelManager.save.perfect?.[`${l.id}:elite`]) elitePerfect++;
         }
         if (unlocked) {
           const showElite = this.levelManager.isEliteUnlocked();
@@ -689,6 +693,13 @@ export class MenuScene extends Phaser.Scene {
             root.add(this.add.text(x + 30, y + 37, `💀${eliteStars}/${starMax}`, {
               fontSize: '9.5px', fill: '#ff8855', fontFamily: 'Arial',
             }).setOrigin(0.5));
+          }
+          // 右上角完美徽标（避开中央 📖 图标 x±10）：普通全完美 y-46；精英全完美在其下 y-31
+          if (normalPerfect === levels.length && levels.length > 0) {
+            root.add(this.add.text(x + 44, y - 46, '🛡️', { fontSize: '11px' }).setOrigin(0.5));
+          }
+          if (showElite && elitePerfect === levels.length && levels.length > 0) {
+            root.add(this.add.text(x + 44, y - 31, '💀🛡️', { fontSize: '9px' }).setOrigin(0.5));
           }
         }
         root.add(this.add.text(x, y + cardH / 2 - 16, unlocked ? `${cleared}/${levels.length} 关` : '未解锁', {
@@ -893,12 +904,15 @@ export class MenuScene extends Phaser.Scene {
     // BOSS 卡片描边高亮
     if (isBoss) cardG.lineStyle(2, 0xff5533, 0.9).strokeRoundedRect(cx - W / 2, y - H / 2, W, H, 10);
     // 星级 + 精英标记（右上）：普通星恒显；精英星已解锁且通关过才显示（两行并排，v9.62）
+    // v9.63 完美通关 🛡️：普通/精英各自独立记录，缀在对应星行左端（普通/精英各自独立成就）
     const starTxt = '⭐'.repeat(lv.stars) + '☆'.repeat(Math.max(0, 3 - lv.stars));
+    const perfectP = !!this.levelManager.save.perfect?.[lv.id];
+    const perfectE = !!this.levelManager.save.perfect?.[`${lv.id}:elite`];
     const eliteStars = this.levelManager.save.stars[`${lv.id}:elite`] || 0;
     const showEliteStars = !locked && this.levelManager.isEliteUnlocked() && !this.eliteMode && this.levelManager.save.cleared[`${lv.id}:elite`];
-    root.add(this.add.text(cx + W / 2 - 10, y - 20, locked ? '' : starTxt, { fontSize: '12px' }).setOrigin(1, 0.5));
+    root.add(this.add.text(cx + W / 2 - 10, y - 20, locked ? '' : (perfectP ? '🛡️' : '') + starTxt, { fontSize: '12px' }).setOrigin(1, 0.5));
     if (showEliteStars) {
-      const eliteTxt = '💀' + '⭐'.repeat(eliteStars) + '☆'.repeat(Math.max(0, 3 - eliteStars));
+      const eliteTxt = (perfectE ? '🛡️' : '') + '💀' + '⭐'.repeat(eliteStars) + '☆'.repeat(Math.max(0, 3 - eliteStars));
       root.add(this.add.text(cx + W / 2 - 10, y + 2, eliteTxt, {
         fontSize: '10px', fill: '#ff8855', fontFamily: 'Arial',
       }).setOrigin(1, 0.5));

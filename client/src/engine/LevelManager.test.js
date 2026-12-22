@@ -6,7 +6,6 @@ import levelsData from '../data/levels.json';
 import balanceData from '../data/balance.json';
 
 const emptySave = { cleared: {}, stars: {}, eliteUnlocked: false };
-
 describe('LevelManager', () => {
   it('first level unlocked, later levels locked initially', () => {
     const lm = new LevelManager(levelsData, emptySave);
@@ -30,6 +29,57 @@ describe('LevelManager', () => {
     expect(lm.completeLevel(L(1), { wallHpLeft: 16, wallHpMax: 20 }).stars).toBe(3);
     expect(lm.completeLevel(L(1), { wallHpLeft: 10, wallHpMax: 20 }).stars).toBe(2);
     expect(lm.completeLevel(L(1), { wallHpLeft: 1, wallHpMax: 20 }).stars).toBe(1);
+  });
+
+  describe('完美通关 perfect（v9.63：墙血无损 = 结算时满墙血，🛡️ 纯荣誉标识）', () => {
+    it('墙血无损 → perfect=true 并记录；掉血 → false 不记录（1e-9 容错浮点尾数）', () => {
+      const save = { cleared: {}, stars: {}, eliteUnlocked: false };
+      const lm = new LevelManager(levelsData, save);
+      expect(lm.completeLevel(L(1), { wallHpLeft: 20, wallHpMax: 20 }).perfect).toBe(true);
+      expect(save.perfect[L(1)]).toBe(true);
+      const lm2 = new LevelManager(levelsData, { cleared: {}, stars: {}, eliteUnlocked: false });
+      expect(lm2.completeLevel(L(1), { wallHpLeft: 19, wallHpMax: 20 }).perfect).toBe(false);
+      expect(lm2.save.perfect?.[L(1)]).toBeFalsy();
+      // 浮点尾数：19.999999999999996/20 这类除法残留不丢完美
+      const lm3 = new LevelManager(levelsData, { cleared: {}, stars: {}, eliteUnlocked: false });
+      expect(lm3.completeLevel(L(1), { wallHpLeft: 20 - 1e-9, wallHpMax: 20 }).perfect).toBe(true);
+    });
+
+    it('普通/精英对称：同关各自记录，普通完美不算精英完美（键口径同 stars）', () => {
+      const save = { cleared: {}, stars: {}, eliteUnlocked: false };
+      const lm = new LevelManager(levelsData, save);
+      save.cleared[levelsData.elite.unlockAfter] = true;
+      save.cleared[L(1)] = true;
+      const normal = lm.completeLevel(L(1), { wallHpLeft: 20, wallHpMax: 20 });
+      expect(normal.perfect).toBe(true);
+      expect(save.perfect[L(1)]).toBe(true);
+      const elite = lm.completeLevel(L(1), { wallHpLeft: 19, wallHpMax: 20, elite: true });
+      expect(elite.perfect).toBe(false);                        // 精英掉血：不记
+      expect(save.perfect[`${L(1)}:elite`]).toBeFalsy();
+      expect(save.perfect[L(1)]).toBe(true);                    // 普通记录不受影响
+      const elitePerfect = lm.completeLevel(L(1), { wallHpLeft: 20, wallHpMax: 20, elite: true });
+      expect(elitePerfect.perfect).toBe(true);
+      expect(save.perfect[`${L(1)}:elite`]).toBe(true);
+    });
+
+    it('只增不减：已有完美后掉血二刷不抹掉历史；newPerfect 只在首次 true', () => {
+      const save = { cleared: {}, stars: {}, eliteUnlocked: false };
+      const lm = new LevelManager(levelsData, save);
+      const first = lm.completeLevel(L(1), { wallHpLeft: 20, wallHpMax: 20 });
+      expect(first.newPerfect).toBe(true);
+      const again = lm.completeLevel(L(1), { wallHpLeft: 5, wallHpMax: 20 });
+      expect(again.perfect).toBe(false);
+      expect(again.newPerfect).toBe(false);
+      expect(save.perfect[L(1)]).toBe(true); // 历史保持
+    });
+
+    it('旧档无 perfect 键：懒初始化不抛错（远端旧骨架兼容，铁律 13 校验器放行未知键）', () => {
+      const save = { cleared: {}, stars: {} }; // 没有 perfect、没有 eliteUnlocked——旧玩家真实档形状
+      const lm = new LevelManager(levelsData, save);
+      const r = lm.completeLevel(L(1), { wallHpLeft: 20, wallHpMax: 20 });
+      expect(r.perfect).toBe(true);
+      expect(save.perfect[L(1)]).toBe(true);
+    });
   });
 
   it('星级阈值读 balance.json.starThresholds（唯一来源，边界值直测）', () => {

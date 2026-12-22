@@ -139,7 +139,7 @@ export class LevelManager {
 
   /**
    * 关卡通关结算。
-   * @returns {{ cleared: boolean, stars: number, newRecord: boolean }}
+   * @returns {{ cleared: boolean, stars: number, newRecord: boolean, perfect: boolean, newPerfect: boolean }}
    */
   completeLevel(levelId, { wallHpLeft = 0, wallHpMax = 1, elite = false } = {}) {
     const pct = wallHpLeft / wallHpMax;
@@ -153,6 +153,13 @@ export class LevelManager {
     if (newRecord) this.save.stars[key] = stars;
     this.save.cleared[levelId] = true;
     if (elite) this.save.cleared[`${levelId}:elite`] = true;
-    return { cleared: true, stars, newRecord };
+    // v9.63 完美通关（纯荣誉标识，无奖励）：结算时墙血未损（= 上限）才记录。
+    // 与三星同一条轴的顶格：三星 = 余量 ≥80%，完美 = 100%。普通/精英分开存（键口径同 stars），
+    // 只增不减（二刷掉血不抹掉历史完美）；1e-9 容错除法浮点尾数。
+    if (!this.save.perfect) this.save.perfect = {}; // 旧档无此键：懒初始化（构造器不动，兼容远端旧骨架）
+    const perfect = wallHpLeft >= wallHpMax - 1e-9;
+    const newPerfect = perfect && !this.save.perfect[key];
+    if (perfect) this.save.perfect[key] = true;
+    return { cleared: true, stars, newRecord, perfect, newPerfect };
   }
 }

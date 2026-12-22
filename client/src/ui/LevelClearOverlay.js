@@ -1,6 +1,7 @@
 /**
  * LevelClearOverlay: 关卡通关结算（星级 + 重玩/下一关/选关）。
  * 星级：墙血 ≥80% 三星 / ≥50% 二星 / 通关一星。
+ * v9.63 完美通关：墙血无损（= 上限），🛡️ 标识纯荣誉无奖励；历史完美常驻"保持完美"。
  */
 import { FONT_ROUND } from './FontKit.js';
 import { QUALITY_NAMES, SLOT_NAMES, QUALITY_COLORS } from '../engine/EquipmentForgeSystem.js';
@@ -48,9 +49,20 @@ export class LevelClearOverlay {
       }
     }
 
-    if (result.newRecord) {
+    if (result.newPerfect) {
+      // v9.63 首次完美通关：压过"新纪录"（满墙血必然 ≥80% 三星，三星新纪录是必然事件不值得双报）
+      this.container.add(this.scene.add.text(cx, starY + 44, '🛡️ 墙血无损 · 完美通关!', {
+        fontSize: '14px', fill: '#66ffcc', fontFamily: FONT_ROUND, fontStyle: 'bold',
+        stroke: '#003322', strokeThickness: 3,
+      }).setOrigin(0.5));
+    } else if (result.newRecord) {
       this.container.add(this.scene.add.text(cx, starY + 44, '✨ 新纪录!', {
         fontSize: '13px', fill: '#ff88ff', fontFamily: FONT_ROUND, fontStyle: 'bold',
+      }).setOrigin(0.5));
+    } else if (result.perfect) {
+      // 历史完美但本次非首次：小字常驻提示（只增不减——掉血二刷不抹掉历史）
+      this.container.add(this.scene.add.text(cx, starY + 44, '🛡️ 保持完美', {
+        fontSize: '11px', fill: '#55aa88', fontFamily: FONT_ROUND,
       }).setOrigin(0.5));
     }
 
