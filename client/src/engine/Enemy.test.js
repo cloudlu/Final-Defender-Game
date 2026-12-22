@@ -93,12 +93,15 @@ describe('Enemy', () => {
     expect(immune.lastDamageTaken).toBe(0);
   });
 
-  it('reaches end at row 12', () => {
+  it('到达墙线进入驻扎：不再撞墙即死（v9.62 驻墙战），保持存活可被攻击', () => {
     const e = new Enemy(basicConfig, 5, 0, 1.0);
     e.row = 12;
     e.update(0.1);
     expect(e.reachedEnd).toBe(true);
-    expect(e.alive).toBe(false);
+    expect(e.sieging).toBe(true); // 驻扎而非死亡
+    expect(e.alive).toBe(true);
+    expect(e.row).toBe(12);       // 钳在墙线不再前进
+    // 入场一击与砸墙计时由 GameState 结算（唯一口径），Enemy 层只负责驻扎状态
   });
 
   it('slows with slow effect', () => {

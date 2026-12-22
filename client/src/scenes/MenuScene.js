@@ -658,9 +658,9 @@ export class MenuScene extends Phaser.Scene {
         g.fillRoundedRect(x - cardW / 2 + 2, y - cardH / 2 + 2, cardW - 4, 36, { tl: 12, tr: 12, bl: 0, br: 0 });
         const progress = levels.length ? cleared / levels.length : 0;
         g.fillStyle(0x000000, 0.5);
-        g.fillRoundedRect(x - cardW / 2 + 10, y + cardH / 2 - 18, cardW - 20, 7, 4);
+        g.fillRoundedRect(x - cardW / 2 + 10, y + cardH / 2 - 8, cardW - 20, 6, 3);
         g.fillStyle(unlocked ? 0xffcc44 : 0x334455, 1);
-        if (progress > 0) g.fillRoundedRect(x - cardW / 2 + 10, y + cardH / 2 - 18, Math.max(8, (cardW - 20) * progress), 7, 4);
+        if (progress > 0) g.fillRoundedRect(x - cardW / 2 + 10, y + cardH / 2 - 8, Math.max(8, (cardW - 20) * progress), 6, 3);
         root.add(g);
 
         root.add(this.add.text(x, y - 42, unlocked ? '📖' : '🔒', { fontSize: '20px' }).setOrigin(0.5));
@@ -673,7 +673,25 @@ export class MenuScene extends Phaser.Scene {
         root.add(this.add.text(x, y + 24, unlocked ? ch.sub : '', {
           fontSize: '8.5px', fill: unlocked ? accent : '#444460', fontFamily: 'Arial',
         }).setOrigin(0.5));
-        root.add(this.add.text(x, y + cardH / 2 - 30, unlocked ? `${cleared}/${levels.length} 关` : '未解锁', {
+        // v9.62 章节星级汇总：普通/精英分开统计（⭐ 普通星 · 💀 精英星，满星 = 关数 × 3）
+        const starMax = levels.length * 3;
+        let normalStars = 0, eliteStars = 0;
+        for (const l of levels) {
+          normalStars += this.levelManager.save.stars[l.id] || 0;
+          eliteStars += this.levelManager.save.stars[`${l.id}:elite`] || 0;
+        }
+        if (unlocked) {
+          const showElite = this.levelManager.isEliteUnlocked();
+          root.add(this.add.text(showElite ? x - 30 : x, y + 37, `⭐${normalStars}/${starMax}`, {
+            fontSize: '9.5px', fill: '#ffcc44', fontFamily: 'Arial',
+          }).setOrigin(0.5));
+          if (showElite) {
+            root.add(this.add.text(x + 30, y + 37, `💀${eliteStars}/${starMax}`, {
+              fontSize: '9.5px', fill: '#ff8855', fontFamily: 'Arial',
+            }).setOrigin(0.5));
+          }
+        }
+        root.add(this.add.text(x, y + cardH / 2 - 16, unlocked ? `${cleared}/${levels.length} 关` : '未解锁', {
           fontSize: '9.5px', fill: unlocked ? '#aabbcc' : '#383850', fontFamily: 'Arial',
         }).setOrigin(0.5));
 
@@ -874,10 +892,17 @@ export class MenuScene extends Phaser.Scene {
     }).setOrigin(0, 0.5));
     // BOSS 卡片描边高亮
     if (isBoss) cardG.lineStyle(2, 0xff5533, 0.9).strokeRoundedRect(cx - W / 2, y - H / 2, W, H, 10);
-    // 星级 + 精英标记（右上）
+    // 星级 + 精英标记（右上）：普通星恒显；精英星已解锁且通关过才显示（两行并排，v9.62）
     const starTxt = '⭐'.repeat(lv.stars) + '☆'.repeat(Math.max(0, 3 - lv.stars));
+    const eliteStars = this.levelManager.save.stars[`${lv.id}:elite`] || 0;
+    const showEliteStars = !locked && this.levelManager.isEliteUnlocked() && !this.eliteMode && this.levelManager.save.cleared[`${lv.id}:elite`];
     root.add(this.add.text(cx + W / 2 - 10, y - 20, locked ? '' : starTxt, { fontSize: '12px' }).setOrigin(1, 0.5));
-    if (!locked && this.levelManager.save.cleared[`${lv.id}:elite`]) {
+    if (showEliteStars) {
+      const eliteTxt = '💀' + '⭐'.repeat(eliteStars) + '☆'.repeat(Math.max(0, 3 - eliteStars));
+      root.add(this.add.text(cx + W / 2 - 10, y + 2, eliteTxt, {
+        fontSize: '10px', fill: '#ff8855', fontFamily: 'Arial',
+      }).setOrigin(1, 0.5));
+    } else if (!locked && this.levelManager.save.cleared[`${lv.id}:elite`]) {
       root.add(this.add.text(cx + W / 2 - 10, y + 2, '💀✓', {
         fontSize: '10px', fill: '#ff8855', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(1, 0.5));

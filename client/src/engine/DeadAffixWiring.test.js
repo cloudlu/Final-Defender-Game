@@ -169,19 +169,19 @@ describe('v9.39 至尊功能型词条', () => {
     expect(s.consumeExtraPick()).toBe(true);
     expect(s.consumeExtraPick()).toBe(false);
   });
-  it('wallBlock：格挡 N 次撞墙（不扣血）并反击击杀，用尽后恢复扣血', () => {
+  it('wallBlock：格挡 N 次砸墙（不扣血）并反击击杀，用尽后恢复扣血（v9.62 驻墙战口径）', () => {
     const s = mkState([{ affixId: 'bracer_block', quality: 1, slot: 'bracers' }]); // 格挡 2 次
     const before = s.lives;
     for (let i = 0; i < 2; i++) {
-      const e = spawnEnemy(s); e.reachedEnd = true;
+      const e = spawnEnemy(s); e.reachedEnd = true; e.sieging = true; e.siegeTimer = 0.001;
       s.update(1 / 60);
       expect(e.alive).toBe(false);                // 反击击杀
     }
     expect(s.lives).toBe(before);                 // 格挡不扣血
     expect(s.events.filter(ev => ev.type === 'wallBlock').length).toBe(2);
-    const e3 = spawnEnemy(s); e3.reachedEnd = true;
+    const e3 = spawnEnemy(s); e3.reachedEnd = true; e3.sieging = true; e3.siegeTimer = 0.001;
     s.update(1 / 60);
-    expect(s.lives).toBe(before - 4);             // 第 3 次恢复扣血（hp 1e7 的怪撞墙 = 4）
+    expect(s.lives).toBe(before - 4);             // 第 3 次恢复扣血（hp 1e7 的怪砸墙 = 4）
   });
   it('debuffExtend：控制/燃烧持续时间 +50%（至尊）', () => {
     const bare = mkState([]); const e0 = spawnEnemy(bare);

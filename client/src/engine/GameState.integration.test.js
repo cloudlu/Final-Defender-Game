@@ -106,8 +106,10 @@ describe('GameState integration with real config data', () => {
     const cfg = enemiesData.find(c => c.id === 'enemy_basic');
     const e = new Enemy(cfg, 4, state.wallRow - 0.01, 1.0);
     state.enemies.push(e);
-    e.update(1); // 越过墙线
+    e.update(1); // 越过墙线 → 驻扎（v9.62 不再消失）
     expect(e.reachedEnd).toBe(true);
+    expect(e.sieging).toBe(true);
+    expect(e.alive).toBe(true);
     state.update(1 / 30);
     expect(state.lives).toBe(hpBefore - state._getWallDamage(e));
     expect(state.events.some(ev => ev.type === 'wallHit')).toBe(true);

@@ -1,3 +1,4 @@
+import Phaser from 'phaser';
 import { GRID, GAME_WIDTH } from '../engine/GridConstants.js';
 import { audio as audioSystem } from './AudioSystem.js';
 import { UiSkin } from './UiSkin.js';
@@ -32,6 +33,37 @@ export class HudView {
     // 控制按钮组（顶栏内，右侧等距 32px 排列）：⏸ ✨ 倍速 🔊 🗣️（v9.61 加入语音开关后重排）
     const ctrlY = 16;
     const BX = { pause: GAME_WIDTH - 160, fx: GAME_WIDTH - 128, speed: GAME_WIDTH - 96, sound: GAME_WIDTH - 64, voice: GAME_WIDTH - 32 };
+
+    // v9.62 控制按钮悬停提示：顶栏右侧按钮群意义不明（用户反馈），hover 弹说明框。
+    // 说明框挂在 scene（不进 HUD 内部容器），场景 shutdown 随显示列表一起销毁。
+    // 先定义后用（TDZ：const showTip 必须在第一个 showTip 调用之前）
+    this._tooltipObjs = null;
+    this._hideCtrlTip = () => {
+      if (this._tooltipObjs) { this._tooltipObjs.g.destroy(); this._tooltipObjs.txt.destroy(); this._tooltipObjs = null; }
+    };
+    const showTip = (btn, text) => {
+      btn.on('pointerover', () => {
+        this._hideCtrlTip();
+        const cam = this.scene.cameras.main;
+        const w = 190, lineH = 17;
+        const lines = text.split('\n');
+        const h = lines.length * lineH + 14;
+        const bx = btn.x, by = btn.y;
+        const tx = Phaser.Math.Clamp(bx - w / 2, 8, cam.width - w - 8);
+        const ty = Phaser.Math.Clamp(by + 20, 8, cam.height - h - 8);
+        const g = this.scene.add.graphics().setDepth(300);
+        g.fillStyle(0x000000, 0.92);
+        g.fillRoundedRect(tx, ty, w, h, 8);
+        g.lineStyle(1, 0x5577aa, 1);
+        g.strokeRoundedRect(tx, ty, w, h, 8);
+        const txt = this.scene.add.text(tx + 10, ty + 7, text, {
+          fontSize: '12px', fill: '#ddeeff', fontFamily: FONT_ROUND, lineSpacing: 4, wordWrap: { width: w - 20, useAdvancedWrap: true },
+        }).setDepth(301);
+        this._tooltipObjs = { g, txt };
+      });
+      btn.on('pointerout', () => this._hideCtrlTip());
+    };
+
     this.pauseBtn = this.scene.add.circle(BX.pause, ctrlY, 13, 0x2a3a5a).setDepth(101);
     this.pauseBtn.setStrokeStyle(1, 0x556688);
     this.pauseBtnText = this.scene.add.text(BX.pause, ctrlY, '⏸', { fontSize: '11px' }).setOrigin(0.5).setDepth(102);
@@ -42,8 +74,9 @@ export class HudView {
       this.pauseBtnText.setText(paused ? '▶' : '⏸');
       this.pauseBtn.setFillStyle(paused ? 0x886600 : 0x2a3a5a);
     });
+    showTip(this.pauseBtn, '⏸ 暂停 / 继续\n战斗暂停时技能与敌人全部停住');
 
-    // v9.58：倍速按钮初始值取 state.speed（GameScene 已注入持久化偏好），不再硬编码 '1x'
+    // ⏸ 倍速按钮（v9.58：初始值取 state.speed，GameScene 已注入持久化偏好）
     const speedColor = (sp) => (sp > 1 ? 0x884400 : 0x2a3a5a);
     this.speedBtn = this.scene.add.circle(BX.speed, ctrlY, 13, speedColor(s.speed)).setDepth(101);
     this.speedBtn.setStrokeStyle(1, 0x556688);
@@ -56,6 +89,7 @@ export class HudView {
       this.speedBtnText.setText(`${speed}x`);
       this.speedBtn.setFillStyle(speedColor(speed));
     });
+    showTip(this.speedBtn, '战斗倍速\n点击在 1x / 2x / 3x 间循环，自动记住偏好');
 
     // v9.54 特效档位按钮：完整 → 精简 → 关闭震屏/闪光 循环，持久化
     this.fxBtn = this.scene.add.circle(BX.fx, ctrlY, 13, 0x2a3a5a).setDepth(101);
@@ -73,6 +107,7 @@ export class HudView {
       this.fxBtn.setFillStyle(lv === 'full' ? 0x2a3a5a : 0x335577);
     };
     this._refreshFxBtn();
+    showTip(this.fxBtn, '特效档位\n✨完整（震屏/闪光全开）→ ✦精简（减弱）→ ✧关闭，自动记住');
 
     // 音效+BGM 开关
     this.soundOn = true;
@@ -88,6 +123,7 @@ export class HudView {
       this.soundBtnText.setText(this.soundOn ? '🔊' : '🔇');
       this.soundBtn.setFillStyle(this.soundOn ? 0x336655 : 0x555555);
     });
+    showTip(this.soundBtn, '音效与战斗音乐开关\n🔊 开 / 🔇 关');
     audioSystem.startBgm();
 
     // v9.61 语音开关（旁白 + 拟声）：独立于音效总开关，持久化 localStorage.lastline_voice
@@ -101,13 +137,16 @@ export class HudView {
       this.voiceBtnText.setText(audioSystem.voiceEnabled ? '🗣️' : '🤐');
       this.voiceBtn.setFillStyle(audioSystem.voiceEnabled ? 0x6a4a2a : 0x555555);
     });
+    showTip(this.voiceBtn, '人声开关\n🗣️ 敌人受击/倒地拟声 + 章节旁白配音 / 🤐 静音');
 
     // 墙血条（贴墙下方）
     const wallY = GRID.OFFSET_Y + s.wallRow * GRID.CELL_SIZE;
     const barW = GAME_WIDTH - 8, barH = 5;
     this.scene.add.rectangle(GAME_WIDTH / 2, wallY + 12, barW, barH, 0x222222).setDepth(41).setStrokeStyle(1, 0x444444);
     this.wallHpBar = this.scene.add.rectangle(4, wallY + 12, barW, barH, 0x44ff44).setOrigin(0, 0.5).setDepth(42);
-    this.wallHpMax = s.lives;
+    // v9.62 驻墙战：旧代码拿 s.lives 快照当分母——敌人驻墙持续放血后，剩余 1 血也显示满条。
+    // 真实上限 = wallHpMax（含装备/宝石 wallHp 词条），星级评定同口径（completeLevel 的 wallHpMax）
+    this.wallHpMax = s.wallHpMax;
 
     // 出波倒计时（顶栏下方独立位置，不与技能栏抢右上）
     this.waveCountdownText = this.scene.add.text(GAME_WIDTH / 2, 44, '', {

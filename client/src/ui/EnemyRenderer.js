@@ -76,10 +76,12 @@ export class EnemyRenderer {
       const e = enemies.find(en => en.id === s.enemyId);
       if (!e) continue;
       const pos = gridToPixel(e.col, e.row);
+      // v9.62 驻墙战：驻墙怪贴墙站位（引擎钳在 wallRow=12，画到 11.55 行避免压进墙体）
+      const posAdj = e.sieging ? gridToPixel(e.col, e.row - 0.45) : pos;
       const bob = s.isFlyer
         ? Math.sin(timeNow / 180 + e.bobOffset) * 7 - 14
         : Math.sin(timeNow / 110 + e.bobOffset) * 1.2; // 行走上下起伏（节奏更快）
-      s.container.setPosition(pos.x, pos.y + bob);
+      s.container.setPosition(posAdj.x, posAdj.y + bob);
 
       // v9.50 出场动画视觉：钻地/召唤从地下冒出（y 偏移 + scale 小→大 + alpha）；空降带伞；侧飞无额外
       // 出场期间跳过行走摆动/受击/濒死颤动（它们都会覆盖 bodyGroup 的变换）
@@ -95,7 +97,19 @@ export class EnemyRenderer {
       }
 
       // 行走摆动：身体左右轻微摇摆 + 手臂前后摆
-      if (s.walkAmp > 0 && !e.reachedEnd) {
+      // v9.62 驻墙战：驻墙怪不摆走路，改为攻击动作（siegeFlash 1→0 挥击回弹）
+      if (e.sieging) {
+        if (e.siegeFlash > 0) {
+          const f = e.siegeFlash;
+          s.bodyGroup.setAngle(0);
+          s.bodyGroup.setY((1 - f) * -6); // 挥击后身体上抬回弹
+          if (s.armL) s.armL.setAngle(-50 * f);
+          if (s.armR) s.armR.setAngle(50 * f);
+        } else {
+          s.bodyGroup.setAngle(0);
+          s.bodyGroup.setY(Math.sin(timeNow / 220) * 1.2); // 待机轻微起伏
+        }
+      } else if (s.walkAmp > 0 && !e.reachedEnd) {
         const ph = timeNow / 140 + e.bobOffset;
         s.bodyGroup.setAngle(Math.sin(ph) * 4 * s.walkAmp);
         if (s.armL) s.armL.setAngle(Math.sin(ph) * 18 * s.walkAmp);
@@ -129,8 +143,10 @@ export class EnemyRenderer {
       }
       s.lastHitFlash = e.hitFlash;
 
-      // 死亡前低血：身体轻微颤动
-      if (e.hp / e.maxHp < 0.3) s.bodyGroup.setY(Math.sin(timeNow / 30) * 0.8);
+      // 死亡前低血：身体轻微颤动（驻墙怪的上抬/待机起伏已在上分支写过，跳过防覆盖——v9.50 教训）
+      if (e.sieging) {
+        // 保持驻墙分支的 Y
+      } else if (e.hp / e.maxHp < 0.3) s.bodyGroup.setY(Math.sin(timeNow / 30) * 0.8);
       else s.bodyGroup.setY(0);
     }
   }

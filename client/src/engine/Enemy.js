@@ -38,6 +38,9 @@ export class Enemy {
     this.behavior = config.behavior || null;
     this.alive = true;
     this.reachedEnd = false;
+    this.sieging = false;          // v9.62 驻墙战：到墙后驻扎持续攻击（原版机制），不再撞墙即消失
+    this.siegeTimer = 0;           // 距下一次砸墙的秒数（进入驻扎时由 GameState 按 balance.wallSiege 初始化）
+    this.siegeFlash = 0;           // 砸墙瞬间置 1，随时间衰减（渲染层表现挥击动作）
     this.wallRow = GRID.ROWS; // 越过网格底部即抵达城墙
 
     // All randomness through injected seeded RNG (falls back to Math.random for tests)
@@ -96,7 +99,10 @@ export class Enemy {
   }
 
   update(dt) {
-    if (!this.alive || this.reachedEnd) return;
+    if (!this.alive) return;
+
+    // v9.62 驻墙战：动作表现计时先衰减（眩晕 return 之前——被冻住时挥击动作也要能回落）
+    if (this.siegeFlash > 0) this.siegeFlash = Math.max(0, this.siegeFlash - dt * 3);
 
     // v9.50 出场动画（钻地/空降/侧飞/召唤）：动画期间敌人不受 AI 驱动、不可被攻击（见 isTargetable）
     const sa = this.spawnAnim;
@@ -151,6 +157,13 @@ export class Enemy {
       dot.duration -= dt;
       if (dot.duration <= 0) this.dotEffects.splice(i, 1);
       if (this.hp <= 0) { this.alive = false; return; }
+    }
+
+    // v9.62 驻墙战：驻墙后停止移动/AI（不再撞墙即死，原版机制——保持存活可被攻击，
+    // 杀光驻墙怪波次才能结束）。砸墙计时与伤害结算在 GameState；眩晕/DoT/回血等状态结算已在上方照常执行。
+    if (this.sieging) {
+      if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
+      return;
     }
 
     // dash 行为：周期冲刺（2.5 倍速冲刺 0.6 秒）
@@ -240,7 +253,16 @@ this.row += this.speed * speedMul * this.slowFactor * dt;
     if (this.col < 0.3) { this.col = 0.3; this.driftX = Math.abs(this.driftX); }
     if (this.col > GRID.COLS - 1.3) { this.col = GRID.COLS - 1.3; this.driftX = -Math.abs(this.driftX); }
 
-    if (this.row >= this.wallRow) { this.reachedEnd = true; this.alive = false; }
+    // v9.62 驻墙战：走到墙线进入驻扎（不再 alive=false 自毁）。首次接触由 GameState 结算一次性
+    // 入场伤害（wallHit + leakedThisWave），此后按 siegeTimer 周期攻击，直到被玩家打死。
+    if (this.row >= this.wallRow) {
+      this.row = this.wallRow; // 钳在墙线，渲染层按 standOffset 往上画
+      this.reachedEnd = true;
+      this.sieging = true;
+      // siegeTimer/伤害结算由 GameState 入场一击分支初始化（唯一口径）；
+      // 测试直接置 reachedEnd=true 时这里兜底，避免 undefined 参与运算变 NaN
+      this.siegeTimer = this.siegeTimer ?? 0;
+    }
 
     if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt * 5);
   }
@@ -266,9 +288,9 @@ this.row += this.speed * speedMul * this.slowFactor * dt;
     this.spawnDone = false;
   }
 
-  /** 可被攻击/锁定：出场动画中不可（预警圈/钻地/空降未落地时不是实体） */
+  /** 可被攻击/锁定：出场动画中不可（预警圈/钻地/空降未落地时不是实体）；驻墙怪可被攻击（v9.62） */
   isTargetable() {
-    return this.alive && !this.reachedEnd && this.spawnDone;
+    return this.alive && this.spawnDone;
   }
 
   /**
@@ -350,6 +372,11 @@ this.row += this.speed * speedMul * this.slowFactor * dt;
     if (effective <= 0.05) return; // 完全抵抗（巨人 0.9）
     this.row = Math.max(0, this.row - effective);
     this.stunTimer = Math.max(this.stunTimer, 0.2);
+    // v9.62 驻墙战：驻墙怪被推离墙 → 恢复行军，走到墙边重新驻扎再攻击（_counted 已置位，回墙不二次结算入场伤害）
+    if (this.sieging && this.row < this.wallRow) {
+      this.sieging = false;
+      this.reachedEnd = false;
+    }
   }
 
   /** 冻结（干冰弹/冰暴）：免疫单位无效（飞行员/钻地佬）；狂暴巨人免疫控制 */

@@ -39,6 +39,11 @@
     "bountyMult": 3,
     "wallDamageBonus": 1
   },
+  "wallSiege": {
+    "attackInterval": 2.0,
+    "bossAttackInterval": 3.0,
+    "standOffset": 0.45
+  },
   "waveDrops": {
     "stoneBase": [1, 2],
     "stoneBonusChance": 0.35,

@@ -1130,38 +1130,27 @@ export class GameState {
     }
     this.projectiles = this.projectiles.filter(p => p.alive);
 
-    // 城墙受击：敌人碰到墙，按伤害扣墙血；自爆尸额外引爆；无敌期免伤
+    // 城墙受击（v9.62 驻墙战，唯一结算路径）：reachedEnd（含驻墙中）的敌人按各自计时器攻击城墙。
+    // 入场一击：首次抵墙立即结算全额撞墙伤害 + 记漏怪（同旧行为）；此后按 wallSiege 周期攻击
+    // （BOSS 单次按 bossDamageScale 折算，否则 10~12 每 3s 一击，墙 20~32 血撑不过一分钟，漏 BOSS 即死局）。
+    // 敌人不再"撞墙即消失"（原版机制）——保持 alive 可被玩家攻击，杀光驻墙怪波次才能结束。
+    const siegeCfg = this.balance.wallSiege || { attackInterval: 2.0, bossAttackInterval: 3.0, standOffset: 0.45, bossDamageScale: 0.4 };
     for (const e of this.enemies) {
-      if (e.reachedEnd && !e._counted) {
+      if (!e.reachedEnd) continue;
+      if (e.stunTimer > 0) continue; // 眩晕/冻结打断砸墙（计时器同样冻结）——控制技能是守墙手段
+      if (!e._counted) {
+        // 入场一击：立即结算（无敌期到达则免伤不记漏怪，但仍驻扎，解无敌后按周期砸墙）
         e._counted = true;
-        if (this.invulnTimer > 0) continue;
-        let wallDamage = this._getWallDamage(e);
-        const explode = e.behavior?.type === 'explode' ? e.behavior : null;
-        if (explode && !e.exploded) {
-          e.exploded = true;
-          wallDamage += 3; // 自爆额外墙伤
-          this.events.push({ type: 'aoeImpact', x: e.col, y: e.row, radius: explode.radius, color: 0xff6600 });
-        }
-        // v9.39 wallHp 词条减伤：城墙血量 +v（并减伤 v/100%）——统一口径见 _wallDamageAfterReduce
-        wallDamage = this._wallDamageAfterReduce(wallDamage);
-        // v9.39 防线格挡（bracer_block）：每局格挡 N 次撞墙伤害（不扣血），并对撞墙敌人反击
-        if (!this.gemSpecials) this.getResolvedStats(); // 首次结算前也要能读到 gemSpecials
-        const sp = this.gemSpecials;
-        if (sp?.wallBlock > 0) {
-          if (this._wallBlockMax !== sp.wallBlock) { this._wallBlockMax = sp.wallBlock; this._wallBlockLeft = sp.wallBlock; }
-          if (this._wallBlockLeft > 0) {
-            this._wallBlockLeft--;
-            wallDamage = 0;
-            this.events.push({ type: 'wallBlock', x: e.col, y: e.row, left: this._wallBlockLeft });
-            if (!e.isBoss) { e.hp = 0; e.alive = false; this._onKill(e); }
-            else { const r = this._hitEnemy(e, e.maxHp * 0.1, { skill: 'wallBlock' }); if (r.killed) this._onKill(e); }
-          }
-        }
-        this.lives = Math.max(0, this.lives - wallDamage);
-        this.leakedThisWave++;
-        this.events.push({ type: 'wallHit', damage: wallDamage, enemyId: e.id, col: e.col, row: e.row });
-        if (this.lives <= 0) this.gameOver = true;
+        e.siegeTimer = e.isBoss ? siegeCfg.bossAttackInterval : siegeCfg.attackInterval;
+        e.siegeFlash = 1;
+        this._siegeAttack(e, { firstHit: true, siegeCfg });
+        continue;
       }
+      e.siegeTimer -= dt;
+      if (e.siegeTimer > 0) continue;
+      e.siegeTimer = e.isBoss ? siegeCfg.bossAttackInterval : siegeCfg.attackInterval;
+      e.siegeFlash = 1;
+      this._siegeAttack(e, { firstHit: false, siegeCfg });
     }
 
     this.enemies = this.enemies.filter(e => e.alive);
@@ -1690,6 +1679,43 @@ export class GameState {
       enemy.beginSpawnAnim('airdrop');
       this.events.push({ type: 'spawnWarn', x: enemy.col, y: enemy.spawnAnim.targetRow, duration: 0.9, kind: 'airdrop' });
     }
+  }
+
+  /**
+   * 驻墙攻击结算（v9.62 唯一入口）：扣墙血 → wallHit 事件 → 致死判定。
+   * 入场一击（firstHit）记 leakedThisWave（完美波/无尽跳关口径）。
+   * 撞墙/自爆、BOSS 驻墙攻击都必须过这里——别在别处写 lives -=。
+   */
+  _siegeAttack(e, { firstHit = false, siegeCfg } = {}) {
+    if (this.invulnTimer > 0) return; // 无敌期免伤（不重置 siegeTimer——调用方已重置）
+    let wallDamage = this._getWallDamage(e);
+    const explode = e.behavior?.type === 'explode' ? e.behavior : null;
+    if (explode && !e.exploded) {
+      e.exploded = true;
+      wallDamage += 3; // 自爆额外墙伤 + 立即自毁（自爆怪的设计：一次性引爆，不驻墙）
+      this.events.push({ type: 'aoeImpact', x: e.col, y: e.row, radius: explode.radius, color: 0xff6600 });
+      e.hp = 0; e.alive = false; this._onKill(e);
+    }
+    // BOSS 驻墙单次伤害折算（入场一击也折算）：否则 10~12 每 3s 一击，墙 20~32 血撑不过一分钟，漏 BOSS 即死局
+    if (e.isBoss) wallDamage *= siegeCfg?.bossDamageScale ?? 0.4;
+    wallDamage = this._wallDamageAfterReduce(wallDamage);
+    // v9.39 防线格挡（bracer_block）：格挡不扣血，并对砸墙敌人反击
+    if (!this.gemSpecials) this.getResolvedStats(); // 首次结算前也要能读到 gemSpecials
+    const sp = this.gemSpecials;
+    if (sp?.wallBlock > 0) {
+      if (this._wallBlockMax !== sp.wallBlock) { this._wallBlockMax = sp.wallBlock; this._wallBlockLeft = sp.wallBlock; }
+      if (this._wallBlockLeft > 0) {
+        this._wallBlockLeft--;
+        wallDamage = 0;
+        this.events.push({ type: 'wallBlock', x: e.col, y: e.row, left: this._wallBlockLeft });
+        if (!e.isBoss) { e.hp = 0; e.alive = false; this._onKill(e); }
+        else { const r = this._hitEnemy(e, e.maxHp * 0.1, { skill: 'wallBlock' }); if (r.killed) this._onKill(e); }
+      }
+    }
+    this.lives = Math.max(0, this.lives - wallDamage);
+    if (firstHit) this.leakedThisWave++; // 只在首次接触墙记一次（完美波/无尽跳关语义不变）
+    this.events.push({ type: 'wallHit', damage: wallDamage, enemyId: e.id, col: e.col, row: e.row });
+    if (this.lives <= 0) this.gameOver = true;
   }
 
   /**
