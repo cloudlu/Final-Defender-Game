@@ -290,8 +290,12 @@ export class AudioSystem {
 
   wallHit() {
     if (!this._throttle('wallHit', 120)) return;
+    // v9.70：主体原是 120→40Hz 正弦——离线峰值 2.67x hit 达标，但外放物理上发不出
+    // 200Hz 以下（玩家："墙被攻击的声音太小"）。加中高频层：噪声提亮 + 高频点击，
+    // 低频层保留给耳机/好的扬声器。
     this._tone({ freq: 120, freqEnd: 40, type: 'sine', duration: 0.25, volume: 0.5 });
-    this._noise({ duration: 0.15, volume: 0.3, filterFreq: 400 });
+    this._noise({ duration: 0.18, volume: 0.5, filterFreq: 1400 });
+    this._tone({ freq: 320, freqEnd: 90, type: 'triangle', duration: 0.12, volume: 0.4 });
   }
 
   bossRoar() {
@@ -318,16 +322,17 @@ export class AudioSystem {
    * man = "Man in pain"（先锋官挨打）
    * 预加载走 loadVoice（fetch+decode 缓存）；失败回退 _formant 合成（v9.61b 参数）。
    *
-   * v9.69 音量按实测 RMS 校准（工具：tools/sfx-meter 探针，基准 hit RMS≈0.0058）：
-   * zombie RMS 0.093 → 0.09（≈hit 1.4x）/ creature 0.166 → 0.07（≈hit 2.0x，哀嚎本底就响）
-   * / man 0.053 → 0.15（≈hit 1.4x）。首版沿用合成时代"太轻要翻倍"的 0.9/1.0——
-   * 采样天然比合成响一个数量级（实测 ≈hit 14~28x），人声墙掩蔽了 BGM/技能声/一切。
-   * 同时 duck:false（见 playVoice）——短拟声不压 BGM。
+   * v9.69 按 RMS 校准是**错误口径**（玩家复测："敌人受伤、墙被攻击的声音太小"）：
+   * zombie.mp3 长 1.7s，RMS 被前后静音段稀释；hit 是 40ms 能量集中的短脉冲——
+   * 按峰值重算 v9.69 实际输出：enemyHurt ≈0.86x hit / enemyDown ≈0.41x / playerHurt ≈0.59x，
+   * 全在基准之下。v9.70 改按**峰值**校准（工具实测：zombie peak 0.913 / creature 0.563 / man 0.375，
+   * hit peak≈0.095）：zombie 0.16（≈1.5x）/ creature 0.14（≈0.9x 峰值但亮啸叫穿透力强）/
+   * man 0.28（≈1.2x）。
    */
   static VOICE_SFX = {
-    enemyHurt: { url: '/voice/sfx/zombie.mp3', volume: 0.09, duck: false },
-    enemyDown: { url: '/voice/sfx/creature.mp3', volume: 0.07, duck: false },
-    playerHurt: { url: '/voice/sfx/man.mp3', volume: 0.15, duck: false },
+    enemyHurt: { url: '/voice/sfx/zombie.mp3', volume: 0.16, duck: false },
+    enemyDown: { url: '/voice/sfx/creature.mp3', volume: 0.14, duck: false },
+    playerHurt: { url: '/voice/sfx/man.mp3', volume: 0.28, duck: false },
   };
 
   _preloadVoiceSfx() {
