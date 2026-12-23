@@ -60,8 +60,28 @@ describe('v9.39 wallHp 词条（装备/宝石防线血量）', () => {
     e.reachedEnd = true;
     s.update(1 / 60);
     const hit = s.events.find(ev => ev.type === 'wallHit');
-    expect(hit.damage).toBeCloseTo(4 * (1 - 0.14), 4); // 3.44
+    // v9.65 墙伤量化到 0.1（4 × 0.86 = 3.44 → 3.4）：防 lives 连减浮点尾数拖出
+    // 19.999999999 整串（HUD 实测反馈）；墙血池 1400+ 量级，0.04 精度损失可忽略
+    expect(hit.damage).toBe(3.4);
     expect(hit.damage).toBeLessThan(4);
+  });
+  it('v9.65 墙血量化 0.1：BOSS 驻墙 ×0.4 折算（4.4）连减不产生浮点尾数', () => {
+    // BOSS wallDamageOverride 11 × 0.4 = 4.4/击，旧代码 lives 连减 → 20-4.4×3 =
+    // 6.799999999999999（HUD 🛡️ 拖出整串）；量化后每击落 1 位小数，尾数被掐掉
+    const s = mkState([]);
+    const e = spawnEnemy(s, { hp: 1 });
+    e.isBoss = true;
+    e.wallDamageOverride = 11;
+    e.reachedEnd = true;
+    e.sieging = true;
+    e.siegeTimer = 0.001;
+    const before = s.lives;
+    for (let i = 0; i < 3; i++) {
+      e.siegeTimer = 0.001;
+      s.update(1 / 60);
+    }
+    expect(before - s.lives).toBe(13.2);      // 4.4 × 3，精确 1 位小数
+    expect(String(s.lives)).not.toContain('999999'); // 无浮点尾数
   });
 });
 

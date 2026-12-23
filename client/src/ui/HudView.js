@@ -160,7 +160,10 @@ export class HudView {
   update() {
     const s = this.state;
     this.goldText.setText(`💰${s.gold}`);
-    this.livesText.setText(`🛡️${s.lives}`);
+    // v9.65 墙血量化到 0.1（引擎 _spendWallHp 已量化，这里防御性兜底显示）——
+    // 否则 BOSS 驻墙 ×0.4 / wallHp 词条 5% 档折算产生的小数伤害连减，
+    // 浮点尾数直接拖出 19.999999999 整串（玩家实测反馈）。
+    this.livesText.setText(`🛡️${Math.round(s.lives * 10) / 10}`);
     const info = s.getWaveInfo();
     this.waveText.setText(info.active ? `⚔️${info.wave}(${info.remaining})` : `⚔️${info.wave}`);
     this.scoreText.setText(`⭐${s.score}`);

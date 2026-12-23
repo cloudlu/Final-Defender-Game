@@ -889,7 +889,7 @@ export class GameState {
       if (this._flareBurnAcc >= 1) {
         this._flareBurnAcc -= 1;
         const burn = this._wallDamageAfterReduce(this.arena.flareDps || 2);
-        this.lives = Math.max(0, this.lives - burn);
+        this._spendWallHp(burn);
         this.events.push({ type: 'wallHit', damage: burn, enemyId: 'arena', col: 3.5, row: this.wallRow });
         if (this.lives <= 0) this.gameOver = true;
       }
@@ -901,7 +901,7 @@ export class GameState {
         shot.alive = false;
         if (this.invulnTimer <= 0) {
           const shotDamage = this._wallDamageAfterReduce(shot.damage);
-          this.lives = Math.max(0, this.lives - shotDamage);
+          this._spendWallHp(shotDamage);
           this.leakedThisWave++;
           this.events.push({ type: 'wallHit', damage: shotDamage, enemyId: 'bossShot', col: shot.col, row: this.wallRow });
           if (this.lives <= 0) this.gameOver = true;
@@ -1713,7 +1713,7 @@ export class GameState {
         else { const r = this._hitEnemy(e, e.maxHp * 0.1, { skill: 'wallBlock' }); if (r.killed) this._onKill(e); }
       }
     }
-    this.lives = Math.max(0, this.lives - wallDamage);
+    this._spendWallHp(wallDamage);
     if (firstHit) this.leakedThisWave++; // 只在首次接触墙记一次（完美波/无尽跳关语义不变）
     this.events.push({ type: 'wallHit', damage: wallDamage, enemyId: e.id, col: e.col, row: e.row });
     if (this.lives <= 0) this.gameOver = true;
@@ -1734,10 +1734,25 @@ export class GameState {
    * 城墙受击减伤唯一口径（v9.53k）：wallHp 词条每 100 点减伤 1%，封顶 50%。
    * 撞墙/自爆、BOSS 远程弹、solarFlare 环境灼烧都必须过这里——此前后两者直接扣 lives，
    * 同一件装备对"谁打的墙"给出两种结果。
+   *
+   * v9.65 输出量化到 0.1：wallHp 词条减伤是 5% 一档（×0.95/0.9/… 可整除），BOSS 驻墙
+   * ×0.4 折算同样落 1 位小数——否则 lives 连减累积浮点尾数（19.999999999…），
+   * HUD 🛡️ 直接显示整串（玩家："城墙的血被扣了之后会出现很多位小数"）。
    */
   _wallDamageAfterReduce(rawDamage) {
     const reduce = Math.min(0.5, (this.wallHpBonusFlat || 0) / 100 / 100);
-    return reduce > 0 ? Math.max(1, Math.round(rawDamage * (1 - reduce) * 100) / 100) : rawDamage;
+    if (reduce <= 0) return Math.round(rawDamage * 10) / 10;
+    return Math.max(1, Math.round(rawDamage * (1 - reduce) * 10) / 10);
+  }
+
+  /**
+   * 扣墙血唯一出口（v9.65）：伤害经 _wallDamageAfterReduce 折算后在此扣减，
+   * 结果量化到 0.1——减法本身也会产生浮点尾数（18.9 - 4.4 = 14.5000…02），
+   * 只量化伤害不量化 lives，连减几轮后 HUD 🛡️ 仍会拖出一串 9（玩家实测反馈）。
+   * 别在别处写 lives -=（铁律同 _wallDamageAfterReduce）。
+   */
+  _spendWallHp(damage) {
+    this.lives = Math.max(0, Math.round((this.lives - damage) * 10) / 10);
   }
 
   togglePause() { this.paused = !this.paused; return this.paused; }
