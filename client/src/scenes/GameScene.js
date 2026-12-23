@@ -596,6 +596,9 @@ export class GameScene extends Phaser.Scene {
     const result = this.state.useSkill(skillId, col, row);
     if (result) {
       audio.uiClick();
+      // v9.73e 空投轰炸：施放瞬间播"呼啸下落"（audio.airstrike 内部自带 0.35~0.4s 延迟爆点音，
+      // 与 aoeImpact 同帧爆炸的音效形成先呼啸后巨响的顺序——修复此方法全仓库零调用的死代码状态）
+      if (skillId === 'airstrike') audio.airstrike();
       const pos = gridToPixel(col, row);
       const ring = this.add.circle(pos.x, pos.y, 30, 0xffffff, 0).setDepth(160);
       ring.setStrokeStyle(3, 0xffffff, 0.9);
@@ -950,29 +953,26 @@ export class GameScene extends Phaser.Scene {
           } else {
             this.effects.explosion(pos.x, pos.y, ev.radius * GRID.CELL_SIZE, ev.color || 0xff8800, 0.8 + ev.radius * 0.15);
           }
+          // v9.73e 从死分支迁回：温压弹/空投 = 预警圈仪式感（350ms 后二次爆炸）；
+          // 无人机 = 专属 droneStrike 视效（青色小圈冲击波，替代默认爆炸圈的中心）
+          if (ev.skill === 'thermobaric' || ev.skill === 'airstrike') {
+            this.effects.warningCircle(pos.x, pos.y, ev.radius * GRID.CELL_SIZE, 350, 0xff6644);
+          }
+          if (ev.skill === 'drone') {
+            this.effects.droneStrike(pos.x, pos.y, ev.radius * GRID.CELL_SIZE);
+          }
           // v9.73 按技能分音效（事件已带 skill 字段）：冰系用冻结音，其余统一爆炸
           if (ev.skill === 'dryice' || ev.skill === 'icestorm') audio.freeze();
           else audio.explode();
           break;
         }
         case 'skillEffect': {
+          // v9.73e：aoe/chain 类型专用（chainboom 爆炸圈 / 链电链节特效）。
+          // thermobaric/airstrike/drone 的处理已迁到 aoeImpact——它们的 result.type
+          // 是 projectile/airstrike/drone，引擎推的是 aoeImpact（带 skill 字段），
+          // 不会走到这里（此前这里是死代码，v9.73 已把音效迁走，v9.73e 迁走视效）
           const p = gridToPixel(ev.x, ev.y);
-          if (ev.skill === 'thermobaric' || ev.skill === 'airstrike') {
-            // 大招：先落点预警（350ms）再爆炸——"落下"的仪式感
-            this.effects.warningCircle(p.x, p.y, ev.range * GRID.CELL_SIZE, 350, 0xff6644, () => {
-              if (!this.scene.isActive()) return;
-              this.effects.explosion(p.x, p.y, ev.range * GRID.CELL_SIZE, 0xff6600, 1.5);
-              audio.explode();
-            });
-          }
-          if (ev.skill === 'drone') {
-            this.effects.droneStrike(p.x, p.y, (ev.range || 1) * GRID.CELL_SIZE);
-            this.effects.explosion(p.x, p.y, (ev.range || 1) * GRID.CELL_SIZE * 0.7, 0x88ddff, 0.6);
-            audio.explode();
-          }
-          // v9.73：laser/freeze/lightning/cyclone/leapwave 音效迁移到真实事件分支
-          // （beamEffect/zoneEffect/coneEffect/lineEffect——skillEffect 只有 aoe/chain 类型会推，
-          //  此前 6 行接线全是死代码，玩家"技能基本没有声音"的根因）
+          this.effects.explosion(p.x, p.y, (ev.range || 1) * GRID.CELL_SIZE, 0xffcc44, 0.6);
           break;
         }
         case 'beamEffect': {
@@ -1010,7 +1010,9 @@ export class GameScene extends Phaser.Scene {
           const from = gridToPixel(ev.x, ev.y);
           const color = ev.skill === 'empierce' || ev.skill === 'leapwave' ? 0xffff44 : ev.skill === 'airblade' ? 0xaaffcc : 0xcc88ff;
           this.effects.lightningBeam(from.x, from.y, ev.ux, ev.uy, color, 900);
-          audio.lightning(); // v9.73 电磁穿刺/跃迁电子音效（此前挂在死分支 skillEffect 里=死代码，玩家"技能没声"根因）
+          // v9.73e：电系直线（电磁穿刺/跃迁电子）= zap 电弧采样；风系气刃 = 空气撕裂扫频（不再借电声）
+          if (ev.skill === 'airblade') audio.airblade();
+          else audio.lightning();
           break;
         }
         case 'coneEffect': {

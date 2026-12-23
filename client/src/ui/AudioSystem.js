@@ -292,10 +292,11 @@ export class AudioSystem {
     this._tone({ freq: 300, freqEnd: 900, type: 'sine', duration: 0.35, volume: 0.15 });
   }
 
-  /** 装甲车：引擎轰鸣+金属撞击 */
+  /** 装甲车：引擎轰鸣+金属撞击。
+   *  v9.73e 不再借 boom 采样——装甲车与普通爆炸共用 boom2.mp3 会让 7 处爆炸声一片同质，
+   *  这里恢复专属合成音色（70Hz 引擎低鸣 + 噪声履带感），音色区分 > 采样质感。 */
   vehicle() {
     if (!this._throttle('vehicle', 200)) return;
-    if (this._playSkillSfx('boom', { throttleMs: 200 })) return;
     this._tone({ freq: 70, freqEnd: 45, type: 'square', duration: 0.5, volume: 0.4 });
     this._noise({ duration: 0.35, volume: 0.3, filterFreq: 500 });
   }
@@ -321,9 +322,16 @@ export class AudioSystem {
     this._tone({ freq: 400, freqEnd: 1800, type: 'square', duration: 0.18, volume: 0.25 });
   }
 
-  /** 时空裂隙：空间扭曲低鸣 */
+  /** 压缩气刃（风系直线）：空气撕裂扫频（v9.73e——此前借 zap 电弧音，风系"滋啪"带电不对味） */
+  airblade() {
+    if (!this._throttle('airblade', 100)) return;
+    this._noise({ duration: 0.25, volume: 0.3, filterFreq: 1800 });
+    this._tone({ freq: 900, freqEnd: 180, type: 'sine', duration: 0.22, volume: 0.15 });
+  }
+
+  /** 时空裂隙：空间扭曲低鸣（150→600Hz 上滑）。
+   *  v9.73e 同 vehicle：不再借 boom 采样，恢复专属合成音色（裂隙是"空间撕裂"不是爆炸）。 */
   rift() {
-    if (this._playSkillSfx('boom', { throttleMs: 150 })) return;
     this._tone({ freq: 150, freqEnd: 600, type: 'sine', duration: 0.6, volume: 0.3 });
     this._tone({ freq: 150, freqEnd: 400, type: 'triangle', duration: 0.6, volume: 0.2, delay: 0.1 });
   }
