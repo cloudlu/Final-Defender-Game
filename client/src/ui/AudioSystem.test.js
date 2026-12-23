@@ -43,6 +43,15 @@ function installCtx() {
     createBiquadFilter() { const f = { type: '', frequency: { value: 0 }, Q: { value: 0 }, connect: (t) => { (f.__connects ||= []).push(t); return t; } }; return f; },
     decodeAudioData: async () => ({ duration: 2 }),
   };
+  // v9.71 压缩器（真实浏览器都有；测试锁拓扑）：带参数记录，供拓扑断言
+  ctx.createDynamicsCompressor = () => {
+    const c = {
+      threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 },
+      connects: [], context: ctx,
+      connect(t) { c.connects.push(t); return t; },
+    };
+    return c;
+  };
   globalThis.window = globalThis.window || {};
   globalThis.window.AudioContext = function () { return ctx; };
   return { tones, ctx };
@@ -191,19 +200,22 @@ describe('AudioSystem 章节主题 BGM（v9.25）', () => {
   });
 
   // ---- v9.50b：BGM 独立总线——stopBgm 整批淡出（含已排进去的长音），不再"结算页 BGM 继续循环" ----
-  it('BGM 音符全部经过 _bgmGain 总线，不直连 destination；音效仍直连', () => {
+  it('BGM 音符全部经过 _bgmGain 总线；BGM 与音效都汇入压缩器总线（v9.71）', () => {
     const { ctx } = installCtx();
     const a = new AudioSystem();
+    a.unlock();
+    const comp = a._masterBus;
     a.startBgm(1);
     const bus = a._bgmGain;
     expect(bus).toBeTruthy();
-    expect(bus.connects).toContain(ctx.destination);
+    expect(bus.connects).toContain(comp); // BGM 总线 → 压缩器
     const bgmGains = ctx.__gains.filter(g => g !== bus && g.connects.includes(bus));
     expect(bgmGains.length).toBeGreaterThan(0); // 至少低音/琶音走了总线
     a.stopBgm();
-    a.shoot(); // 音效：不走总线
+    a.shoot(); // 音效：不走 BGM 总线，但同样汇入压缩器
     const sfxGains = ctx.__gains.filter(g => g !== bus && !g.connects.includes(bus));
     expect(sfxGains.length).toBeGreaterThan(0);
+    expect(sfxGains.every(g => g.connects.includes(comp))).toBe(true);
   });
 
   it('stopBgm：总线 0.25s 线性淡出到 0 并断开；再 startBgm 建新总线', () => {
@@ -239,7 +251,7 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
     a._voiceCache.set('story:1', { buffer: {}, duration: 9 });
     const h = a.playVoice('story:1', { volume: 0.9 });
     expect(h.duration).toBe(9);
-    expect(a._voiceGain.connects).toContain(ctx.destination); // 人声有独立总线
+    expect(a._voiceGain.connects).toContain(a._masterBus); // 人声有独立总线 → 汇入压缩器（v9.71）
     expect(a._bgmGain.__rampTo).toBe(0.35);                    // 压低 BGM，别盖住台词
     h.stop();
     expect(a._bgmGain.__rampTo).toBe(1);
@@ -429,5 +441,32 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
     a._voiceCache.set('story:1', { buffer: {}, duration: 9 });
     a.playVoice('story:1', { volume: 0.9 });
     expect(a._bgmGain.__rampTo).toBe(0.35);
+  });
+
+  // v9.71 主总线压缩器：全层输出经压缩器再出 destination（防多层峰值叠加削波糊掉 BGM/技能声）
+  it('压缩器总线：_tone/_noise/拟声采样/BGM 全部经 _masterBus，参数为战斗混音配置', () => {
+    const { ctx } = installCtx();
+    const a = new AudioSystem();
+    a.unlock();
+    const comp = a._masterBus;
+    expect(comp).toBeTruthy();
+    expect(comp.connects).toContain(ctx.destination); // 压缩器 → destination
+    expect(comp.threshold.value).toBe(-12);
+    expect(comp.ratio.value).toBe(6);
+    expect(comp.attack.value).toBe(0.003);
+    // 音效（_tone）→ 压缩器
+    const { tones } = { tones: [] };
+    a.shoot();
+    const g = ctx.__gains[ctx.__gains.length - 1];
+    expect(g.connects).toContain(comp);
+    // BGM → 压缩器
+    a.startBgm(1);
+    expect(a._bgmGain.connects).toContain(comp);
+    // 拟声采样 → 人声总线 → 压缩器
+    const key = `sfx:${AudioSystem.VOICE_SFX.enemyHurt.url}`;
+    a._voiceCache.set(key, { buffer: {}, duration: 0.6 });
+    vi.spyOn(Math, 'random').mockReturnValue(0.9);
+    a.enemyHurt();
+    expect(a._voiceGain.connects).toContain(comp);
   });
 });

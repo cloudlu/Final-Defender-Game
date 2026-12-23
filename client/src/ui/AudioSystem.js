@@ -32,6 +32,12 @@ export class AudioSystem {
   /** 共振峰合成的增益校准：带通输出远小于裸振荡器，乘上它让 volume 与 _tone 同口径（离线渲染校准） */
   static FORMANT_GAIN = 6;
 
+  /**
+   * v9.71 主总线压缩器：音效/BGM/拟声全部经这一个 DynamicsCompressorNode 再出 destination。
+   * 背景：v9.70 拟声加大后多层峰值叠加超过 1.0 → 硬削波，安静层（BGM/技能声）在互调失真里
+   * 糊掉（玩家："背景音乐又没了，技能基本没听到声音"）。压缩器把峰值收敛在阈值下，各层
+   * 相对响度关系不变。threshold −12dB、ratio 6:1、attack 3ms / release 0.25s。
+   */
   _ensure() {
     if (this.ctx) return this.ctx;
     try {
@@ -39,7 +45,26 @@ export class AudioSystem {
     } catch {
       this.enabled = false;
     }
+    if (this.ctx && typeof this.ctx.createDynamicsCompressor === 'function') {
+      try {
+        const comp = this.ctx.createDynamicsCompressor();
+        comp.threshold.value = -12;
+        comp.knee.value = 24;
+        comp.ratio.value = 6;
+        comp.attack.value = 0.003;
+        comp.release.value = 0.25;
+        comp.connect(this.ctx.destination);
+        this._masterBus = comp;
+      } catch { this._masterBus = null; }
+    } else {
+      this._masterBus = null;
+    }
     return this.ctx;
+  }
+
+  /** v9.71：所有声音的最终出口——压缩器存在走压缩器，否则直连 destination（mock/降级） */
+  _out(ctx) {
+    return (this._masterBus && this._masterBus.context === ctx) ? this._masterBus : ctx.destination;
   }
 
   /** 首次用户交互时调用（浏览器自动播放策略） */
@@ -70,7 +95,7 @@ export class AudioSystem {
     if (freqEnd) osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), t0 + duration);
     gain.gain.setValueAtTime(volume * this.volume, t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
-    osc.connect(gain).connect(bus || ctx.destination);
+    osc.connect(gain).connect(bus || this._out(ctx));
     osc.start(t0);
     osc.stop(t0 + duration + 0.02);
   }
@@ -93,7 +118,7 @@ export class AudioSystem {
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(volume * this.volume, t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
-    src.connect(filter).connect(gain).connect(bus || ctx.destination);
+    src.connect(filter).connect(gain).connect(bus || this._out(ctx));
     src.start(t0);
   }
 
@@ -148,7 +173,7 @@ export class AudioSystem {
     osc.connect(bp1.input); osc.connect(bp2.input);
     throat.connect(throatGain);
     bp1.output.connect(env); bp2.output.connect(env); throatGain.connect(env);
-    env.connect(ctx.destination);
+    env.connect(this._out(ctx));
     osc.start(t0); osc.stop(t0 + duration + 0.02);
     throat.start(t0); throat.stop(t0 + duration + 0.02);
 
@@ -163,7 +188,7 @@ export class AudioSystem {
       const bg = ctx.createGain();
       bg.gain.setValueAtTime(peak * breath * 0.5, t0);
       bg.gain.exponentialRampToValueAtTime(0.001, t0 + duration * 0.8);
-      src.connect(bf).connect(bg).connect(ctx.destination);
+      src.connect(bf).connect(bg).connect(this._out(ctx));
       src.start(t0);
     }
   }
@@ -176,16 +201,18 @@ export class AudioSystem {
     this._tone({ freq: 880, freqEnd: 220, type: 'square', duration: 0.07, volume: 0.25 });
   }
 
-  /** 温压弹/燃油弹：低沉"噗"发射（炮弹感） */
+  /** 温压弹/燃油弹：低沉"噗"发射（炮弹感）→ v9.71 霰弹枪采样优先 */
   shootHeavy() {
     if (!this._throttle('shootHeavy', 120)) return;
+    if (this._playSkillSfx('shotgun', { throttleMs: 120 })) return;
     this._tone({ freq: 180, freqEnd: 60, type: 'square', duration: 0.14, volume: 0.35 });
     this._noise({ duration: 0.08, volume: 0.15, filterFreq: 900 });
   }
 
-  /** 干冰弹/冰系：清脆"叮"高频 */
+  /** 干冰弹/冰系：清脆"叮"高频 → v9.71 sparkle 采样优先 */
   shootIce() {
     if (!this._throttle('shootIce', 100)) return;
+    if (this._playSkillSfx('sparkle', { throttleMs: 100 })) return;
     this._tone({ freq: 2200, freqEnd: 3200, type: 'sine', duration: 0.08, volume: 0.2 });
     this._tone({ freq: 3300, type: 'triangle', duration: 0.05, volume: 0.1, delay: 0.03 });
   }
@@ -217,28 +244,33 @@ export class AudioSystem {
 
   explode() {
     if (!this._throttle('explode', 80)) return;
+    if (this._playSkillSfx('boom', { throttleMs: 80 })) return;
     this._noise({ duration: 0.3, volume: 0.5, filterFreq: 600 });
     this._tone({ freq: 90, freqEnd: 30, type: 'sine', duration: 0.3, volume: 0.5 });
   }
 
   freeze() {
+    if (this._playSkillSfx('sparkle', { throttleMs: 90 })) return;
     this._tone({ freq: 1800, freqEnd: 2600, type: 'sine', duration: 0.15, volume: 0.2 });
     this._tone({ freq: 2400, freqEnd: 3200, type: 'sine', duration: 0.12, volume: 0.15, delay: 0.05 });
   }
 
   lightning() {
+    if (this._playSkillSfx('zap', { throttleMs: 90 })) return;
     this._noise({ duration: 0.08, volume: 0.3, filterFreq: 4000 });
     this._tone({ freq: 160, freqEnd: 60, type: 'sawtooth', duration: 0.15, volume: 0.3 });
   }
 
   laser() {
     if (!this._throttle('laser', 100)) return;
+    if (this._playSkillSfx('laser', { throttleMs: 100 })) return;
     this._tone({ freq: 2200, freqEnd: 400, type: 'sawtooth', duration: 0.25, volume: 0.3 });
   }
 
   /** 旋风加农：风声呼啸（噪声扫频） */
   cyclone() {
     if (!this._throttle('cyclone', 150)) return;
+    if (this._playSkillSfx('rocket', { throttleMs: 150 })) return;
     this._noise({ duration: 0.4, volume: 0.35, filterFreq: 1200 });
     this._tone({ freq: 300, freqEnd: 900, type: 'sine', duration: 0.35, volume: 0.15 });
   }
@@ -246,12 +278,14 @@ export class AudioSystem {
   /** 装甲车：引擎轰鸣+金属撞击 */
   vehicle() {
     if (!this._throttle('vehicle', 200)) return;
+    if (this._playSkillSfx('boom', { throttleMs: 200 })) return;
     this._tone({ freq: 70, freqEnd: 45, type: 'square', duration: 0.5, volume: 0.4 });
     this._noise({ duration: 0.35, volume: 0.3, filterFreq: 500 });
   }
 
   /** 制导激光：锁定音+高能发射 */
   guided() {
+    if (this._playSkillSfx('laser', { throttleMs: 120 })) return;
     this._tone({ freq: 600, freqEnd: 1500, type: 'sine', duration: 0.15, volume: 0.25 });
     this._tone({ freq: 1800, freqEnd: 600, type: 'sawtooth', duration: 0.2, volume: 0.2, delay: 0.12 });
   }
@@ -266,11 +300,13 @@ export class AudioSystem {
   /** 跃迁电子：电弧跃迁音 */
   leapwave() {
     if (!this._throttle('leapwave', 100)) return;
+    if (this._playSkillSfx('zap', { throttleMs: 100 })) return;
     this._tone({ freq: 400, freqEnd: 1800, type: 'square', duration: 0.18, volume: 0.25 });
   }
 
   /** 时空裂隙：空间扭曲低鸣 */
   rift() {
+    if (this._playSkillSfx('boom', { throttleMs: 150 })) return;
     this._tone({ freq: 150, freqEnd: 600, type: 'sine', duration: 0.6, volume: 0.3 });
     this._tone({ freq: 150, freqEnd: 400, type: 'triangle', duration: 0.6, volume: 0.2, delay: 0.1 });
   }
@@ -329,16 +365,31 @@ export class AudioSystem {
    * hit peak≈0.095）：zombie 0.16（≈1.5x）/ creature 0.14（≈0.9x 峰值但亮啸叫穿透力强）/
    * man 0.28（≈1.2x）。
    */
-  static VOICE_SFX = {
+   static VOICE_SFX = {
+    // 拟声（v9.70 峰值校准）
     enemyHurt: { url: '/voice/sfx/zombie.mp3', volume: 0.16, duck: false },
     enemyDown: { url: '/voice/sfx/creature.mp3', volume: 0.14, duck: false },
     playerHurt: { url: '/voice/sfx/man.mp3', volume: 0.28, duck: false },
+    // 技能音（v9.71）：preview mp3 是多变体拼接，offset/maxDuration 截取最好的一段
+    laser: { url: '/voice/sfx/laser3.mp3', volume: 0.35, duck: false, offset: 0, maxDuration: 1.2 },
+    zap: { url: '/voice/sfx/zap2.mp3', volume: 0.3, duck: false, offset: 0, maxDuration: 0.45 },
+    boom: { url: '/voice/sfx/boom2.mp3', volume: 0.3, duck: false, offset: 0, maxDuration: 0.9 },
+    shotgun: { url: '/voice/sfx/shotgun.mp3', volume: 0.3, duck: false },
+    rocket: { url: '/voice/sfx/rocket.mp3', volume: 0.25, duck: false, offset: 0, maxDuration: 1.2 },
+    sparkle: { url: '/voice/sfx/sparkle.mp3', volume: 0.25, duck: false },
   };
 
   _preloadVoiceSfx() {
     if (this._voiceSfxPreloaded || typeof fetch !== 'function') return;
     this._voiceSfxPreloaded = true;
     for (const cfg of Object.values(AudioSystem.VOICE_SFX)) this.loadVoice(`sfx:${cfg.url}`, cfg.url).catch(() => {});
+  }
+
+  /** v9.71 技能音采样入口：独立节流（sk_ 前缀不与拟声互抢窗口）。返回 false = 采样没播，
+   *  调用方回退合成。技能音不受 🗣️ 管辖（cfg.voiceGated 未设 → ignoreVoicePref）。 */
+  _playSkillSfx(key, { rate = 1, throttleMs = 80 } = {}) {
+    if (!this._throttle(`sk_${key}`, throttleMs)) return true; // 节流中=已"处理"，不要回退合成（否则节流期会叠合成音）
+    return this._playVoiceSfx(key, { rate });
   }
 
   /** 敌人受击：采样（真实"哎呦"）优先，未加载/失败回退合成（v9.61b 校准参数）
@@ -366,13 +417,19 @@ export class AudioSystem {
     this._formant({ base: 190, end: 118, duration: 0.12, volume: 0.32, f1: 950, f2: 1700, breath: 0.4 });
   }
 
-  /** v9.68 采样拟声：playVoice 已带 voiceEnabled 门控 + BGM ducking（onended 配对释放）；
-   *  返回 true=已播。rate 变调：普通怪略升调（短促），BOSS 降调（更低沉）。 */
+  /** v9.68 采样拟声：playVoice 已带开关门控 + BGM ducking（onended 配对释放）；
+   *  返回 true=已播。rate 变调：普通怪略升调（短促），BOSS 降调（更低沉）。
+   *  v9.71：voiceGated=false 的技能音不受 🗣️ 管辖（是音效不是人声），只受音效总开关。 */
   _playVoiceSfx(key, { rate = 1 } = {}) {
     const cfg = AudioSystem.VOICE_SFX[key];
     if (!cfg) return false;
+    if (!cfg.voiceGated && !this.enabled) return false;
     this._preloadVoiceSfx();
-    return !!this.playVoice(`sfx:${cfg.url}`, { volume: cfg.volume, rate, duck: cfg.duck });
+    return !!this.playVoice(`sfx:${cfg.url}`, {
+      volume: cfg.volume, rate, duck: cfg.duck,
+      offset: cfg.offset, maxDuration: cfg.maxDuration,
+      ignoreVoicePref: !cfg.voiceGated,
+    });
   }
 
   // ==================== 人声采样（v9.61 过场旁白） ====================
@@ -382,7 +439,7 @@ export class AudioSystem {
     if (!this._voiceGain) {
       this._voiceGain = ctx.createGain();
       this._voiceGain.gain.value = this.voiceVolume;
-      this._voiceGain.connect(ctx.destination);
+      this._voiceGain.connect(this._out(ctx));
     }
     return this._voiceGain;
   }
@@ -438,10 +495,14 @@ export class AudioSystem {
    * 播放已缓存的人声。并发上限 3：超了抢最旧的（一次 AOE 命中不能叠十几条人声）。
    * @param duck v9.68：是否压低 BGM。旁白长台词需要（true 默认）；战斗拟声短采样**不要**——
    *   拟声每 150ms 触发一次、采样长 1.7s，duck 计数永不归零，BGM 整场被按在 0.35（"背景音乐没了"）。
+   * @param offset/maxDuration v9.71：截取播放。Mixkit preview mp3 常是"多变体拼接"（页面标 0:01
+   *   实际 11s），战斗音效取最好的一段截短用——offset 起播、maxDuration 提前 stop（都按采样原始
+   *   时长计，rate 变调后实际时长 = maxDuration/rate）。
+   * @param ignoreVoicePref v9.71：技能音等非人声采样设 true——只受音效总开关，不受 🗣️。
    * @returns {{ key: string, duration: number, stop: () => void } | null}
    */
-  playVoice(key, { volume = 1, rate = 1, duck = true } = {}) {
-    if (!this.enabled || !this.voiceEnabled) return null;
+  playVoice(key, { volume = 1, rate = 1, duck = true, offset = 0, maxDuration = null, ignoreVoicePref = false } = {}) {
+    if (!this.enabled || (!this.voiceEnabled && !ignoreVoicePref)) return null;
     const rec = this._voiceCache.get(key);
     if (!rec) return null;
     const ctx = this._ensure();
@@ -455,8 +516,10 @@ export class AudioSystem {
     gain.gain.value = volume * this.voiceVolume;
     src.connect(gain).connect(this._voiceBus(ctx));
 
+    const dur = maxDuration ? Math.min(maxDuration, rec.duration) : rec.duration;
+    const stopAt = offset + dur;
     const handle = {
-      key, src, duck, duration: rec.duration / rate,
+      key, src, duck, duration: dur / rate,
       stop: () => {
         try { src.onended = null; src.stop(); } catch { /* 已结束 */ }
         this._releaseVoice(handle);
@@ -465,7 +528,7 @@ export class AudioSystem {
     src.onended = () => this._releaseVoice(handle);
     this._activeVoices.push(handle);
     if (duck) this._duckBgm(true);
-    src.start();
+    if (offset > 0) src.start(undefined, offset, dur); else src.start();
     return handle;
   }
 
@@ -550,7 +613,7 @@ export class AudioSystem {
     // 3s 铺底长音和延迟回声）。此前 stopBgm 只 clearTimeout，最后一拍的长音会继续响到自然结束
     this._bgmGain = ctx.createGain();
     this._bgmGain.gain.value = 1;
-    this._bgmGain.connect(ctx.destination);
+    this._bgmGain.connect(this._out(ctx));
     this._scheduleBgm();
   }
 
