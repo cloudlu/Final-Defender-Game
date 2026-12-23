@@ -293,7 +293,7 @@ export class GameState {
           if (r.killed) this._onKill(e);
         }
       }
-      this.events.push({ type: 'aoeImpact', x: tx, y: ty, radius: result.aoe, color: 0xffcc44 });
+      this.events.push({ type: 'aoeImpact', x: tx, y: ty, radius: result.aoe, color: 0xffcc44, skill: skillId });
     } else if (result.type === 'beam') {
       // 镭射：贯穿落点所在整列（从英雄到屏幕顶部），命中路径上所有敌人
       const col = tx;
@@ -325,7 +325,7 @@ export class GameState {
           if (r.killed) this._onKill(e);
         }
       }
-      this.events.push({ type: 'aoeImpact', x: bx, y: by, radius: result.aoe, color: this._getSkillColor(skillId) });
+      this.events.push({ type: 'aoeImpact', x: bx, y: by, radius: result.aoe, color: this._getSkillColor(skillId), skill: skillId });
     } else if (result.type === 'aoe') {
       for (const enemy of this.enemies) {
         if (!enemy.alive) continue;
@@ -1258,7 +1258,7 @@ export class GameState {
           if (p.effect) this._applyEffect(e, p.effect);
         }
       }
-      this.events.push({ type: 'aoeImpact', x: p.col, y: p.row, radius: p.aoe, color: p.color });
+      this.events.push({ type: 'aoeImpact', x: p.col, y: p.row, radius: p.aoe, color: p.color, skill: p.skillId });
     } else if (p.targetEnemy?.alive && !p.hitIds.has(p.targetEnemy.id)) {
       // 非 aoe 追踪弹终点单体结算（宠物弹/穿透用尽的弹：路径碰撞没打到的补一刀）
       p.hitIds.add(p.targetEnemy.id);

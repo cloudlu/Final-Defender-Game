@@ -2,7 +2,7 @@
  * AudioSystem: WebAudio 程序化音效合成（零素材文件）。
  * 单例。所有音效由振荡器+噪声+包络合成，音量统一控制，支持开关。
  */
-/** 语音开关：纯听觉偏好，照 FxSettings 模式存 localStorage（不进存档） */
+/** 语音开关：纯听觉偏好，照 FxSettings 段落模式存 localStorage（不进存档） */
 const VOICE_PREF_KEY = 'lastline_voice';
 const readVoicePref = () => {
   try { return (globalThis.localStorage ?? globalThis.window?.localStorage)?.getItem(VOICE_PREF_KEY) !== '0'; } catch { return true; }
@@ -11,17 +11,33 @@ const writeVoicePref = (on) => {
   try { (globalThis.localStorage ?? globalThis.window?.localStorage)?.setItem(VOICE_PREF_KEY, on ? '1' : '0'); } catch { /* 隐私模式 */ }
 };
 
+/** v9.73 分路音量（音效/人声/音乐），照 FxSettings 模式存 localStorage（纯听觉偏好不进存档） */
+const VOL_PREF_KEY = 'lastline_volume';
+const readVolPref = () => {
+  try {
+    const raw = (globalThis.localStorage ?? globalThis.window?.localStorage)?.getItem(VOL_PREF_KEY);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    const clamp = (v) => Math.max(0, Math.min(1, Number(v) || 0));
+    return { sfx: clamp(o.sfx ?? 1), voice: clamp(o.voice ?? 1), music: clamp(o.music ?? 1) };
+  } catch { return null; }
+};
+
 export class AudioSystem {
   constructor() {
     this.ctx = null; // 懒初始化（首次用户交互后）
     this.enabled = true;
     this.volume = 0.35;
+    // v9.73 分路音量：音效/人声/音乐独立可调，持久化 localStorage.lastline_volume
+    const volPref = readVolPref();
+    this.sfxVolume = volPref ? volPref.sfx : 1;
+    this.voiceVolume = volPref ? volPref.voice : 1;
+    this.musicVolume = volPref ? volPref.music : 1;
     this._lastPlay = {}; // 节流
     this._bgmGain = null; // BGM 总线（startBgm 建 / stopBgm 淡出断开）
 
     // v9.61 人声：预生成旁白走采样通道，战斗拟声走合成。独立总线便于单独调音量/独立开关
     this.voiceEnabled = readVoicePref();
-    this.voiceVolume = 1;
     this._voiceGain = null;      // 人声总线
     this._voiceCache = new Map(); // key → { buffer, duration }
     this._voiceLoading = new Map(); // key → Promise（并发去重）
@@ -93,7 +109,7 @@ export class AudioSystem {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, t0);
     if (freqEnd) osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), t0 + duration);
-    gain.gain.setValueAtTime(volume * this.volume, t0);
+    gain.gain.setValueAtTime(volume * this.volume * this.sfxVolume, t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
     osc.connect(gain).connect(bus || this._out(ctx));
     osc.start(t0);
@@ -116,7 +132,7 @@ export class AudioSystem {
     filter.type = 'lowpass';
     filter.frequency.value = filterFreq;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(volume * this.volume, t0);
+    gain.gain.setValueAtTime(volume * this.volume * this.sfxVolume, t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
     src.connect(filter).connect(gain).connect(bus || this._out(ctx));
     src.start(t0);
@@ -141,7 +157,7 @@ export class AudioSystem {
     const t0 = ctx.currentTime;
     // 带通只放行源信号的一小段频带，输出远小于同 volume 的裸振荡器；这里补一个固定增益让 volume 口径
     // 与 _tone 对齐（离线渲染校准：enemyHurt 峰值 ≈ hit 的 1.0 倍，见 voice-level-check.mjs）
-    const peak = volume * this.volume * AudioSystem.FORMANT_GAIN;
+    const peak = volume * this.volume * this.voiceVolume * AudioSystem.FORMANT_GAIN;
 
     // 声源：锯齿波（基频 + 谐波，共振峰从里面"挑"出元音）
     const osc = ctx.createOscillator();
@@ -366,10 +382,10 @@ export class AudioSystem {
    * man 0.28（≈1.2x）。
    */
    static VOICE_SFX = {
-    // 拟声（v9.70 峰值校准）
-    enemyHurt: { url: '/voice/sfx/zombie.mp3', volume: 0.16, duck: false },
-    enemyDown: { url: '/voice/sfx/creature.mp3', volume: 0.14, duck: false },
-    playerHurt: { url: '/voice/sfx/man.mp3', volume: 0.28, duck: false },
+    // 拟声（v9.70 峰值校准）。voiceGated: true = 归 🗣️ 人声开关管（是"人声"）；技能音不设=只归音效总开关
+    enemyHurt: { url: '/voice/sfx/zombie.mp3', volume: 0.16, duck: false, voiceGated: true },
+    enemyDown: { url: '/voice/sfx/creature.mp3', volume: 0.14, duck: false, voiceGated: true },
+    playerHurt: { url: '/voice/sfx/man.mp3', volume: 0.28, duck: false, voiceGated: true },
     // 技能音（v9.71）：preview mp3 是多变体拼接，offset/maxDuration 截取最好的一段
     laser: { url: '/voice/sfx/laser3.mp3', volume: 0.35, duck: false, offset: 0, maxDuration: 1.2 },
     zap: { url: '/voice/sfx/zap2.mp3', volume: 0.3, duck: false, offset: 0, maxDuration: 0.45 },
@@ -469,7 +485,7 @@ export class AudioSystem {
       const t = this.ctx.currentTime;
       bus.gain.cancelScheduledValues(t);
       bus.gain.setValueAtTime(bus.gain.value, t);
-      bus.gain.linearRampToValueAtTime(on ? 0.35 : 1, t + (on ? 0.03 : 0.4));
+      bus.gain.linearRampToValueAtTime(on ? this.musicVolume * 0.35 : this.musicVolume, t + (on ? 0.03 : 0.4));
     } catch { /* ctx 已关闭 */ }
   }
 
@@ -562,6 +578,36 @@ export class AudioSystem {
     if (!on) this.stopVoice();
   }
 
+  /**
+   * v9.73 分路音量设置：任意一路 0~1，实时作用于已存在的总线，并持久化。
+   * sfx → 影响后续 _tone/_noise 合成音；voice → 人声总线（_voiceGain）+ 拟声合成；
+   * music → BGM 总线（_bgmGain，ducking 恢复到 musicVolume 而非 1）+ 采样 BGM 源 gain。
+   */
+  setVolumes({ sfx, voice, music } = {}) {
+    if (sfx != null) this.sfxVolume = Math.max(0, Math.min(1, sfx));
+    if (voice != null) this.voiceVolume = Math.max(0, Math.min(1, voice));
+    if (music != null) this.musicVolume = Math.max(0, Math.min(1, music));
+    // 人声总线实时生效
+    if (this._voiceGain) this._voiceGain.gain.value = this.voiceVolume;
+    // BGM 总线实时生效（合成+采样同路）：base = ducked ? musicVolume×0.35 : musicVolume
+    if (this._bgmGain && this.ctx) {
+      try {
+        const t = this.ctx.currentTime;
+        const base = this._bgmDucked ? this.musicVolume * 0.35 : this.musicVolume;
+        this._bgmGain.gain.cancelScheduledValues(t);
+        this._bgmGain.gain.setValueAtTime(this._bgmGain.gain.value, t);
+        this._bgmGain.gain.linearRampToValueAtTime(base, t + 0.1);
+      } catch { /* ctx 已关闭 */ }
+    }
+    // 持久化
+    try {
+      (globalThis.localStorage ?? globalThis.window?.localStorage)?.setItem(
+        VOL_PREF_KEY,
+        JSON.stringify({ sfx: this.sfxVolume, voice: this.voiceVolume, music: this.musicVolume })
+      );
+    } catch { /* 隐私模式 */ }
+  }
+
   // ==================== BGM（v9.25 程序化多轨：按章节风格 + BOSS 分层） ====================
 
   /**
@@ -629,7 +675,7 @@ export class AudioSystem {
     // v9.50b：BGM 独立总线——所有 BGM 音符经过这个 GainNode，stopBgm 时整批淡出（包括已排进去的
     // 3s 铺底长音和延迟回声）。此前 stopBgm 只 clearTimeout，最后一拍的长音会继续响到自然结束
     this._bgmGain = ctx.createGain();
-    this._bgmGain.gain.value = 1;
+    this._bgmGain.gain.value = this.musicVolume;
     this._bgmGain.connect(this._out(ctx));
     // v9.72 真实 BGM 采样优先：合成主题先垫底（零静音窗口），采样到货交叉替换，失败合成继续
     const track = AudioSystem.BGM_TRACKS[themeKey];
@@ -678,12 +724,13 @@ export class AudioSystem {
       } catch { /* ctx 已关闭 */ }
     }
     this._bgmGain = ctx.createGain();
-    this._bgmGain.gain.value = this._bgmDucked ? 0.35 : 1;
+    this._bgmGain.gain.value = this._bgmDucked ? this.musicVolume * 0.35 : this.musicVolume;
     this._bgmGain.connect(this._out(ctx));
   }
 
   /** v9.72 播放已解码的 BGM buffer：loop + 经 _bgmGain（ducking 跟合成 BGM 同路径）。
-   *  src 前加独立 gain 承载 track.volume——_bgmGain 归 ducking 管，混在一起会互相覆盖。 */
+   *  src 前加独立 gain 承载 track.volume（曲目间响度平衡）——musicVolume 在 _bgmGain 上
+   *  统一作用（合成/采样同路），不在这里重复乘（否则音量平方）。 */
   _playBgmBuffer(rec, track) {
     if (!this._bgmPlaying || !this.ctx) return;
     const ctx = this.ctx;
@@ -691,7 +738,7 @@ export class AudioSystem {
     this._bgmSrc.buffer = rec.buffer;
     this._bgmSrc.loop = true;
     const g = ctx.createGain();
-    g.gain.value = (track && track.volume != null) ? track.volume : 0.5;
+    g.gain.value = (track && track.volume != null ? track.volume : 0.5);
     this._bgmSrc.connect(g);
     g.connect(this._bgmGain);
     this._bgmSrc.start();

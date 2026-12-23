@@ -20,7 +20,7 @@ function installCtx() {
     },
     createGain() {
       const g = {
-        gain: { value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {}, linearRampToValueAtTime(v) { g.__rampTo = v; } },
+        gain: { value: 1, setValueAtTime(v) { g.__setTo = v; }, exponentialRampToValueAtTime() {}, cancelScheduledValues() {}, linearRampToValueAtTime(v) { g.__rampTo = v; } },
         connects: [], disconnected: false,
         connect(t) { g.connects.push(t); return t; },
         disconnect() { g.disconnected = true; },
@@ -536,5 +536,70 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
     a.stopBgm();
     expect(src.stopped).toBe(true); // 闭包引用：stopBgm 内 src.stop() 已调
     expect(a._bgmThemeKey).toBeNull();
+  });
+});
+describe('AudioSystem 分路音量 + 开关分界（v9.73）', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] }); installCtx(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('🗣️ 关（voiceEnabled=false）：拟声采样被拦，技能采样照播（ignoreVoicePref）', () => {
+    const a = new AudioSystem();
+    a.unlock();
+    a.setVoiceEnabled(false);
+    const hurtKey = `sfx:${AudioSystem.VOICE_SFX.enemyHurt.url}`;
+    a._voiceCache.set(hurtKey, { buffer: {}, duration: 0.6 });
+    expect(a._playVoiceSfx('enemyHurt', {})).toBe(false);
+    const laserKey = `sfx:${AudioSystem.VOICE_SFX.laser.url}`;
+    a._voiceCache.set(laserKey, { buffer: {}, duration: 1.2 });
+    expect(a._playVoiceSfx('laser', {})).toBe(true);
+  });
+
+  it('setVolumes：越界夹紧 0~1；人声总线实时跟随；合成音效 gain 乘 sfxVolume', () => {
+    const a = new AudioSystem();
+    a.unlock();
+    a.setVolumes({ sfx: 2, voice: -1 }); // 越界夹紧
+    expect(a.sfxVolume).toBe(1);
+    expect(a.voiceVolume).toBe(0);
+    a.setVolumes({ voice: 0.6 });
+    a._voiceBus(a.ctx);
+    expect(a._voiceGain.gain.value).toBe(0.6);
+    // 合成音效走 sfxVolume：直接调 _tone（绕开 hit 的节流），其 gain.value 已乘 sfxVolume
+    a.setVolumes({ sfx: 0.5 });
+    const ctx = a.ctx;
+    const before = ctx.__gains.length;
+    a._tone({ freq: 200, type: 'triangle', duration: 0.06, volume: 0.3 });
+    expect(ctx.__gains.length).toBeGreaterThan(before);
+    const g = ctx.__gains[before]; // 第一个新建的 gain 是 _tone 的包络（_out 主总线在它之后惰性创建）
+    expect(g.__setTo).toBeCloseTo(0.3 * 0.35 * 0.5); // mock 把 setValueAtTime 记在节点顶层：tone.volume × this.volume × sfxVolume
+  });
+
+  it('音量持久化：setVolumes 写入，构造器从同一存储读回（stub localStorage）', () => {
+    const store = {};
+    globalThis.window = globalThis.window || {};
+    globalThis.window.localStorage = {
+      getItem: (k) => store[k] ?? null,
+      setItem: (k, v) => { store[k] = String(v); },
+    };
+    const a1 = new AudioSystem();
+    a1.unlock();
+    a1.setVolumes({ sfx: 0.3, voice: 0.5, music: 0.8 });
+    const a2 = new AudioSystem();
+    expect(a2.sfxVolume).toBe(0.3);
+    expect(a2.voiceVolume).toBe(0.5);
+    expect(a2.musicVolume).toBe(0.8);
+    delete globalThis.window.localStorage;
+  });
+
+  it('BGM ducking：_bgmDucked 状态翻转 + setVolumes 后 _bgmGain 初值 = musicVolume', () => {
+    const a = new AudioSystem();
+    a.unlock();
+    a.startBgm(1);
+    expect(a._bgmGain.gain.value).toBe(a.musicVolume); // musicVolume 默认 1
+    a.setVolumes({ music: 0.4 });
+    expect(a.musicVolume).toBe(0.4);
+    a._duckBgm(true, 't');
+    expect(a._bgmDucked).toBe(true);
+    a._duckBgm(false, 't');
+    expect(a._bgmDucked).toBe(false);
   });
 });

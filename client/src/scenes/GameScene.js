@@ -942,7 +942,9 @@ export class GameScene extends Phaser.Scene {
           } else {
             this.effects.explosion(pos.x, pos.y, ev.radius * GRID.CELL_SIZE, ev.color || 0xff8800, 0.8 + ev.radius * 0.15);
           }
-          audio.explode();
+          // v9.73 按技能分音效（事件已带 skill 字段）：冰系用冻结音，其余统一爆炸
+          if (ev.skill === 'dryice' || ev.skill === 'icestorm') audio.freeze();
+          else audio.explode();
           break;
         }
         case 'skillEffect': {
@@ -960,15 +962,15 @@ export class GameScene extends Phaser.Scene {
             this.effects.explosion(p.x, p.y, (ev.range || 1) * GRID.CELL_SIZE * 0.7, 0x88ddff, 0.6);
             audio.explode();
           }
-          if (ev.skill === 'dryice' || ev.skill === 'icestorm') audio.freeze();
-          if (ev.skill === 'empierce') audio.lightning();
-          if (ev.skill === 'ray') audio.laser();
-          if (ev.skill === 'cyclone') audio.cyclone();
-          if (ev.skill === 'leapwave') audio.leapwave();
+          // v9.73：laser/freeze/lightning/cyclone/leapwave 音效迁移到真实事件分支
+          // （beamEffect/zoneEffect/coneEffect/lineEffect——skillEffect 只有 aoe/chain 类型会推，
+          //  此前 6 行接线全是死代码，玩家"技能基本没有声音"的根因）
           break;
         }
         case 'beamEffect': {
           this.effects.laserBeam(this.state.player.x, this.state.player.y, ev.col);
+          // v9.73：高能射线音效（此前挂在永不到来的 skillEffect 上=死代码）
+          audio.laser();
           fx.shake(this, 120, 0.004, { highFreq: true }); // 技能 CD 短，高攻速下频繁触发
           break;
         }
@@ -978,8 +980,10 @@ export class GameScene extends Phaser.Scene {
           const r = ev.radius * GRID.CELL_SIZE;
           if (ev.skill === 'fuelbomb') {
             this.effects.fireZone(p.x, p.y, r, 4.1, 0xff6a1a);
+            audio.explode(); // v9.73 燃油弹落火音
           } else if (ev.skill === 'icestorm') {
             this.effects.frostZone(p.x, p.y, r, 1.6 + 0.3, 0x9fe0ff);
+            audio.freeze(); // v9.73 冰暴冻结音（死分支迁移）
           } else {
             const g = this.add.graphics().setDepth(35);
             g.fillStyle(ev.color, 0.22); g.fillCircle(p.x, p.y, r);
@@ -996,6 +1000,7 @@ export class GameScene extends Phaser.Scene {
           const from = gridToPixel(ev.x, ev.y);
           const color = ev.skill === 'empierce' || ev.skill === 'leapwave' ? 0xffff44 : ev.skill === 'airblade' ? 0xaaffcc : 0xcc88ff;
           this.effects.lightningBeam(from.x, from.y, ev.ux, ev.uy, color, 900);
+          audio.lightning(); // v9.73 电磁穿刺/跃迁电子音效（此前挂在死分支 skillEffect 里=死代码，玩家"技能没声"根因）
           break;
         }
         case 'coneEffect': {

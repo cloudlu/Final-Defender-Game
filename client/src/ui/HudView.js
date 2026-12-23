@@ -32,7 +32,7 @@ export class HudView {
 
     // 控制按钮组（顶栏内，右侧等距 32px 排列）：⏸ ✨ 倍速 🔊 🗣️（v9.61 加入语音开关后重排）
     const ctrlY = 16;
-    const BX = { pause: GAME_WIDTH - 160, fx: GAME_WIDTH - 128, speed: GAME_WIDTH - 96, sound: GAME_WIDTH - 64, voice: GAME_WIDTH - 32 };
+    const BX = { mixer: GAME_WIDTH - 192, pause: GAME_WIDTH - 160, fx: GAME_WIDTH - 128, speed: GAME_WIDTH - 96, sound: GAME_WIDTH - 64, voice: GAME_WIDTH - 32 };
 
     // v9.62 控制按钮悬停提示：顶栏右侧按钮群意义不明（用户反馈），hover 弹说明框。
     // 说明框挂在 scene（不进 HUD 内部容器），场景 shutdown 随显示列表一起销毁。
@@ -139,6 +139,17 @@ export class HudView {
     });
     showTip(this.voiceBtn, '人声开关\n🗣️ 敌人受击/倒地拟声 + 章节旁白配音 / 🤐 静音');
 
+    // v9.73 音量混音按钮：打开三滑杆面板（音效/人声/音乐独立可调，持久化）
+    this.mixerBtn = this.scene.add.circle(BX.mixer, ctrlY, 13, 0x2a3a5a).setDepth(101);
+    this.mixerBtn.setStrokeStyle(1, 0x556688);
+    this.mixerBtnText = this.scene.add.text(BX.mixer, ctrlY, '🎚️', { fontSize: '10px' }).setOrigin(0.5).setDepth(102);
+    this.mixerBtn.setInteractive({ useHandCursor: true });
+    this.mixerBtn.on('pointerdown', (p) => {
+      p.event.stopPropagation();
+      this._toggleMixerPanel();
+    });
+    showTip(this.mixerBtn, '音量设置\n音效 / 人声 / 音乐 三路独立滑杆，自动记住');
+
     // 墙血条（贴墙下方）
     const wallY = GRID.OFFSET_Y + s.wallRow * GRID.CELL_SIZE;
     const barW = GAME_WIDTH - 8, barH = 5;
@@ -155,6 +166,67 @@ export class HudView {
     }).setOrigin(0.5).setDepth(102);
 
     this.update();
+  }
+
+  /**
+   * v9.73 音量混音面板：音效/人声/音乐三滑杆（0~1），实时生效 + 持久化。
+   * 挂 scene（不进 HUD 容器），开面板时战斗不暂停。再点 🎚️ 或 ✕ 关闭。
+   * 滑杆照 DebugPanel 简易实现：轨道点击跳转 + 手柄拖动；⚠️ 文本块中文断行安全（短标签不折行）。
+   */
+  _toggleMixerPanel() {
+    if (this._mixerPanel) {
+      for (const o of this._mixerPanel) o.destroy();
+      this._mixerPanel = null;
+      return;
+    }
+    const scene = this.scene;
+    const cx = GAME_WIDTH / 2, cy = 150;
+    const objs = [];
+    const add = (o) => { objs.push(o); return o; };
+
+    add(scene.add.rectangle(cx, cy, 250, 200, 0x131a2c, 0.96).setStrokeStyle(1, 0x3d5a8a).setDepth(310));
+    add(scene.add.text(cx, cy - 82, '🎚 音量设置', { fontSize: '14px', fill: '#ddeeff', fontFamily: FONT_ROUND, fontStyle: 'bold' }).setOrigin(0.5).setDepth(311));
+
+    // 一行 = 标签 + 轨道 + 手柄 + 百分比。轨道左缘 trackX，手柄 x = trackX + trackW×值。
+    // （Phaser 显示对象 (x,y) 是中心——轨道用 setOrigin(0,0.5) 让 x 成为左缘，照 StoryPanel 滚动条 v9.60 教训）
+    const mkSlider = (label, get, set, yy) => {
+      const trackW = 130;
+      const trackX = cx - 55;                       // 轨道左缘
+      add(scene.add.text(cx - 110, yy, label, { fontSize: '12px', fill: '#aabbcc', fontFamily: FONT_ROUND }).setOrigin(0, 0.5).setDepth(311));
+      const track = add(scene.add.rectangle(trackX, yy, trackW, 6, 0x2a3a52).setOrigin(0, 0.5).setDepth(311));
+      track.setInteractive({ useHandCursor: true });
+      const handle = add(scene.add.circle(trackX + trackW * get(), yy, 8, 0x66aaff).setDepth(312));
+      handle.setInteractive({ draggable: true });
+      const pct = add(scene.add.text(cx + 86, yy, '', { fontSize: '11px', fill: '#88ccff', fontFamily: FONT_ROUND }).setOrigin(0, 0.5).setDepth(311));
+      const sync = () => {
+        handle.x = trackX + trackW * get();
+        pct.setText(`${Math.round(get() * 100)}%`);
+      };
+      handle.on('drag', (pointer, dragX) => {
+        const ratio = Math.max(0, Math.min(1, (dragX - trackX) / trackW));
+        set(ratio);
+        sync();
+      });
+      track.on('pointerdown', (p) => {
+        const ratio = Math.max(0, Math.min(1, (p.x - trackX) / trackW));
+        set(ratio);
+        sync();
+      });
+      sync();
+    };
+
+    const av = audioSystem;
+    mkSlider('🔊 音效', () => av.sfxVolume, (v) => av.setVolumes({ sfx: v }), cy - 40);
+    mkSlider('🗣️ 人声', () => av.voiceVolume, (v) => av.setVolumes({ voice: v }), cy);
+    mkSlider('🎵 音乐', () => av.musicVolume, (v) => av.setVolumes({ music: v }), cy + 40);
+
+    // 试听按钮：按当前音量各播一声（拉杆不用瞎猜）
+    const tryBtn = add(scene.add.rectangle(cx - 45, cy + 80, 100, 28, 0x2a5a8a).setOrigin(0.5).setInteractive({ useHandCursor: true }).setDepth(311));
+    add(scene.add.text(cx - 45, cy + 80, '🔈 试听', { fontSize: '11px', fill: '#ddeeff', fontFamily: FONT_ROUND }).setOrigin(0.5).setDepth(312));
+    tryBtn.on('pointerdown', () => { audioSystem.hit(); audioSystem.enemyHurt(); });
+
+    const closeBtn = add(scene.add.text(cx + 108, cy - 78, '✕', { fontSize: '14px', fill: '#88aacc', fontFamily: FONT_ROUND }).setOrigin(0.5).setInteractive({ useHandCursor: true }).setDepth(312));
+    closeBtn.on('pointerdown', () => this._toggleMixerPanel());
   }
 
   update() {
