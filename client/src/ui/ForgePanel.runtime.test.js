@@ -146,38 +146,49 @@ describe('v9.53 套装条（ForgePanel._buildSetStrip）', () => {
     expect(t.some(s => /\/6$/.test(s))).toBe(false);
   });
 
-  it('烈焰 4 件：显示「🔥 烈焰 4/6」，2 件档与 4 件档标记为 ●，6 件档为 ○；部位卡标题带系列名', () => {
+  it('烈焰 4 件：显示「🔥 烈焰 4/6」，2 件档与 4 件档亮色、6 件档暗灰（v9.66 三段分色）；部位卡标题带系列名', () => {
     const forge = new EquipmentForgeSystem([], freshSave());
     wear(forge, 'blaze', 4);
     // 构造器 build() 已渲染一次主页——不重复调用 _buildPage（mock removeAll 不清理，文本会翻倍）
     const { created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: forge.save.equipped });
     const t = textsOf(created);
     expect(t).toContain('🔥 烈焰 4/6');
-    const marks = t.find(s => s.includes('元素+15%') && s.includes('○'));
-    expect(marks).toBeTruthy();
-    expect(marks.startsWith('● 2️⃣ 元素+15%')).toBe(true);
-    expect(marks).toContain('● 4️⃣ 伤害+8% 攻击+20');
-    expect(marks).toContain('○ 6️⃣ 元素+30% 灼烧+50%'); // v9.57：6 件档按系列分化（烈焰=灼烧）
+    // v9.66 三段独立文本：激活段亮色（fill=套装色），未激活段暗灰
+    const seg = (s) => created.find(o => o.kind === 'text' && o.text === s);
+    const s2 = seg('2️⃣ 元素+15%');
+    const s4 = seg('4️⃣ 伤害+8% 攻击+20');
+    const s6 = seg('6️⃣ 元素+30% 灼烧+50%'); // v9.57：6 件档按系列分化（烈焰=灼烧）
+    expect(s2 && s2.style.fill).toBe('#ff6644'); // 烈焰亮色（EQUIPMENT_SETS.blaze.color）
+    expect(s4 && s4.style.fill).toBe('#ff6644'); // 4 件档已激活
+    expect(s6 && s6.style.fill).toBe('#3d4a5c'); // 6 件档未激活 → 暗灰
     expect(t.filter(s => s.includes('🔥烈焰')).length).toBe(4); // 4 张部位卡标题
-    // 进度条：4 亮 2 灰（v9.57 宽 17、靠右 x 从 cx+150 起——不再压 6 件档文案）
+    // 进度条：6 格靠右（v9.57 宽 17、x 从 cx+150 起——不压三段文案）
     const bars = created.filter(o => o.kind === 'rect' && o.w === 17 && o.h === 8);
     expect(bars.length).toBe(6);
     expect(Math.min(...bars.map(b => b.x - b.w / 2))).toBeGreaterThanOrEqual(120 + 290); // 文案区 ≥290px
     expect(Math.max(...bars.map(b => b.x + b.w / 2))).toBeLessThanOrEqual(540); // 不出画布
+    // 三段锚点（cx=270）：seg1 @cx-150=120 / seg2 @cx-84=186 / seg3 @cx+16=286；
+    // 最宽组合（破甲 6️⃣ 无视抗性30%）seg3 ≈112px 止于 398 < 进度条左缘 411.5
+    expect(s2.x).toBe(120);
+    expect(s4.x).toBe(186);
+    expect(s6.x).toBe(286);
   });
 
-  it('火线 6 件（v9.57）：文案是「枪械」不是「元素」——2 件 枪械+15% / 6 件 枪械+30% 穿透+1', () => {
+  it('火线 6 件（v9.57）：文案是「枪械」不是「元素」——2 件 枪械+15% / 6 件 枪械+30% 穿透+1（v9.66 三段全亮）', () => {
     const forge = new EquipmentForgeSystem([], freshSave());
     wear(forge, 'fireline', 6);
     const { created } = mkPanel(forge, { gold: 0, diamond: 0, equipped: forge.save.equipped });
     const t = textsOf(created);
     expect(t).toContain('🔫 火线 6/6');
-    const marks = t.find(s => s.includes('枪械+15%') && s.includes('穿透+1'));
-    expect(marks).toBeTruthy();
-    expect(marks.startsWith('● 2️⃣ 枪械+15%')).toBe(true);
-    expect(marks).toContain('● 4️⃣ 伤害+8% 攻击+20');
-    expect(marks).toContain('● 6️⃣ 枪械+30% 穿透+1');
-    expect(marks).not.toContain('元素'); // 枪械不是元素
+    // v9.66 三段独立文本：全激活 → 三段都是火线亮色（EQUIPMENT_SETS.fireline.color）
+    const seg = (s) => created.find(o => o.kind === 'text' && o.text === s);
+    const s2 = seg('2️⃣ 枪械+15%');
+    const s4 = seg('4️⃣ 伤害+8% 攻击+20');
+    const s6 = seg('6️⃣ 枪械+30% 穿透+1');
+    expect(s2 && s2.style.fill).toBe('#ffaa33');
+    expect(s4 && s4.style.fill).toBe('#ffaa33');
+    expect(s6 && s6.style.fill).toBe('#ffaa33');
+    expect(t.some(s => s.includes('元素+15%'))).toBe(false); // 枪械不是元素
     expect(t.filter(s => s.includes('🔫火线')).length).toBe(6); // 6 张部位卡标题
   });
 

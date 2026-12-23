@@ -288,17 +288,22 @@ export class ForgePanel {
       this.pageContainer.add(this.scene.add.text(cx - 240, y, `${set.icon} ${set.name} ${n}/6`, {
         fontSize: '12px', fill: n >= 2 ? set.color : '#8899aa', fontFamily: 'Arial', fontStyle: 'bold',
       }).setOrigin(0, 0.5));
-      // 三个档位标记：已激活亮色，未激活灰。v9.57：6 件档按系列分化（SET_SIX_LABEL 从 SET_SIX_PIECE 派生）；
-      // 2 件档火线是"枪械+15%"不是元素
+      // 三个档位标记（v9.66 拆三段独立文本）：此前整行一个 text 一个颜色，●/○ 10px
+      // 小圆点区分度差——2 件激活后整行（含未激活档）都是套装亮色，玩家实测
+      // "两件装备三种效果都亮起来了"。现在已激活段亮套装色、未激活段暗灰。
+      // 固定锚点分段：最宽组合 6️⃣ 元素+30% 无视抗性30% ≈118px 止于 x≈404，
+      // 不越进度条左缘 410（v9.57 布局约束不变）
       const elemWord = set.element ? '元素' : '枪械';
-      const marks = [
-        [active2, `2️⃣ ${elemWord}+15%`],
-        [active4, '4️⃣ 伤害+8% 攻击+20'],
-        [active6, `6️⃣ ${elemWord}+30% ${SET_SIX_LABEL[setId]}`],
+      const segs = [
+        { x: cx - 150, on: active2, t: `2️⃣ ${elemWord}+15%` },
+        { x: cx - 84, on: active4, t: '4️⃣ 伤害+8% 攻击+20' },
+        { x: cx + 16, on: active6, t: `6️⃣ ${elemWord}+30% ${SET_SIX_LABEL[setId]}` },
       ];
-      this.pageContainer.add(this.scene.add.text(cx - 150, y, marks.map(([on, t]) => `${on ? '●' : '○'} ${t}`).join('  '), {
-        fontSize: '10px', fill: active2 ? set.color : '#445566', fontFamily: 'Arial',
-      }).setOrigin(0, 0.5));
+      for (const m of segs) {
+        this.pageContainer.add(this.scene.add.text(m.x, y, m.t, {
+          fontSize: '10px', fill: m.on ? set.color : '#3d4a5c', fontFamily: 'Arial',
+        }).setOrigin(0, 0.5));
+      }
       // 进度条 6 格（右移贴边：x 从 cx+150 起到 528，给三档文案留 300px——v9.57 实机截图抓到 6 件行"穿透+1"被进度条盖住）
       for (let k = 0; k < 6; k++) {
         const bx = cx + 150 + k * 20;
