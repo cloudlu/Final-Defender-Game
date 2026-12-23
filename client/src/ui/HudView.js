@@ -119,12 +119,17 @@ export class HudView {
       p.event.stopPropagation();
       this.soundOn = !this.soundOn;
       audioSystem.setEnabled(this.soundOn);
-      if (this.soundOn) audioSystem.startBgm();
+      // v9.73b：恢复播放走 GameScene.startChapterBgm()（带章节上下文）——
+      // 此前硬编码 startBgm()（无参=菜单主题），战斗里开开关就把章节曲换成菜单曲
+      this.scene.startChapterBgm?.();
       this.soundBtnText.setText(this.soundOn ? '🔊' : '🔇');
       this.soundBtn.setFillStyle(this.soundOn ? 0x336655 : 0x555555);
     });
     showTip(this.soundBtn, '音效与战斗音乐开关\n🔊 开 / 🔇 关');
-    audioSystem.startBgm();
+
+    // v9.73b：章节 BGM 由 GameScene.startChapterBgm 收口（bindInput），HUD 不再抢起菜单曲——
+    // 此前这里无条件 startBgm()（无参=菜单主题）：ctx 已运行时先放菜单曲、bindInput 再切章节曲，
+    // 造成进战斗音乐跳一下 + 白白预载 3~5MB 菜单曲 mp3
 
     // v9.61 语音开关（旁白 + 拟声）：独立于音效总开关，持久化 localStorage.lastline_voice
     this.voiceBtn = this.scene.add.circle(BX.voice, ctrlY, 13, audioSystem.voiceEnabled ? 0x6a4a2a : 0x555555).setDepth(101);

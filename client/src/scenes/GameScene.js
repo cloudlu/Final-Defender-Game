@@ -505,12 +505,20 @@ export class GameScene extends Phaser.Scene {
     return ids[idx + 1] || null;
   }
 
+  /** v9.73b 章节主题 BGM 唯一入口（解锁 + 起曲 + 预载拟声）。
+   *  HUD 🔊 开关也走这里——此前开关硬编码 startBgm()（无参=菜单主题），
+   *  战斗里关一次再开，背景音乐就变成了菜单曲（玩家反馈"点开关自动换BGM"）。 */
+  startChapterBgm() {
+    audio.unlock();
+    audio.startBgm(this.chapterManager.chapterOf(this.levelRuntime.levelId)?.id ?? null);
+    audio._preloadVoiceSfx();
+  }
+
   bindInput() {
     // 首次交互解锁音频（浏览器自动播放策略）+ 启动章节 BGM（v9.25 按章节主题）
     // 若 AudioContext 已在菜单解锁，立即切到本章主题；否则等首次点击
-    const startChapterBgm = () => { audio.unlock(); audio.startBgm(this.chapterManager.chapterOf(this.levelRuntime.levelId)?.id ?? null); audio._preloadVoiceSfx(); };
-    if (audio.ctx?.state === 'running') startChapterBgm();
-    else this.input.once('pointerdown', startChapterBgm);    // 场地点击 = 施放当前选中技能（默认 attack）
+    if (audio.ctx?.state === 'running') this.startChapterBgm();
+    else this.input.once('pointerdown', () => this.startChapterBgm());    // 场地点击 = 施放当前选中技能（默认 attack）
     // v9.50b：离开 GameScene（结算→再来一次/下一关/回菜单）时停 BGM。
     // 此前没有任何地方调 stopBgm——结算页 BGM 一直循环；再来一次/下一关时 create() 的 startBgm 同主题会直接 return，
     // 旧 BGM（含 BOSS/狂暴层状态）无缝续播。现在 shutdown 统一停，restart 后 create 重新起（层状态归零）
