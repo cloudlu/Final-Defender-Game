@@ -25,7 +25,7 @@ voiceEnabled 门控 + BGM ducking）→ 失败回退 `_formant` 合成。
 | boom2.mp3 | explode/rift/vehicle 爆炸 | [Mixkit "Explosion hit" #1278](https://mixkit.co/free-sound-effects/explosion/) | offset 0 / max 0.9s |
 | zap2.mp3 | lightning/leapwave 电弧 | [Mixkit "Laser game whip" #1946](https://mixkit.co/free-sound-effects/sci-fi/) | offset 0 / max 0.45s |
 | laser3.mp3 | laser/guided 激光 | [Mixkit "Laser cannon shot" #2783](https://mixkit.co/free-sound-effects/laser/) | offset 0 / max 1.2s |
-| shotgun.mp3 | shootHeavy 温压弹发射 | [Mixkit "Shotgun long pump" #1670](https://mixkit.co/free-sound-effects/gun/) | 全长 0.92s |
+| shotgun.mp3 | shootHeavy 温压弹发射 | [Mixkit "Game gun shot" #1662](https://mixkit.co/free-sound-effects/gun/) | offset 0 / max 0.45s（v9.73c：旧素材 "Shotgun long pump" #1670 泵动上膛声混淆，换干净单发枪声） |
 | rocket.mp3 | cyclone 旋风 | [Mixkit "Fast rocket whoosh" #1490](https://mixkit.co/free-sound-effects/whoosh/) | offset 0 / max 1.2s |
 | sparkle.mp3 | freeze/shootIce 冰系 | [Mixkit "Magic sparkle whoosh" #3005](https://mixkit.co/free-sound-effects/whoosh/) | 全长 0.18s |
 

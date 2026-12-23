@@ -217,7 +217,8 @@ export class AudioSystem {
     this._tone({ freq: 880, freqEnd: 220, type: 'square', duration: 0.07, volume: 0.25 });
   }
 
-  /** 温压弹/燃油弹：低沉"噗"发射（炮弹感）→ v9.71 霰弹枪采样优先 */
+  /** 温压弹/燃油弹：低沉"噗"发射（炮弹感）→ v9.73c 枪声采样（0.45s 单发，无泵动上膛段——
+   *  旧素材 "Shotgun long pump" 前 0.9s 里泵动咔嗒声被玩家当成"枪上膛"，非常混淆） */
   shootHeavy() {
     if (!this._throttle('shootHeavy', 120)) return;
     if (this._playSkillSfx('shotgun', { throttleMs: 120 })) return;
@@ -390,7 +391,7 @@ export class AudioSystem {
     laser: { url: '/voice/sfx/laser3.mp3', volume: 0.35, duck: false, offset: 0, maxDuration: 1.2 },
     zap: { url: '/voice/sfx/zap2.mp3', volume: 0.3, duck: false, offset: 0, maxDuration: 0.45 },
     boom: { url: '/voice/sfx/boom2.mp3', volume: 0.3, duck: false, offset: 0, maxDuration: 0.9 },
-    shotgun: { url: '/voice/sfx/shotgun.mp3', volume: 0.3, duck: false },
+    shotgun: { url: '/voice/sfx/shotgun.mp3', volume: 0.3, duck: false, offset: 0, maxDuration: 0.45 },
     rocket: { url: '/voice/sfx/rocket.mp3', volume: 0.25, duck: false, offset: 0, maxDuration: 1.2 },
     sparkle: { url: '/voice/sfx/sparkle.mp3', volume: 0.25, duck: false },
   };

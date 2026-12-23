@@ -232,6 +232,8 @@ export class HudView {
 
     const closeBtn = add(scene.add.text(cx + 108, cy - 78, '✕', { fontSize: '14px', fill: '#88aacc', fontFamily: FONT_ROUND }).setOrigin(0.5).setInteractive({ useHandCursor: true }).setDepth(312));
     closeBtn.on('pointerdown', () => this._toggleMixerPanel());
+    // v9.73c 修复：建完必须登记，否则 🎚️/✕ 每次点击都再开一层新面板（旧面板永远关不掉）
+    this._mixerPanel = objs;
   }
 
   update() {
