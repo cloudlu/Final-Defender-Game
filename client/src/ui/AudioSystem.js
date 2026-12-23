@@ -315,31 +315,59 @@ export class AudioSystem {
     });
   }
 
-  // ==================== 战斗拟声（v9.61：受击/击倒/先锋官挨打） ====================
+  // ==================== 战斗拟声（v9.61 合成 → v9.68 真实人声采样优先） ====================
 
-  /** 敌人受击：短促"呃"（音高按体型微调 + 随机抖动；35% 概率不出声——受击是点缀不是节拍器，连发时才不像机关枪）
-   *  v9.67b 实机探针证明管线正常（振荡器全启动、直连 destination）但玩家听不到——
-   *  混音掩蔽：hit 每 40ms/shoot 每 60ms 形成持续噪声墙，拟声 volume 0.1 峰值仅与单个 hit 相当；
-   *  基频 130Hz 窄带通后是弱"嗡"，BGM 琶音恰在同频段。修：音量翻倍 + F1/F2 提亮 + 带通加宽。 */
+  /**
+   * v9.68 拟声素材（Mixkit 免费可商用 SFX License，允许游戏内使用不许 resale）：
+   * zombie = "Exclamation of pain from a zombie"（受击，僵尸题材贴脸）
+   * creature = "Creature cry of hurt"（击倒，怪物哀嚎）
+   * man = "Man in pain"（先锋官挨打）
+   * 预加载走 loadVoice（fetch+decode 缓存）；失败回退 _formant 合成（v9.61b 参数）。
+   */
+  static VOICE_SFX = {
+    enemyHurt: { url: '/voice/sfx/zombie.mp3', volume: 0.9 },
+    enemyDown: { url: '/voice/sfx/creature.mp3', volume: 1.0 },
+    playerHurt: { url: '/voice/sfx/man.mp3', volume: 1.0 },
+  };
+
+  _preloadVoiceSfx() {
+    if (this._voiceSfxPreloaded || typeof fetch !== 'function') return;
+    this._voiceSfxPreloaded = true;
+    for (const cfg of Object.values(AudioSystem.VOICE_SFX)) this.loadVoice(`sfx:${cfg.url}`, cfg.url).catch(() => {});
+  }
+
+  /** 敌人受击：采样（真实"哎呦"）优先，未加载/失败回退合成（v9.61b 校准参数）
+   *  （音高按体型微调 + 随机抖动；35% 概率不出声——受击是点缀不是节拍器） */
   enemyHurt(pitch = 1) {
     if (!this._throttle('enemyHurt', 150)) return;
     if (Math.random() < 0.35) return;
+    if (this._playVoiceSfx('enemyHurt', { rate: Math.min(1.25, Math.max(0.72, pitch * 1.15)) })) return;
     const base = 150 * pitch * (0.9 + Math.random() * 0.2);
-    // 低音高经同一组共振峰输出更小（锯齿波能量集中区偏离 F1）——按 1/√pitch 补回来，BOSS 听起来是"更重"不是"更小声"
     this._formant({ base, end: base * 0.55, duration: 0.14, volume: 0.22 / Math.sqrt(pitch), f1: 780, f2: 1350 });
   }
 
-  /** 敌人击倒：更低更长的一声闷叫 + 倒地气息（比受击响一档） */
+  /** 敌人击倒：采样（怪物哀嚎）优先，回退合成 */
   enemyDown(pitch = 1) {
     if (!this._throttle('enemyDown', 160)) return;
+    if (this._playVoiceSfx('enemyDown', { rate: pitch < 1 ? Math.max(0.75, pitch) : 1.05 })) return;
     const base = 115 * pitch * (0.92 + Math.random() * 0.16);
     this._formant({ base, end: base * 0.4, duration: 0.34, volume: 0.3 / Math.sqrt(pitch), f1: 620, f2: 1150, breath: 1.2 });
   }
 
-  /** 先锋官挨打（城墙被撞/BOSS 远程）：更亮更短的一声，与 wallHit 低频撞墙声叠放 */
+  /** 先锋官挨打（城墙被撞/BOSS 远程）：采样（人声痛叫）优先，回退合成 */
   playerHurt() {
     if (!this._throttle('playerHurt', 500)) return;
+    if (this._playVoiceSfx('playerHurt', { rate: 1 })) return;
     this._formant({ base: 190, end: 118, duration: 0.12, volume: 0.32, f1: 950, f2: 1700, breath: 0.4 });
+  }
+
+  /** v9.68 采样拟声：playVoice 已带 voiceEnabled 门控 + BGM ducking（onended 配对释放）；
+   *  返回 true=已播。rate 变调：普通怪略升调（短促），BOSS 降调（更低沉）。 */
+  _playVoiceSfx(key, { rate = 1 } = {}) {
+    const cfg = AudioSystem.VOICE_SFX[key];
+    if (!cfg) return false;
+    this._preloadVoiceSfx();
+    return !!this.playVoice(`sfx:${cfg.url}`, { volume: cfg.volume, rate });
   }
 
   // ==================== 人声采样（v9.61 过场旁白） ====================

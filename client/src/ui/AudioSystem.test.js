@@ -342,6 +342,25 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
   // v9.61 玩家："敌人受击/击倒/先锋官挨打声音听不到"——首版两个带通**串联**（bp1→bp2），通带不重叠，
   // 第二个滤波器在第一个的阻带里工作，离线渲染峰值只有 hit() 的 0.18 倍。锁拓扑：源必须分别接进每个带通（并联），
   // 带通输出汇到同一个包络节点；且带通路径必须带 FORMANT_GAIN 校准（带通输出远小于裸振荡器）。
+  // v9.68 真实人声采样（Mixkit 免费可商用）：采样已缓存时拟声走 playVoice，不走合成
+  it('拟声采样优先：缓存命中时 enemyHurt 走 playVoice（无锯齿波合成），开关关/未加载走合成兜底', () => {
+    const { tones } = installCtx();
+    const a = new AudioSystem();
+    const cfg = AudioSystem.VOICE_SFX.enemyHurt;
+    const key = `sfx:${cfg.url}`;
+    // 采样命中：播采样（_activeVoices +1），不创建合成振荡器
+    a._voiceCache.set(key, { buffer: {}, duration: 0.6 });
+    vi.spyOn(Math, 'random').mockReturnValue(0.9); // 绕过 35% 省略
+    a.enemyHurt();
+    expect(a._activeVoices.length).toBe(1);
+    expect(tones.filter(t => !t.noise).length).toBe(0); // 无锯齿波 = 没走合成
+    // 采样未加载：回退合成（2 个振荡器）
+    a._voiceCache.delete(key);
+    vi.advanceTimersByTime(200);
+    a.enemyHurt();
+    expect(tones.filter(t => !t.noise).length).toBe(2);
+  });
+
   it('_formant 共振峰必须并联相加（串联 = 近乎静音），且带增益校准', () => {
     const { ctx, tones } = installCtx();
     const filters = [];

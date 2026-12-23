@@ -508,7 +508,7 @@ export class GameScene extends Phaser.Scene {
   bindInput() {
     // 首次交互解锁音频（浏览器自动播放策略）+ 启动章节 BGM（v9.25 按章节主题）
     // 若 AudioContext 已在菜单解锁，立即切到本章主题；否则等首次点击
-    const startChapterBgm = () => { audio.unlock(); audio.startBgm(this.chapterManager.chapterOf(this.levelRuntime.levelId)?.id ?? null); };
+    const startChapterBgm = () => { audio.unlock(); audio.startBgm(this.chapterManager.chapterOf(this.levelRuntime.levelId)?.id ?? null); audio._preloadVoiceSfx(); };
     if (audio.ctx?.state === 'running') startChapterBgm();
     else this.input.once('pointerdown', startChapterBgm);    // 场地点击 = 施放当前选中技能（默认 attack）
     // v9.50b：离开 GameScene（结算→再来一次/下一关/回菜单）时停 BGM。
