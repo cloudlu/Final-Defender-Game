@@ -988,10 +988,8 @@ export class GameScene extends Phaser.Scene {
           const r = ev.radius * GRID.CELL_SIZE;
           if (ev.skill === 'fuelbomb') {
             this.effects.fireZone(p.x, p.y, r, 4.1, 0xff6a1a);
-            audio.explode(); // v9.73 燃油弹落火音
           } else if (ev.skill === 'icestorm') {
             this.effects.frostZone(p.x, p.y, r, 1.6 + 0.3, 0x9fe0ff);
-            audio.freeze(); // v9.73 冰暴冻结音（死分支迁移）
           } else {
             const g = this.add.graphics().setDepth(35);
             g.fillStyle(ev.color, 0.22); g.fillCircle(p.x, p.y, r);
@@ -1000,7 +998,11 @@ export class GameScene extends Phaser.Scene {
             this.tweens.add({ targets: g, scaleX: 1.06, scaleY: 1.06, duration: 300, yoyo: true, repeat: Math.floor((ev.radius || 2) * 700 / 600) });
             this.tweens.add({ targets: g, alpha: 0, duration: (ev.radius || 2) * 700, onComplete: () => g.destroy() });
           }
-          if (ev.skill === 'rift') audio.rift(); else audio.explode();
+          // v9.73c：音效统一收口在这一行（此前 v9.73 在上面 if/else 里各加过一行，与这里叠加——
+          // 冰暴会"叮铃+轰"两声、燃油弹 explode 两次）。冰暴=冰晶、裂隙=专属、其余=爆炸
+          if (ev.skill === 'icestorm') audio.freeze();
+          else if (ev.skill === 'rift') audio.rift();
+          else audio.explode();
           break;
         }
         case 'lineEffect': {
