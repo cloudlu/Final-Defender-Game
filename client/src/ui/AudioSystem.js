@@ -292,11 +292,12 @@ export class AudioSystem {
     this._tone({ freq: 300, freqEnd: 900, type: 'sine', duration: 0.35, volume: 0.15 });
   }
 
-  /** 装甲车：引擎轰鸣+金属撞击。
-   *  v9.73e 不再借 boom 采样——装甲车与普通爆炸共用 boom2.mp3 会让 7 处爆炸声一片同质，
-   *  这里恢复专属合成音色（70Hz 引擎低鸣 + 噪声履带感），音色区分 > 采样质感。 */
+  /** 装甲车：引擎轰鸣。
+   *  v9.73f 换真实采样（tank.mp3 "Very old war tank" 0.55~1.65s 引擎段）——v9.73e 的合成
+   *  70Hz 低鸣在小扬声器上物理发不出（低于外放响应），玩家实测"合成音基本听不到"。 */
   vehicle() {
     if (!this._throttle('vehicle', 200)) return;
+    if (this._playSkillSfx('tank', { throttleMs: 200 })) return;
     this._tone({ freq: 70, freqEnd: 45, type: 'square', duration: 0.5, volume: 0.4 });
     this._noise({ duration: 0.35, volume: 0.3, filterFreq: 500 });
   }
@@ -322,16 +323,19 @@ export class AudioSystem {
     this._tone({ freq: 400, freqEnd: 1800, type: 'square', duration: 0.18, volume: 0.25 });
   }
 
-  /** 压缩气刃（风系直线）：空气撕裂扫频（v9.73e——此前借 zap 电弧音，风系"滋啪"带电不对味） */
+  /** 压缩气刃（风系直线）：真实风声（v9.73f 换采样 wind.mp3 "Wind in the top of the mountain"——
+   *  合成噪声扫频薄，采样山风主力段气势足） */
   airblade() {
     if (!this._throttle('airblade', 100)) return;
+    if (this._playSkillSfx('windsfx', { throttleMs: 100 })) return;
     this._noise({ duration: 0.25, volume: 0.3, filterFreq: 1800 });
     this._tone({ freq: 900, freqEnd: 180, type: 'sine', duration: 0.22, volume: 0.15 });
   }
 
-  /** 时空裂隙：空间扭曲低鸣（150→600Hz 上滑）。
-   *  v9.73e 同 vehicle：不再借 boom 采样，恢复专属合成音色（裂隙是"空间撕裂"不是爆炸）。 */
+  /** 时空裂隙：能量裂隙「等离子蓄能-释放」（v9.73f 换真实采样 rift.mp3——
+   *  v9.73e 的合成低鸣 150Hz 起步，小扬声器听不见；采样段峰值 0.89 响亮清晰） */
   rift() {
+    if (this._playSkillSfx('riftsfx', { throttleMs: 150 })) return;
     this._tone({ freq: 150, freqEnd: 600, type: 'sine', duration: 0.6, volume: 0.3 });
     this._tone({ freq: 150, freqEnd: 400, type: 'triangle', duration: 0.6, volume: 0.2, delay: 0.1 });
   }
@@ -402,6 +406,10 @@ export class AudioSystem {
     shotgun: { url: '/voice/sfx/shotgun.mp3', volume: 0.3, duck: false, offset: 0, maxDuration: 0.45 },
     rocket: { url: '/voice/sfx/rocket.mp3', volume: 0.25, duck: false, offset: 0, maxDuration: 1.2 },
     sparkle: { url: '/voice/sfx/sparkle.mp3', volume: 0.25, duck: false },
+    // v9.73f 实测合成音在小扬声器上发不出（装甲车 70Hz/裂隙低鸣低于外放响应）→ 换真实采样
+    tank: { url: '/voice/sfx/tank.mp3', volume: 0.3, duck: false, offset: 0.55, maxDuration: 1.1 },   // "Very old war tank" 引擎轰鸣段
+    riftsfx: { url: '/voice/sfx/rift.mp3', volume: 0.3, duck: false, offset: 0.5, maxDuration: 1.8 }, // "Sci fi plasma gun power up" 能量释放段
+    windsfx: { url: '/voice/sfx/wind.mp3', volume: 0.3, duck: false, offset: 0.1, maxDuration: 1.0 }, // "Wind in the top of the mountain" 风力主力段
   };
 
   _preloadVoiceSfx() {
