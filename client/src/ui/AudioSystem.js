@@ -104,19 +104,13 @@ export class AudioSystem {
    *
    * 首版把两个带通**串联**（bp1→bp2）：通带各约 100Hz 宽且不重叠，第二个滤波器在第一个的阻带里工作，
    * 离线渲染峰值只有 hit() 的 0.18 倍——"计数响了 45 次，人耳一个都听不见"。共振峰合成必须并联相加。
-   * v9.67 两修（玩家："人声开关没有用？听不到声音"）：
-   * ① 加 voiceEnabled 门控——此前只查 enabled（音效总开关），🗣️ 关掉后拟声照响，开关对
-   *   战斗拟声完全无效；setVoiceEnabled(false) 只停采样通道（旁白）。
-   * ② 基频 130~190Hz 与 BGM 低音轨（root 98~131Hz）同频段直接被盖——拟声期间压 BGM 到
-   *   0.35（同旁白 ducking 口径）；停火 130ms 后自动恢复（见 _scheduleBgmUnduck）。
+   * v9.67 加 voiceEnabled 门控（此前只查 enabled，🗣️ 开关对战斗拟声无效）。
+   * v9.69 移除战斗拟声的 BGM ducking（v9.67 加的）：旁白长台词压 BGM 是对的，但拟声每
+   * 150~500ms 触发一次、duck 恢复窗 130ms——计数永不归零，BGM 整场被按在 0.35（玩家
+   * 反馈"背景音乐没了"）。拟声音量已校准到 hit 的 1.4~2 倍，不需要靠压 BGM 突出。
    */
   _formant({ base = 150, end = 80, duration = 0.16, volume = 0.2, f1 = 700, f2 = 1150, breath = 0.6 }) {
     if (!this.enabled || !this.voiceEnabled) return;
-    if (!this._voiceDuckActive) {
-      this._voiceDuckActive = true;
-      this._duckBgm(true, 'voice');
-    }
-    this._scheduleBgmUnduck(duration);
     const ctx = this._ensure();
     if (!ctx || ctx.state !== 'running') return;
     const t0 = ctx.currentTime;
@@ -323,11 +317,17 @@ export class AudioSystem {
    * creature = "Creature cry of hurt"（击倒，怪物哀嚎）
    * man = "Man in pain"（先锋官挨打）
    * 预加载走 loadVoice（fetch+decode 缓存）；失败回退 _formant 合成（v9.61b 参数）。
+   *
+   * v9.69 音量按实测 RMS 校准（工具：tools/sfx-meter 探针，基准 hit RMS≈0.0058）：
+   * zombie RMS 0.093 → 0.09（≈hit 1.4x）/ creature 0.166 → 0.07（≈hit 2.0x，哀嚎本底就响）
+   * / man 0.053 → 0.15（≈hit 1.4x）。首版沿用合成时代"太轻要翻倍"的 0.9/1.0——
+   * 采样天然比合成响一个数量级（实测 ≈hit 14~28x），人声墙掩蔽了 BGM/技能声/一切。
+   * 同时 duck:false（见 playVoice）——短拟声不压 BGM。
    */
   static VOICE_SFX = {
-    enemyHurt: { url: '/voice/sfx/zombie.mp3', volume: 0.9 },
-    enemyDown: { url: '/voice/sfx/creature.mp3', volume: 1.0 },
-    playerHurt: { url: '/voice/sfx/man.mp3', volume: 1.0 },
+    enemyHurt: { url: '/voice/sfx/zombie.mp3', volume: 0.09, duck: false },
+    enemyDown: { url: '/voice/sfx/creature.mp3', volume: 0.07, duck: false },
+    playerHurt: { url: '/voice/sfx/man.mp3', volume: 0.15, duck: false },
   };
 
   _preloadVoiceSfx() {
@@ -367,7 +367,7 @@ export class AudioSystem {
     const cfg = AudioSystem.VOICE_SFX[key];
     if (!cfg) return false;
     this._preloadVoiceSfx();
-    return !!this.playVoice(`sfx:${cfg.url}`, { volume: cfg.volume, rate });
+    return !!this.playVoice(`sfx:${cfg.url}`, { volume: cfg.volume, rate, duck: cfg.duck });
   }
 
   // ==================== 人声采样（v9.61 过场旁白） ====================
@@ -407,22 +407,8 @@ export class AudioSystem {
       const t = this.ctx.currentTime;
       bus.gain.cancelScheduledValues(t);
       bus.gain.setValueAtTime(bus.gain.value, t);
-      bus.gain.linearRampToValueAtTime(on ? 0.35 : 1, t + (on ? 0.03 : 0.4)); // v9.67b：攻起 30ms——拟声峰值 12ms 就到，150ms 的 duck 起来时叫声已结束
+      bus.gain.linearRampToValueAtTime(on ? 0.35 : 1, t + (on ? 0.03 : 0.4));
     } catch { /* ctx 已关闭 */ }
-  }
-
-  /**
-   * 拟声短音结束后放开 BGM（v9.67）：拟声每秒可能多次，逐个 duck/unduck 会让 BGM 音量
-   * 抽搐——定时器合并窗口：拟声结束后 130ms 内没有新的拟声才真的放开（高频战斗拟声
-   * 会持续续期这个定时器，BGM 保持压低；停火 130ms 后恢复）。
-   */
-  _scheduleBgmUnduck(duration) {
-    if (this._voiceUnduckTimer) clearTimeout(this._voiceUnduckTimer);
-    const wait = Math.max(130, duration * 1000);
-    this._voiceUnduckTimer = setTimeout(() => {
-      this._voiceDuckActive = false;
-      this._duckBgm(false, 'voice');
-    }, wait);
   }
 
   /** 预加载一条人声（fetch → decodeAudioData 缓存；并发调用共享同一个 Promise） */
@@ -445,9 +431,11 @@ export class AudioSystem {
 
   /**
    * 播放已缓存的人声。并发上限 3：超了抢最旧的（一次 AOE 命中不能叠十几条人声）。
+   * @param duck v9.68：是否压低 BGM。旁白长台词需要（true 默认）；战斗拟声短采样**不要**——
+   *   拟声每 150ms 触发一次、采样长 1.7s，duck 计数永不归零，BGM 整场被按在 0.35（"背景音乐没了"）。
    * @returns {{ key: string, duration: number, stop: () => void } | null}
    */
-  playVoice(key, { volume = 1, rate = 1 } = {}) {
+  playVoice(key, { volume = 1, rate = 1, duck = true } = {}) {
     if (!this.enabled || !this.voiceEnabled) return null;
     const rec = this._voiceCache.get(key);
     if (!rec) return null;
@@ -463,7 +451,7 @@ export class AudioSystem {
     src.connect(gain).connect(this._voiceBus(ctx));
 
     const handle = {
-      key, src, duration: rec.duration / rate,
+      key, src, duck, duration: rec.duration / rate,
       stop: () => {
         try { src.onended = null; src.stop(); } catch { /* 已结束 */ }
         this._releaseVoice(handle);
@@ -471,7 +459,7 @@ export class AudioSystem {
     };
     src.onended = () => this._releaseVoice(handle);
     this._activeVoices.push(handle);
-    this._duckBgm(true);
+    if (duck) this._duckBgm(true);
     src.start();
     return handle;
   }
@@ -479,7 +467,7 @@ export class AudioSystem {
   _releaseVoice(handle) {
     const i = this._activeVoices.indexOf(handle);
     if (i >= 0) this._activeVoices.splice(i, 1);
-    if (!this._activeVoices.length) this._duckBgm(false);
+    if (handle.duck && !this._activeVoices.some(h => h.duck)) this._duckBgm(false);
   }
 
   /** 章节过场旁白：加载后播放；失败静默（无配音也要能看剧情） */

@@ -348,11 +348,13 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
     const a = new AudioSystem();
     const cfg = AudioSystem.VOICE_SFX.enemyHurt;
     const key = `sfx:${cfg.url}`;
-    // 采样命中：播采样（_activeVoices +1），不创建合成振荡器
+    // 采样命中：播采样（_activeVoices +1），不创建合成振荡器，且**不压 BGM**（v9.69：
+    // 拟声每 150ms 触发、采样长 1.7s，duck 计数永不归零 = BGM 整场被按 0.35"背景音乐没了"）
     a._voiceCache.set(key, { buffer: {}, duration: 0.6 });
     vi.spyOn(Math, 'random').mockReturnValue(0.9); // 绕过 35% 省略
     a.enemyHurt();
     expect(a._activeVoices.length).toBe(1);
+    expect(a._activeVoices[0].duck).toBe(false);
     expect(tones.filter(t => !t.noise).length).toBe(0); // 无锯齿波 = 没走合成
     // 采样未加载：回退合成（2 个振荡器）
     a._voiceCache.delete(key);
@@ -407,26 +409,25 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
     expect(tones.filter(t => !t.noise).length).toBe(2);
   });
 
-  it('拟声期间压低 BGM，停火 130ms 后恢复（高频连发不抽搐）', () => {
-    installCtx();
+  it('拟声不压 BGM（v9.69：duck 计数永不归零 = BGM 整场被按 0.35）；旁白照压', () => {
+    const { ctx } = installCtx();
     const a = new AudioSystem();
-    const ramps = [];
-    const g = a._bgmGain = {
-      gain: {
-        value: 1,
-        cancelScheduledValues() {}, setValueAtTime() {},
-        linearRampToValueAtTime(v) { ramps.push(v); },
-      },
-    };
-    a.ctx = { currentTime: 0 };
-    vi.spyOn(Math, 'random').mockReturnValue(0.9); // 绕过 35% 随机省略
+    a.startBgm(1);
+    vi.spyOn(Math, 'random').mockReturnValue(0.9); // 绕过 35% 省略
+    // 采样拟声：duck:false → BGM 不动
+    const key = `sfx:${AudioSystem.VOICE_SFX.enemyHurt.url}`;
+    a._voiceCache.set(key, { buffer: {}, duration: 0.6 });
     a.enemyHurt();
-    expect(ramps).toContain(0.35);              // 拟声开始 → BGM 压到 0.35
-    expect(a._voiceDuckActive).toBe(true);
-    a.enemyHurt();                              // 连发不重复 duck
-    expect(ramps.length).toBe(1);
-    vi.advanceTimersByTime(150);                // 停火 > 130ms → 恢复
-    expect(ramps).toContain(1);
-    expect(a._voiceDuckActive).toBe(false);
+    expect(a._bgmDucked).toBe(false);
+    expect(a._activeVoices[0].duck).toBe(false);
+    // 合成兜底同样不压（v9.67 那版 ducking 已随根因移除）
+    a._voiceCache.delete(key);
+    vi.advanceTimersByTime(200);
+    a.enemyHurt();
+    expect(a._bgmDucked).toBe(false);
+    // 旁白对照：duck 默认 true，播放时压到 0.35
+    a._voiceCache.set('story:1', { buffer: {}, duration: 9 });
+    a.playVoice('story:1', { volume: 0.9 });
+    expect(a._bgmGain.__rampTo).toBe(0.35);
   });
 });
