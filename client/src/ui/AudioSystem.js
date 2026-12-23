@@ -593,6 +593,23 @@ export class AudioSystem {
   };
 
   /**
+   * v9.72 真实 BGM：主题 → Mixkit Music 免费可商用曲目（assets.mixkit.co/music/<id>/<id>.mp3）。
+   * **key 必须是 BGM_MOODS 的值域**（menu/wild/void/fire/storm/city）——多余 key 永不命中、
+   * 缺 key 静默走合成。命中则"合成垫底→采样交叉替换"（_startBgmTrack），失败合成继续。
+   * 选曲（对齐主题情绪）：wild=Games Music(706) 明快 / void=Piano Horror(671) 阴森 /
+   * fire=Daredevil(80) 急促 / storm=K.O.(1068) 强对抗 / city=Dark Shadows(64) 低沉 /
+   * menu=Fright Night(871) 悬疑开场。volume 是采样源自身 gain（_bgmGain 归 ducking 管）。
+   */
+  static BGM_TRACKS = {
+    menu: { url: '/voice/bgm/menu.mp3', volume: 0.4 },
+    wild: { url: '/voice/bgm/wild.mp3', volume: 0.45 },
+    void: { url: '/voice/bgm/poison.mp3', volume: 0.45 },
+    fire: { url: '/voice/bgm/fire.mp3', volume: 0.45 },
+    storm: { url: '/voice/bgm/storm.mp3', volume: 0.45 },
+    city: { url: '/voice/bgm/ash.mp3', volume: 0.45 },
+  };
+
+  /**
    * 启动 BGM。chapterId 决定主题；不传 = 菜单主题。
    * 三轨：低音（每拍）+ 琶音（每半拍）+ 铺底（每小节）；boss 层叠加鼓点。
    */
@@ -614,7 +631,70 @@ export class AudioSystem {
     this._bgmGain = ctx.createGain();
     this._bgmGain.gain.value = 1;
     this._bgmGain.connect(this._out(ctx));
+    // v9.72 真实 BGM 采样优先：合成主题先垫底（零静音窗口），采样到货交叉替换，失败合成继续
+    const track = AudioSystem.BGM_TRACKS[themeKey];
+    if (track) {
+      this._startBgmTrack(themeKey, track);
+      return;
+    }
     this._scheduleBgm();
+  }
+
+  /**
+   * v9.72 真实 BGM 加载。策略：**合成先垫底、采样到货交叉淡入替换**——mp3 有 3~5MB，
+   * 首次加载要几秒，若"等加载再播"就是玩家刚抱怨过的"背景音乐没了"；所以合成主题立刻起，
+   * loadVoice 到货后停合成层、无缝换采样；加载失败合成继续（catch 不需要回退动作）。
+   */
+  _startBgmTrack(themeKey, track) {
+    const key = `bgm:${track.url}`;
+    if (this._voiceCache.has(key)) {
+      this._playBgmBuffer(this._voiceCache.get(key), track);
+      return;
+    }
+    this._scheduleBgm();
+    this.loadVoice(key, track.url)
+      .then((rec) => {
+        if (!this._bgmPlaying || this._bgmThemeKey !== themeKey) return; // 期间已切主题/停止
+        this._swapSynthToTrack();
+        this._playBgmBuffer(rec || this._voiceCache.get(key), track);
+      })
+      .catch(() => { /* 网络失败：合成主题已经在响，不需要动作 */ });
+  }
+
+  /** v9.72 采样替换合成：停掉合成调度 + 旧总线 0.6s 淡出断开（已排进去的长音跟着静音），
+   *  重建新总线（保留当前 duck 状态）给采样源接。 */
+  _swapSynthToTrack() {
+    clearTimeout(this._bgmTimer);
+    this._bgmTimer = null;
+    const old = this._bgmGain;
+    const ctx = this.ctx;
+    if (old && ctx) {
+      try {
+        const t = ctx.currentTime;
+        old.gain.cancelScheduledValues(t);
+        old.gain.setValueAtTime(old.gain.value, t);
+        old.gain.linearRampToValueAtTime(0, t + 0.6);
+        setTimeout(() => { try { old.disconnect(); } catch { /* 已断开 */ } }, 700);
+      } catch { /* ctx 已关闭 */ }
+    }
+    this._bgmGain = ctx.createGain();
+    this._bgmGain.gain.value = this._bgmDucked ? 0.35 : 1;
+    this._bgmGain.connect(this._out(ctx));
+  }
+
+  /** v9.72 播放已解码的 BGM buffer：loop + 经 _bgmGain（ducking 跟合成 BGM 同路径）。
+   *  src 前加独立 gain 承载 track.volume——_bgmGain 归 ducking 管，混在一起会互相覆盖。 */
+  _playBgmBuffer(rec, track) {
+    if (!this._bgmPlaying || !this.ctx) return;
+    const ctx = this.ctx;
+    this._bgmSrc = ctx.createBufferSource();
+    this._bgmSrc.buffer = rec.buffer;
+    this._bgmSrc.loop = true;
+    const g = ctx.createGain();
+    g.gain.value = (track && track.volume != null) ? track.volume : 0.5;
+    this._bgmSrc.connect(g);
+    g.connect(this._bgmGain);
+    this._bgmSrc.start();
   }
 
   _scheduleBgm() {
@@ -683,6 +763,11 @@ export class AudioSystem {
     this._bgmPlaying = false;
     clearTimeout(this._bgmTimer);
     this._bgmThemeKey = null;
+    // v9.72：停掉采样 BGM 源
+    if (this._bgmSrc) {
+      try { this._bgmSrc.stop(); } catch { /* 已停止 */ }
+      this._bgmSrc = null;
+    }
     // v9.50b：淡出并断开 BGM 总线——已排进去的音符（铺底 3s 长音、半拍延迟回声）跟着一起静音。
     // 此前只停调度，最后一拍会继续响到自然结束；GameScene 结束路径也从不调 stopBgm，结算页 BGM 一直循环
     const bus = this._bgmGain;

@@ -469,4 +469,72 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
     a.enemyHurt();
     expect(a._voiceGain.connects).toContain(comp);
   });
+});describe('AudioSystem 真实 BGM（v9.72）', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] }); installCtx(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('BGM_TRACKS key 与 BGM_MOODS 值域严格对齐（多余 key 永不命中=死表项，缺 key=静默走合成）', () => {
+    const moods = new Set(['menu', ...Object.values(AudioSystem.BGM_MOODS)]);
+    for (const k of Object.keys(AudioSystem.BGM_TRACKS)) {
+      expect(moods.has(k), `多余 key: ${k}`).toBe(true);
+    }
+    // 值域（menu + 5 主题）每项都有曲目且字段合法
+    for (const k of moods) {
+      const t = AudioSystem.BGM_TRACKS[k];
+      expect(t, `缺 key: ${k}`).toBeTruthy();
+      expect(t.url).toMatch(/^\/voice\/bgm\//);
+      expect(t.volume).toBeGreaterThan(0);
+      expect(t.volume).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('startBgm：缓存命中时采样同步起播（loop）；无缓存时合成垫底、采样到货后停合成换采样', async () => {
+    vi.useRealTimers();
+    const a1 = new AudioSystem();
+    const key = `bgm:${AudioSystem.BGM_TRACKS.wild.url}`;
+    a1._voiceCache.set(key, { buffer: { duration: 118 }, duration: 118 });
+    a1.unlock();
+    a1.startBgm(1); // wild，缓存命中 → 同步起采样
+    expect(a1._bgmSrc).toBeTruthy();
+    expect(a1._bgmSrc.loop).toBe(true);
+    expect(a1._bgmSrc.started).toBe(true);
+
+    // 无缓存：合成垫底 → loadVoice resolve 后换采样
+    const a2 = new AudioSystem();
+    vi.spyOn(a2, 'loadVoice').mockResolvedValue({ buffer: { duration: 118 }, duration: 118 });
+    a2.unlock();
+    a2.startBgm(1);
+    expect(a2._bgmSrc).toBeFalsy();          // 垫底阶段无采样源
+    expect(a2._bgmTimer).toBeTruthy();       // 合成调度在跑
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    expect(a2._bgmSrc).toBeTruthy();          // 采样源已起
+    expect(a2._bgmSrc.loop).toBe(true);
+    expect(a2._bgmTimer).toBeNull();          // 合成调度已停（_swapSynthToTrack 清了）
+  });
+
+  it('startBgm：采样加载失败 → 合成垫底继续响（无采样源、合成调度仍在）', async () => {
+    vi.useRealTimers();
+    const a = new AudioSystem();
+    vi.spyOn(a, 'loadVoice').mockRejectedValue(new Error('network down'));
+    a.unlock();
+    a.startBgm(4); // fire
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    expect(a._bgmPlaying).toBe(true);
+    expect(a._bgmSrc).toBeFalsy();
+    expect(a._bgmTimer).toBeTruthy(); // 合成还在跑
+  });
+
+  it('stopBgm：停采样源 + 清主题 key（采样路径）', async () => {
+    vi.useRealTimers();
+    const a = new AudioSystem();
+    const key = `bgm:${AudioSystem.BGM_TRACKS.wild.url}`;
+    a._voiceCache.set(key, { buffer: { duration: 118 }, duration: 118 });
+    a.unlock();
+    a.startBgm(1);
+    const src = a._bgmSrc;
+    expect(src).toBeTruthy();
+    a.stopBgm();
+    expect(src.stopped).toBe(true); // 闭包引用：stopBgm 内 src.stop() 已调
+    expect(a._bgmThemeKey).toBeNull();
+  });
 });

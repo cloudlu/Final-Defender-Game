@@ -15,3 +15,20 @@
 接线：`AudioSystem.VOICE_SFX`（采样表）→ `_playVoiceSfx`（playVoice 采样通道，
 voiceEnabled 门控 + BGM ducking）→ 失败回退 `_formant` 合成。
 进战斗首次交互时 `audio._preloadVoiceSfx()` 预热（3 个文件共 ~116KB）。
+
+## 技能音采样（v9.71）
+
+技能音走**音效**通道（不受 🗣️ voiceEnabled 管辖，只受音效总开关），采样优先、合成兜底：
+
+| 文件 | 用途 | 来源 | 截取 |
+|---|---|---|---|
+| boom2.mp3 | explode/rift/vehicle 爆炸 | [Mixkit "Explosion hit" #1278](https://mixkit.co/free-sound-effects/explosion/) | offset 0 / max 0.9s |
+| zap2.mp3 | lightning/leapwave 电弧 | [Mixkit "Laser game whip" #1946](https://mixkit.co/free-sound-effects/sci-fi/) | offset 0 / max 0.45s |
+| laser3.mp3 | laser/guided 激光 | [Mixkit "Laser cannon shot" #2783](https://mixkit.co/free-sound-effects/laser/) | offset 0 / max 1.2s |
+| shotgun.mp3 | shootHeavy 温压弹发射 | [Mixkit "Shotgun long pump" #1670](https://mixkit.co/free-sound-effects/gun/) | 全长 0.92s |
+| rocket.mp3 | cyclone 旋风 | [Mixkit "Fast rocket whoosh" #1490](https://mixkit.co/free-sound-effects/whoosh/) | offset 0 / max 1.2s |
+| sparkle.mp3 | freeze/shootIce 冰系 | [Mixkit "Magic sparkle whoosh" #3005](https://mixkit.co/free-sound-effects/whoosh/) | 全长 0.18s |
+
+注意：Mixkit **preview mp3 是多变体拼接**（页面标 0:01 实际解码可达 11s）——
+`playVoice` 的 `offset`/`maxDuration` 截取播放，运行时截短用最好的一段。
+
