@@ -137,8 +137,8 @@ export class AudioSystem {
       f.connect(gg);
       return { input: f, output: gg };
     };
-    const bp1 = mkBp(f1, 5, 1.0);
-    const bp2 = mkBp(f2, 7, 0.6);
+    const bp1 = mkBp(f1, 3.2, 1.0);
+    const bp2 = mkBp(f2, 4.5, 0.7);
     // 喉咙：基频本身的正弦，给一点"胸腔"厚度（带通输出偏薄）
     const throat = ctx.createOscillator(); throat.type = 'sine';
     throat.frequency.setValueAtTime(base, t0);
@@ -317,26 +317,29 @@ export class AudioSystem {
 
   // ==================== 战斗拟声（v9.61：受击/击倒/先锋官挨打） ====================
 
-  /** 敌人受击：短促"呃"（音高按体型微调 + 随机抖动；35% 概率不出声——受击是点缀不是节拍器，连发时才不像机关枪） */
+  /** 敌人受击：短促"呃"（音高按体型微调 + 随机抖动；35% 概率不出声——受击是点缀不是节拍器，连发时才不像机关枪）
+   *  v9.67b 实机探针证明管线正常（振荡器全启动、直连 destination）但玩家听不到——
+   *  混音掩蔽：hit 每 40ms/shoot 每 60ms 形成持续噪声墙，拟声 volume 0.1 峰值仅与单个 hit 相当；
+   *  基频 130Hz 窄带通后是弱"嗡"，BGM 琶音恰在同频段。修：音量翻倍 + F1/F2 提亮 + 带通加宽。 */
   enemyHurt(pitch = 1) {
     if (!this._throttle('enemyHurt', 150)) return;
     if (Math.random() < 0.35) return;
-    const base = 130 * pitch * (0.9 + Math.random() * 0.2);
+    const base = 150 * pitch * (0.9 + Math.random() * 0.2);
     // 低音高经同一组共振峰输出更小（锯齿波能量集中区偏离 F1）——按 1/√pitch 补回来，BOSS 听起来是"更重"不是"更小声"
-    this._formant({ base, end: base * 0.55, duration: 0.14, volume: 0.1 / Math.sqrt(pitch), f1: 620, f2: 1050 });
+    this._formant({ base, end: base * 0.55, duration: 0.14, volume: 0.22 / Math.sqrt(pitch), f1: 780, f2: 1350 });
   }
 
-  /** 敌人击倒：更低更长的一声闷叫 + 倒地气息（离线峰值 ≈ hit 的 1.6 倍，比受击响一档） */
+  /** 敌人击倒：更低更长的一声闷叫 + 倒地气息（比受击响一档） */
   enemyDown(pitch = 1) {
     if (!this._throttle('enemyDown', 160)) return;
     const base = 115 * pitch * (0.92 + Math.random() * 0.16);
-    this._formant({ base, end: base * 0.4, duration: 0.34, volume: 0.15 / Math.sqrt(pitch), f1: 480, f2: 900, breath: 1.2 });
+    this._formant({ base, end: base * 0.4, duration: 0.34, volume: 0.3 / Math.sqrt(pitch), f1: 620, f2: 1150, breath: 1.2 });
   }
 
-  /** 先锋官挨打（城墙被撞/BOSS 远程）：更亮更短的一声，与 wallHit 低频撞墙声叠放（离线 ≈ hit 的 1.8 倍） */
+  /** 先锋官挨打（城墙被撞/BOSS 远程）：更亮更短的一声，与 wallHit 低频撞墙声叠放 */
   playerHurt() {
     if (!this._throttle('playerHurt', 500)) return;
-    this._formant({ base: 190, end: 118, duration: 0.12, volume: 0.17, f1: 800, f2: 1450, breath: 0.4 });
+    this._formant({ base: 190, end: 118, duration: 0.12, volume: 0.32, f1: 950, f2: 1700, breath: 0.4 });
   }
 
   // ==================== 人声采样（v9.61 过场旁白） ====================
@@ -376,7 +379,7 @@ export class AudioSystem {
       const t = this.ctx.currentTime;
       bus.gain.cancelScheduledValues(t);
       bus.gain.setValueAtTime(bus.gain.value, t);
-      bus.gain.linearRampToValueAtTime(on ? 0.35 : 1, t + (on ? 0.15 : 0.4));
+      bus.gain.linearRampToValueAtTime(on ? 0.35 : 1, t + (on ? 0.03 : 0.4)); // v9.67b：攻起 30ms——拟声峰值 12ms 就到，150ms 的 duck 起来时叫声已结束
     } catch { /* ctx 已关闭 */ }
   }
 

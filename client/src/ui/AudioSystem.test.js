@@ -350,7 +350,8 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
     const a = new AudioSystem();
     vi.spyOn(Math, 'random').mockReturnValue(0.9); // 绕过 35% 随机省略
     a.enemyHurt();
-    const bps = filters.filter(f => f.type === 'bandpass' && f.Q.value >= 5);
+    // v9.67b 带通 Q 5/7 → 3.2/4.5（通带加宽补能量）：过滤条件放宽到 ≥3，仍要求两个不同 Q（=两个独立共振峰）
+    const bps = filters.filter(f => f.type === 'bandpass' && f.Q.value >= 3);
     expect(bps.length).toBe(2);
     // 源锯齿波分别连到两个带通（并联），而不是 bp1 → bp2 串联
     const saw = tones.map(t => t.__o).find(o => o && o.type === 'sawtooth');
