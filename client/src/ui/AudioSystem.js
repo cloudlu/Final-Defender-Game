@@ -104,9 +104,19 @@ export class AudioSystem {
    *
    * 首版把两个带通**串联**（bp1→bp2）：通带各约 100Hz 宽且不重叠，第二个滤波器在第一个的阻带里工作，
    * 离线渲染峰值只有 hit() 的 0.18 倍——"计数响了 45 次，人耳一个都听不见"。共振峰合成必须并联相加。
+   * v9.67 两修（玩家："人声开关没有用？听不到声音"）：
+   * ① 加 voiceEnabled 门控——此前只查 enabled（音效总开关），🗣️ 关掉后拟声照响，开关对
+   *   战斗拟声完全无效；setVoiceEnabled(false) 只停采样通道（旁白）。
+   * ② 基频 130~190Hz 与 BGM 低音轨（root 98~131Hz）同频段直接被盖——拟声期间压 BGM 到
+   *   0.35（同旁白 ducking 口径）；停火 130ms 后自动恢复（见 _scheduleBgmUnduck）。
    */
   _formant({ base = 150, end = 80, duration = 0.16, volume = 0.2, f1 = 700, f2 = 1150, breath = 0.6 }) {
-    if (!this.enabled) return;
+    if (!this.enabled || !this.voiceEnabled) return;
+    if (!this._voiceDuckActive) {
+      this._voiceDuckActive = true;
+      this._duckBgm(true, 'voice');
+    }
+    this._scheduleBgmUnduck(duration);
     const ctx = this._ensure();
     if (!ctx || ctx.state !== 'running') return;
     const t0 = ctx.currentTime;
@@ -341,9 +351,24 @@ export class AudioSystem {
     return this._voiceGain;
   }
 
-  /** 旁白播放期间压低 BGM（否则枪声+BGM 盖住台词）；没有 BGM 时静默跳过 */
-  _duckBgm(on) {
-    if (this._bgmDucked === on) return;
+  /**
+   * BGM ducking（v9.61 旁白 / v9.67 战斗拟声共用）。reason 标记来源（'narration'/'voice'），
+   * 同源计数、异源不互相抢——旁白压着时拟声的 unduck 不会提前放开 BGM。
+   */
+  _duckBgm(on, reason = 'narration') {
+    const src = this._duckSrcs ||= new Map();
+    if (on) {
+      const was = src.size > 0;
+      src.set(reason, (src.get(reason) || 0) + 1);
+      if (!was) this._applyBgmDuck(true);
+    } else {
+      const left = (src.get(reason) || 1) - 1;
+      if (left <= 0) src.delete(reason); else src.set(reason, left);
+      if (src.size === 0) this._applyBgmDuck(false);
+    }
+  }
+
+  _applyBgmDuck(on) {
     this._bgmDucked = on;
     const bus = this._bgmGain;
     if (!bus || !this.ctx) return;
@@ -353,6 +378,20 @@ export class AudioSystem {
       bus.gain.setValueAtTime(bus.gain.value, t);
       bus.gain.linearRampToValueAtTime(on ? 0.35 : 1, t + (on ? 0.15 : 0.4));
     } catch { /* ctx 已关闭 */ }
+  }
+
+  /**
+   * 拟声短音结束后放开 BGM（v9.67）：拟声每秒可能多次，逐个 duck/unduck 会让 BGM 音量
+   * 抽搐——定时器合并窗口：拟声结束后 130ms 内没有新的拟声才真的放开（高频战斗拟声
+   * 会持续续期这个定时器，BGM 保持压低；停火 130ms 后恢复）。
+   */
+  _scheduleBgmUnduck(duration) {
+    if (this._voiceUnduckTimer) clearTimeout(this._voiceUnduckTimer);
+    const wait = Math.max(130, duration * 1000);
+    this._voiceUnduckTimer = setTimeout(() => {
+      this._voiceDuckActive = false;
+      this._duckBgm(false, 'voice');
+    }, wait);
   }
 
   /** 预加载一条人声（fetch → decodeAudioData 缓存；并发调用共享同一个 Promise） */

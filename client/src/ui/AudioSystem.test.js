@@ -367,4 +367,46 @@ describe('AudioSystem 人声与旁白（v9.61）', () => {
     // 增益校准存在且 > 1（否则 volume 口径与 _tone 对不上，触发但听不见）
     expect(AudioSystem.FORMANT_GAIN).toBeGreaterThan(1);
   });
+
+  // v9.67 玩家："人声开关没有用？听不到声音"——两个根因各锁一条
+  it('voiceEnabled=false 时拟声完全静音（此前只查 enabled，🗣️ 开关对战斗拟声无效）', () => {
+    const { tones } = installCtx();
+    const a = new AudioSystem();
+    a.setVoiceEnabled(false);
+    vi.spyOn(Math, 'random').mockReturnValue(0.9); // 绕过 35% 随机省略
+    a.enemyHurt();
+    a.enemyDown();
+    a.playerHurt();
+    // 拟声 = 锯齿波 + 喉咙正弦；被 voiceEnabled 拦下则一个振荡器都不创建
+    const oscs = tones.filter(t => !t.noise);
+    expect(oscs.length).toBe(0);
+    // 开关恢复后同样的调用能出声（排除"开关本身坏了"的假阳性）
+    a.setVoiceEnabled(true);
+    vi.advanceTimersByTime(200); // 跨过 enemyHurt 150ms 节流窗口
+    a.enemyHurt();
+    expect(tones.filter(t => !t.noise).length).toBe(2);
+  });
+
+  it('拟声期间压低 BGM，停火 130ms 后恢复（高频连发不抽搐）', () => {
+    installCtx();
+    const a = new AudioSystem();
+    const ramps = [];
+    const g = a._bgmGain = {
+      gain: {
+        value: 1,
+        cancelScheduledValues() {}, setValueAtTime() {},
+        linearRampToValueAtTime(v) { ramps.push(v); },
+      },
+    };
+    a.ctx = { currentTime: 0 };
+    vi.spyOn(Math, 'random').mockReturnValue(0.9); // 绕过 35% 随机省略
+    a.enemyHurt();
+    expect(ramps).toContain(0.35);              // 拟声开始 → BGM 压到 0.35
+    expect(a._voiceDuckActive).toBe(true);
+    a.enemyHurt();                              // 连发不重复 duck
+    expect(ramps.length).toBe(1);
+    vi.advanceTimersByTime(150);                // 停火 > 130ms → 恢复
+    expect(ramps).toContain(1);
+    expect(a._voiceDuckActive).toBe(false);
+  });
 });
