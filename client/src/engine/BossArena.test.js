@@ -58,12 +58,51 @@ describe('BOSS 环境效果与远程攻击', () => {
     expect(shots.length).toBeGreaterThanOrEqual(1);
   });
 
+  // v9.64 弹道起点对齐 BOSS 本体（此前写死屏顶 row 0.5，玩家反馈"不是从 boss 位置发出"）
+  it('rangedAttack 弹从 BOSS 当前行发出（row 透传，不再写死屏顶）', () => {
+    const mgr = new BossManager();
+    const boss = mkBoss(null, [{ type: 'rangedAttack', interval: 1, damage: 4, speed: 5 }]);
+    boss.row = 4.2; // BOSS 已走到中场
+    boss.bossSkillTimers = { rangedAttack: 0 };
+    const shots = [];
+    mgr.register(boss);
+    mgr.update(1 / 30, { onRangedAttack: (col, dmg, spd, row) => shots.push({ col, row }) });
+    expect(shots.length).toBe(1);
+    expect(shots[0].row).toBe(4.2);       // 起点 = BOSS 行
+    expect(shots[0].col).toBe(boss.col);
+  });
+
+  it('BOSS 贴墙驻扎（reachedEnd）时不再发射远程弹（驻墙砸击已承担墙压，弹一出生就命中=视觉穿帮）', () => {
+    const mgr = new BossManager();
+    const boss = mkBoss(null, [{ type: 'rangedAttack', interval: 1, damage: 4, speed: 5 }]);
+    boss.row = 12;           // 钳在墙线（Enemy.update 到墙行为）
+    boss.reachedEnd = true;  // v9.62 驻墙状态
+    boss.bossSkillTimers = { rangedAttack: 0 };
+    const shots = [];
+    mgr.register(boss);
+    mgr.update(1 / 30, { onRangedAttack: (col, dmg, spd, row) => shots.push({ col, row }) });
+    expect(shots.length).toBe(0);
+  });
+
   it('rangedAttack 到墙扣墙血（GameState 主循环消费）', () => {
     const state = new GameState(enemiesData, balance, [], null, { rngSeed: 7 });
     state.startWave();
     const wallBefore = state.lives;
     state._spawnEnemyShot(4, 6, 5);
     // 快进至弹到墙（row 0.5 → 11.7，speed 5 → ~2.3s = 68 帧）
+    for (let i = 0; i < 90; i++) state.update(1 / 30);
+    expect(state.lives).toBeLessThan(wallBefore);
+  });
+
+  // v9.64 弹道起点对齐 BOSS 本体（GameState 层）
+  it('_spawnEnemyShot 接受起点 row（默认 0.5 兼容旧调用），弹从 BOSS 位置飞向墙', () => {
+    const state = new GameState(enemiesData, balance, [], null, { rngSeed: 7 });
+    state.startWave();
+    state._spawnEnemyShot(4, 6, 5, 3.5);   // 模拟 BOSS 在 row 3.5 开火
+    expect(state._enemyShots.length).toBe(1);
+    expect(state._enemyShots[0].row).toBe(3.5);
+    // 弹飞到墙：起点 3.5 → wallRow 12，仍正常扣墙血（起点提前不破坏到墙结算）
+    const wallBefore = state.lives;
     for (let i = 0; i < 90; i++) state.update(1 / 30);
     expect(state.lives).toBeLessThan(wallBefore);
   });

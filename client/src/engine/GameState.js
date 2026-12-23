@@ -875,7 +875,7 @@ export class GameState {
     // BOSS 技能推进
     const bossEvents = this.bossManager.update(dt, {
       spawnEnemyFn: (enemyId) => this._spawnMinion(enemyId),
-      onRangedAttack: (col, damage, speed) => this._spawnEnemyShot(col, damage, speed),
+      onRangedAttack: (col, damage, speed, row) => this._spawnEnemyShot(col, damage, speed, row),
     });
     for (const ev of bossEvents) {
       this.events.push(ev);
@@ -1397,9 +1397,10 @@ export class GameState {
     return this.arena?.type === 'darkFog' ? (this.arena.projSpeedMult || 0.55) : 1;
   }
 
-  /** v9.11 BOSS 远程弹：从 (col, 0.5) 向墙飞（直线向下），到墙扣墙血 */
-  _spawnEnemyShot(col, damage, speed) {
-    this._enemyShots.push({ col, row: 0.5, damage, speed, alive: true });
+  /** v9.11 BOSS 远程弹：从 (col, row) 直线向下飞向墙，到墙扣墙血。
+   *  v9.64：起点由调用方（BossManager）传 BOSS 当前行，此前写死屏幕顶端 row 0.5。 */
+  _spawnEnemyShot(col, damage, speed, row = 0.5) {
+    this._enemyShots.push({ col, row, damage, speed, alive: true });
   }
 
   /**

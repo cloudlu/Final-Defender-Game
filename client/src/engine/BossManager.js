@@ -5,7 +5,8 @@
  *  - summon: 召唤小怪（GameState 执行 spawn）
  *  - speedBurst: 预警 warnSeconds 后狂暴冲刺 duration 秒
  *  - roar: 预警后击晕玩家技能 silenceSeconds（GameState 写 playerSilenceTimer）
- *  - rangedAttack (v9.11): 远程攻击——BOSS 向城墙发射弹道（GameState 生成敌方弹）
+ *  - rangedAttack (v9.11): 远程攻击——BOSS 向城墙发射弹道（GameState 生成敌方弹）；
+ *    v9.64 弹从 BOSS 当前位置发出（此前写死屏顶 row 0.5），BOSS 贴墙驻扎时改用驻墙砸击不再发射
  * 技能间隔 ≥8s，保证控制覆盖率 ≤25%（反软锁护栏）。
  *
  * v9.11 环境效果（Arena Effect，原版 BOSS 战场机制对齐）：
@@ -120,10 +121,16 @@ export class BossManager {
         events.push({ type: 'warnRoar', bossId: boss.id, warnSeconds: skill.warnSeconds || 1, silenceSeconds: skill.silenceSeconds || 2 });
       } else if (skill.type === 'rangedAttack' && t <= 0) {
         // v9.11 远程攻击：向城墙（玩家防线）发射敌方弹道
+        // v9.64 弹从 BOSS 当前位置发出（此前起点写死屏幕顶端 row 0.5，玩家：
+        // "boss攻击不是从boss的位置发出来的"）。BOSS 贴墙驻扎时跳过——
+        // 驻墙本身就是持续输出，贴脸瞬发远程弹既视觉穿帮（弹一出生就命中）
+        // 也让墙压失衡；walls 技能语义归驻墙砸击。
         boss.bossSkillTimers[timerKey] = skill.interval;
+        if (boss.reachedEnd) continue; // 贴墙驻扎：只跳过射击本身，后续技能（召唤等）照常
         const col = boss.col ?? 3.5;
-        handlers.onRangedAttack?.(col, skill.damage || 6, skill.speed || 5);
-        events.push({ type: 'bossShoot', bossId: boss.id, col, damage: skill.damage || 6 });
+        const row = boss.row ?? 0.5;
+        handlers.onRangedAttack?.(col, skill.damage || 6, skill.speed || 5, row);
+        events.push({ type: 'bossShoot', bossId: boss.id, col, row, damage: skill.damage || 6 });
       }
     }
     return events;
