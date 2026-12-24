@@ -332,36 +332,6 @@
     "dropRate": 0.05
   },
   {
-    "id": "item_weapon_red",
-    "name": "湮灭之刃",
-    "rarity": "red",
-    "description": "伤害+38%",
-    "slot": "weapon",
-    "effects": [
-      {
-        "stat": "damage",
-        "type": "mul_pct",
-        "value": 0.38
-      }
-    ],
-    "dropRate": 0.015
-  },
-  {
-    "id": "item_weapon_rainbow",
-    "name": "创世之刃",
-    "rarity": "rainbow",
-    "description": "伤害+44%",
-    "slot": "weapon",
-    "effects": [
-      {
-        "stat": "damage",
-        "type": "mul_pct",
-        "value": 0.44
-      }
-    ],
-    "dropRate": 0.008
-  },
-  {
     "id": "item_helmet_green",
     "name": "侦测帽",
     "rarity": "green",
@@ -405,36 +375,6 @@
       }
     ],
     "dropRate": 0.03
-  },
-  {
-    "id": "item_helmet_red",
-    "name": "天启头盔",
-    "rarity": "red",
-    "description": "暴击率+7%",
-    "slot": "helmet",
-    "effects": [
-      {
-        "stat": "critRate",
-        "type": "add",
-        "value": 7
-      }
-    ],
-    "dropRate": 0.015
-  },
-  {
-    "id": "item_helmet_rainbow",
-    "name": "全知之盔",
-    "rarity": "rainbow",
-    "description": "暴击率+8%",
-    "slot": "helmet",
-    "effects": [
-      {
-        "stat": "critRate",
-        "type": "add",
-        "value": 8
-      }
-    ],
-    "dropRate": 0.008
   },
   {
     "id": "item_coat_green",
@@ -482,36 +422,6 @@
     "dropRate": 0.03
   },
   {
-    "id": "item_coat_red",
-    "name": "不朽战甲",
-    "rarity": "red",
-    "description": "伤害+1400%",
-    "slot": "coat",
-    "effects": [
-      {
-        "stat": "damage",
-        "type": "mul_pct",
-        "value": 14
-      }
-    ],
-    "dropRate": 0.015
-  },
-  {
-    "id": "item_coat_rainbow",
-    "name": "星陨法衣",
-    "rarity": "rainbow",
-    "description": "伤害+1600%",
-    "slot": "coat",
-    "effects": [
-      {
-        "stat": "damage",
-        "type": "mul_pct",
-        "value": 16
-      }
-    ],
-    "dropRate": 0.008
-  },
-  {
     "id": "item_bracers_green",
     "name": "灵巧护腕",
     "rarity": "green",
@@ -542,36 +452,6 @@
     "dropRate": 0.05
   },
   {
-    "id": "item_bracers_red",
-    "name": "弑神护臂",
-    "rarity": "red",
-    "description": "暴击伤害+2000%",
-    "slot": "bracers",
-    "effects": [
-      {
-        "stat": "critDamage",
-        "type": "mul_pct",
-        "value": 20
-      }
-    ],
-    "dropRate": 0.015
-  },
-  {
-    "id": "item_bracers_rainbow",
-    "name": "虚空护臂",
-    "rarity": "rainbow",
-    "description": "暴击伤害+2300%",
-    "slot": "bracers",
-    "effects": [
-      {
-        "stat": "critDamage",
-        "type": "mul_pct",
-        "value": 23
-      }
-    ],
-    "dropRate": 0.008
-  },
-  {
     "id": "item_pants_green",
     "name": "战术腰带",
     "rarity": "green",
@@ -600,36 +480,6 @@
       }
     ],
     "dropRate": 0.07
-  },
-  {
-    "id": "item_pants_red",
-    "name": "巨力束裤",
-    "rarity": "red",
-    "description": "金币+2100%",
-    "slot": "pants",
-    "effects": [
-      {
-        "stat": "goldBonus",
-        "type": "mul_pct",
-        "value": 21
-      }
-    ],
-    "dropRate": 0.015
-  },
-  {
-    "id": "item_pants_rainbow",
-    "name": "时空束裤",
-    "rarity": "rainbow",
-    "description": "金币+2400%",
-    "slot": "pants",
-    "effects": [
-      {
-        "stat": "goldBonus",
-        "type": "mul_pct",
-        "value": 24
-      }
-    ],
-    "dropRate": 0.008
   },
   {
     "id": "item_shoes_green",
@@ -675,35 +525,5 @@
       }
     ],
     "dropRate": 0.03
-  },
-  {
-    "id": "item_shoes_red",
-    "name": "神行之靴",
-    "rarity": "red",
-    "description": "攻速+1900%",
-    "slot": "shoes",
-    "effects": [
-      {
-        "stat": "attackSpeed",
-        "type": "mul_pct",
-        "value": -19
-      }
-    ],
-    "dropRate": 0.015
-  },
-  {
-    "id": "item_shoes_rainbow",
-    "name": "瞬影之靴",
-    "rarity": "rainbow",
-    "description": "攻速+2200%",
-    "slot": "shoes",
-    "effects": [
-      {
-        "stat": "attackSpeed",
-        "type": "mul_pct",
-        "value": -22
-      }
-    ],
-    "dropRate": 0.008
   }
 ]

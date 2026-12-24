@@ -88,6 +88,15 @@ export const SET_SIX_PIECE = Object.freeze({
 /** 旧 4 档存档映射 */
 const LEGACY_MAP = { white: 'white', blue: 'blue', purple: 'purple', orange: 'orange' };
 
+/**
+ * 击杀掉落 rarity → 锻造仓库品质的唯一映射（v9.74）。
+ * 掉落表（equipment.json）只保留 white/green/blue/purple/orange 五档模板，
+ * 红装/彩装只能靠 3 合 1 合成或升品获得（合成/升品独占，掉落直出会让最高档提前通胀）。
+ * 未知 rarity 一律兜底为 green（此前 `|| 'white'` 把红/彩模板全变成白装——白装占生成量 61%，
+ * 合成链 3 合 1 被海量原料踏平，彩装来得过快即源于此）。
+ */
+export const DROP_QUALITY_MAP = { white: 'white', green: 'green', blue: 'blue', purple: 'purple', orange: 'orange' };
+
 const SLOTS = SLOT_ORDER;
 const MAX_FORGE_LEVEL = 10;
 /** 不进管线的词条 stat（由 getSpecials 聚合到战斗事件消费）。历史存档词条可能缺 type 字段，按 stat 兜底 */

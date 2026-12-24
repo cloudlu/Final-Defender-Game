@@ -8,7 +8,7 @@ import { GroundZoneSystem } from './GroundZoneSystem.js';
 import { BossManager } from './BossManager.js';
 import { LevelManager } from './LevelManager.js';
 import { MERC_COLORS } from './MercenarySystem.js';
-import { SLOT_ORDER } from './EquipmentForgeSystem.js';
+import { SLOT_ORDER, DROP_QUALITY_MAP } from './EquipmentForgeSystem.js';
 import { SeededRNG } from './SeededRNG.js';
 import { distanceCells, GRID } from './GridConstants.js';
 import { STAT_NAMES } from '../data/statNames.js';
@@ -736,15 +736,19 @@ export class GameState {
       if (this.forgeSystem) {
         const slots = SLOT_ORDER;
         const slot = slots[Math.floor(this.rng.next() * slots.length)];
-        const qMap = { white: 'white', blue: 'blue', purple: 'purple', orange: 'orange' };
-        const entry = this.forgeSystem.generate({ slot, tier: this._dropTier(), quality: qMap[drop.rarity] || 'white', rngLike: this.rng });
+        // v9.74：DROP_QUALITY_MAP 唯一映射（EquipmentForgeSystem 导出），未知 rarity 兜底 green。
+        // 此前 qMap 只映射 4 档且 `|| 'white'` 兜底——掉落表抽中 red/rainbow 模板时生成白装（死权重）。
+        const entry = this.forgeSystem.generate({ slot, tier: this._dropTier(), quality: DROP_QUALITY_MAP[drop.rarity] || 'green', rngLike: this.rng });
         // v9.46：pendingLoot 条目直接携带仓库实体 uid/部位/品质/品阶——此前只有模板信息，
         // 结算页靠 refId 反查（generate 从不设 refId）→ 穿戴/分解按钮静默无效
-        this.pendingLoot.push({ ...drop, uid: entry.uid, slot: entry.slot, quality: entry.quality, tier: entry.tier });
+        const loot = { ...drop, uid: entry.uid, slot: entry.slot, quality: entry.quality, tier: entry.tier };
+        this.pendingLoot.push(loot);
+        // v9.74：飘字事件带真实入仓品质（itemDrop 分支读 item.quality，不再用模板 rarity 显示）
+        this.events.push({ type: 'itemDrop', item: loot });
       } else {
         this.pendingLoot.push(drop);
+        this.events.push({ type: 'itemDrop', item: drop });
       }
-      this.events.push({ type: 'itemDrop', item: drop });
     }
 
     // Split behavior: spawn children at the parent's position (children give no bounty)

@@ -1085,8 +1085,10 @@ export class GameScene extends Phaser.Scene {
           break;
         }
         case 'itemDrop': {
-          // 原版式：掉落即时飘提示（品质+部位），装备已自动入仓
-          const qName = QUALITY_NAMES[ev.item.rarity] || '';
+          // 原版式：掉落即时飘提示（品质+部位），装备已自动入仓。
+          // v9.74：显示真实入仓品质（ev.item.quality 由 _onKill 写入），此前用模板 rarity——
+          // 抽中 red/rainbow 模板时飘"彩·武器"但入仓是白装，两处口径不一致。
+          const qName = QUALITY_NAMES[ev.item.quality || ev.item.rarity] || '';
           this.effects.floatingText(GAME_WIDTH / 2, 200, `📦 ${qName}·${SLOT_NAMES[ev.item.slot] || '装备'} 入仓`, '#88ddff', 12);
           audio.uiClick();
           break;
