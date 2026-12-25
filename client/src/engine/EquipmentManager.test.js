@@ -24,6 +24,21 @@ describe('EquipmentManager', () => {
     expect(dropped).toBeGreaterThan(0);
   });
 
+  it('默认掉率读 balance.json.equipDrop（v9.74：0.08→0.02，尸潮出怪量下单关掉落收敛到 ~4 件）', () => {
+    // 默认构造 = 配置值
+    const def = new EquipmentManager(testItems);
+    expect(def.baseDropChance).toBe(0.02);
+    // 显式传参仍可覆盖（测试/特殊玩法用）
+    expect(new EquipmentManager(testItems, 0.08).baseDropChance).toBe(0.08);
+    // 击杀量级的收敛验证：2000 杀（≈ 8~10 关）期望 40 件 ± 波动
+    let dropped = 0;
+    for (let i = 0; i < 2000; i++) {
+      if (def.rollDrop(new SeededRNG(i))) dropped++;
+    }
+    expect(dropped).toBeGreaterThan(15);
+    expect(dropped).toBeLessThan(75);
+  });
+
   it('rollDrop total drop chance never exceeds 50% per kill', () => {
     const lucky = new EquipmentManager(testItems, 0.99); // extreme luck bonus
     let dropped = 0;

@@ -2,8 +2,15 @@
  * EquipmentManager: handles equipment drops, inventory, and stat application.
  * Pure game logic - no Phaser dependency.
  */
+import balanceData from '../data/balance.json';
+
 export class EquipmentManager {
-  constructor(equipmentData, baseDropChance = 0.08) {
+  /**
+   * @param {object[]} equipmentData 掉落模板表（equipment.json）
+   * @param {number} [baseDropChance] 覆盖掉率；缺省读 balance.json.equipDrop.baseChance（v9.74 前 0.08，
+   *   尸潮出怪量下 S2 段单关掉 16 件 → 调为 0.02 约 4 件/关）
+   */
+  constructor(equipmentData, baseDropChance = balanceData.equipDrop?.baseChance ?? 0.02) {
     this.allItems = equipmentData;
     this.baseDropChance = baseDropChance;
     this.inventory = []; // equipped items: { item, slot }
@@ -19,7 +26,8 @@ export class EquipmentManager {
    */
   rollDrop(rng, luckBonus = 0) {
     if (this.allItems.length === 0) return null;
-    const totalChance = Math.min(this.baseDropChance + luckBonus, 0.5);
+    const maxChance = balanceData.equipDrop?.maxChance ?? 0.5;
+    const totalChance = Math.min(this.baseDropChance + luckBonus, maxChance);
     if (rng.next() >= totalChance) return null;
     // Weighted pick: rarer items are less likely (dropRate acts as weight)
     const totalWeight = this.allItems.reduce((sum, item) => sum + item.dropRate, 0);

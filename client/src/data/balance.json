@@ -32,6 +32,10 @@
     "forgeAtkPerLevel": 5
   },
   "eliteTierBonus": 1,
+  "equipDrop": {
+    "baseChance": 0.02,
+    "maxChance": 0.5
+  },
   "elite": {
     "startProgress": 8,
     "chance": 0.08,
