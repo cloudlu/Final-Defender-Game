@@ -266,6 +266,20 @@ export class AudioSystem {
     this._tone({ freq: 90, freqEnd: 30, type: 'sine', duration: 0.3, volume: 0.5 });
   }
 
+  /**
+   * 连锁爆炸（被动，v9.76）：击杀触发的连环小爆。
+   * 此前复用 explode() → boom2.mp3 前 0.9s（泵动枪节奏，玩家："像枪上膛"），
+   * 换专属采样 explosion.mp3 前 0.8s；音量 0.22 低于主动技能（连环叠加音不抢主动技能的戏）。
+   * 事件源：GameState._onKill 的 chainboom 分支推 aoeImpact（不带 skill 字段）——GameScene 按此分流。
+   */
+  chainBoom() {
+    if (!this._throttle('chainBoom', 110)) return;
+    if (this._playSkillSfx('chainboom', { throttleMs: 110 })) return;
+    // 合成兜底：闷爆（比 explode 更低更短）
+    this._noise({ duration: 0.22, volume: 0.3, filterFreq: 400 });
+    this._tone({ freq: 70, freqEnd: 26, type: 'sine', duration: 0.25, volume: 0.35 });
+  }
+
   freeze() {
     if (this._playSkillSfx('sparkle', { throttleMs: 90 })) return;
     this._tone({ freq: 1800, freqEnd: 2600, type: 'sine', duration: 0.15, volume: 0.2 });
@@ -403,6 +417,10 @@ export class AudioSystem {
     laser: { url: '/voice/sfx/laser3.mp3', volume: 0.35, duck: false, offset: 0, maxDuration: 1.2 },
     zap: { url: '/voice/sfx/zap2.mp3', volume: 0.3, duck: false, offset: 0, maxDuration: 0.45 },
     boom: { url: '/voice/sfx/boom2.mp3', volume: 0.3, duck: false, offset: 0, maxDuration: 0.9 },
+    // v9.76 连锁爆炸（被动）专属：boom2 前 0.9s 实测是「小咔嗒→4 个分离爆点」的泵动枪节奏
+    // （玩家："像枪上膛"），换 explosion.mp3 前 0.8s（离线包络验证：连续高能量真爆炸）。
+    // 音量 0.22 低于主动技能爆炸（被动连环触发是叠加音，不能糊过主动技能的仪式音）。
+    chainboom: { url: '/voice/sfx/explosion.mp3', volume: 0.22, duck: false, offset: 0, maxDuration: 0.8 },
     shotgun: { url: '/voice/sfx/shotgun.mp3', volume: 0.3, duck: false, offset: 0, maxDuration: 0.45 },
     rocket: { url: '/voice/sfx/rocket.mp3', volume: 0.25, duck: false, offset: 0, maxDuration: 1.2 },
     sparkle: { url: '/voice/sfx/sparkle.mp3', volume: 0.25, duck: false },

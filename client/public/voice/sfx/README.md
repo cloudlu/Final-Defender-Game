@@ -23,6 +23,7 @@ voiceEnabled 门控 + BGM ducking）→ 失败回退 `_formant` 合成。
 | 文件 | 用途 | 来源 | 截取 |
 |---|---|---|---|
 | boom2.mp3 | explode/rift/vehicle 爆炸 | [Mixkit "Explosion hit" #1278](https://mixkit.co/free-sound-effects/explosion/) | offset 0 / max 0.9s |
+| explosion.mp3 | chainboom 连锁爆炸（被动） | [Mixkit "Explosion" #1274](https://mixkit.co/free-sound-effects/explosion/) | offset 0 / max 0.8s（v9.76：boom2 前 0.9s 是泵动枪节奏被玩家当"上膛"，连锁爆炸换真爆炸波形；13.4s 多变体拼接，取前 0.8s 主爆段） |
 | zap2.mp3 | lightning/leapwave 电弧 | [Mixkit "Laser game whip" #1946](https://mixkit.co/free-sound-effects/sci-fi/) | offset 0 / max 0.45s |
 | laser3.mp3 | laser/guided 激光 | [Mixkit "Laser cannon shot" #2783](https://mixkit.co/free-sound-effects/laser/) | offset 0 / max 1.2s |
 | shotgun.mp3 | shootHeavy 温压弹发射 | [Mixkit "Game gun shot" #1662](https://mixkit.co/free-sound-effects/gun/) | offset 0 / max 0.45s（v9.73c：旧素材 "Shotgun long pump" #1670 泵动上膛声混淆，换干净单发枪声） |

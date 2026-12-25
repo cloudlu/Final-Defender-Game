@@ -961,8 +961,10 @@ export class GameScene extends Phaser.Scene {
           if (ev.skill === 'drone') {
             this.effects.droneStrike(pos.x, pos.y, ev.radius * GRID.CELL_SIZE);
           }
-          // v9.73 按技能分音效（事件已带 skill 字段）：冰系用冻结音，其余统一爆炸
+          // v9.73 按技能分音效（事件已带 skill 字段）：冰系用冻结音
+          // v9.76 连锁爆炸（被动）专属闷爆——此前落 explode() 的 boom2 采样（泵动枪节奏，玩家："像枪上膛"）
           if (ev.skill === 'dryice' || ev.skill === 'icestorm') audio.freeze();
+          else if (ev.skill === 'chainboom') audio.chainBoom();
           else audio.explode();
           break;
         }

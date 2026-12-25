@@ -799,7 +799,9 @@ export class GameState {
           if (r.killed) this._onKill(other);
         }
       }
-      this.events.push({ type: 'aoeImpact', x: enemy.col, y: enemy.row, radius: 1.0, color: 0xffaa33 });
+      // v9.76：连锁爆炸带 skill 标记（GameScene 据此放专属闷爆音；此前不带 skill，
+      // 落进 explode() 的 boom2 采样——该采样前 0.9s 是泵动枪节奏，玩家："像枪上膛"）
+      this.events.push({ type: 'aoeImpact', x: enemy.col, y: enemy.row, radius: 1.0, color: 0xffaa33, skill: 'chainboom' });
     }
   }
 
@@ -1698,7 +1700,8 @@ export class GameState {
     if (explode && !e.exploded) {
       e.exploded = true;
       wallDamage += 3; // 自爆额外墙伤 + 立即自毁（自爆怪的设计：一次性引爆，不驻墙）
-      this.events.push({ type: 'aoeImpact', x: e.col, y: e.row, radius: explode.radius, color: 0xff6600 });
+      // v9.76：补 skill 标记——aoeImpact 无 skill 字段会被 GameScene 当连锁爆炸放闷爆音
+      this.events.push({ type: 'aoeImpact', x: e.col, y: e.row, radius: explode.radius, color: 0xff6600, skill: '_explodeSiege' });
       e.hp = 0; e.alive = false; this._onKill(e);
     }
     // BOSS 驻墙单次伤害折算（入场一击也折算）：否则 10~12 每 3s 一击，墙 20~32 血撑不过一分钟，漏 BOSS 即死局
