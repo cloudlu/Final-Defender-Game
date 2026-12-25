@@ -41,10 +41,10 @@ describe('GemSystem 战力评分', () => {
     expect(crit).toBeCloseTo(7 * GemSystem.CRIT_POWER_WEIGHT, 6);    // 24.5（旧值 84）
     expect(dmg).toBe(14);
     expect(crit).toBeLessThan(dmg * 2);                              // 不再 6 倍虚高
-    // 血量：战力 0，生存评分独立
+    // 血量：战力 0，生存评分独立（v9.77 至尊 70 血 × 0.1 防御折算 = 7）
     expect(g.gemPower({ affixId: 'wallhp', quality: 6 })).toBe(0);
-    expect(g.gemSurvival({ affixId: 'wallhp', quality: 6 })).toBeCloseTo(140, 6);
-    expect(g.gemScore({ affixId: 'wallhp', quality: 6 })).toBeCloseTo(140, 6);
+    expect(g.gemSurvival({ affixId: 'wallhp', quality: 6 })).toBeCloseTo(7, 6);
+    expect(g.gemScore({ affixId: 'wallhp', quality: 6 })).toBeCloseTo(7, 6);
   });
 
   it('镶嵌宝石提升全局战力（镶→卸 可逆）', () => {

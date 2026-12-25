@@ -48,21 +48,21 @@ function run(s, frames, dt = 1 / 30) {
 }
 
 describe('v9.39 wallHp 词条（装备/宝石防线血量）', () => {
-  it('宝石 wallhp 抬高 wallHpMax 与 lives（此前构造器在 gemSystem 赋值前算完上限 → 零效果）', () => {
+  it('宝石 wallhp 抬高 wallHpMax 与 lives（此前构造器在 gemSystem 赋值前算完上限 → 零效果）；v9.77 起受 wallCap 封顶', () => {
     const bare = mkState([]);
-    const withGem = mkState([{ affixId: 'wallhp', quality: 6, slot: 'coat' }]); // 至尊 +1400
-    expect(withGem.wallHpMax).toBe(bare.wallHpMax + 1400);
+    const withGem = mkState([{ affixId: 'wallhp', quality: 6, slot: 'coat' }]); // 至尊 +70（v9.77 缩区间）
+    expect(withGem.wallHpMax).toBe(bare.wallHpMax + 70);
     expect(withGem.lives).toBe(withGem.wallHpMax);
   });
-  it('wallHp 词条按 v/100% 减伤（撞墙伤害降低）', () => {
-    const s = mkState([{ affixId: 'wallhp', quality: 6, slot: 'coat' }]); // 1400 → 14% 减伤
+  it('wallHp 词条按 0.1%/点减伤（撞墙伤害降低），封顶 wallCap.reduceMax', () => {
+    const s = mkState([{ affixId: 'wallhp', quality: 6, slot: 'coat' }]); // +70 → 7% 减伤
     const e = spawnEnemy(s); // hp 1e7 → _getWallDamage = 4
     e.reachedEnd = true;
     s.update(1 / 60);
     const hit = s.events.find(ev => ev.type === 'wallHit');
-    // v9.65 墙伤量化到 0.1（4 × 0.86 = 3.44 → 3.4）：防 lives 连减浮点尾数拖出
-    // 19.999999999 整串（HUD 实测反馈）；墙血池 1400+ 量级，0.04 精度损失可忽略
-    expect(hit.damage).toBe(3.4);
+    // v9.65 墙伤量化到 0.1（4 × 0.93 = 3.72 → 3.7）：防 lives 连减浮点尾数拖出
+    // 19.999999999 整串（HUD 实测反馈）
+    expect(hit.damage).toBe(3.7);
     expect(hit.damage).toBeLessThan(4);
   });
   it('v9.65 墙血量化 0.1：BOSS 驻墙 ×0.4 折算（4.4）连减不产生浮点尾数', () => {
@@ -82,6 +82,28 @@ describe('v9.39 wallHp 词条（装备/宝石防线血量）', () => {
     }
     expect(before - s.lives).toBe(13.2);      // 4.4 × 3，精确 1 位小数
     expect(String(s.lives)).not.toContain('999999'); // 无浮点尾数
+  });
+
+  it('v9.77 墙血封顶：词条总加成 ≤ 基础墙血 × wallCap.flatMult（老档大词条运行时归一）', () => {
+    // 模拟老档大词条：宝石至尊 70 血 ×8 颗 = 560 远超封顶（20 × 4 = 80）
+    const s = mkState([
+      { affixId: 'wallhp', quality: 6, slot: 'coat' },
+      { affixId: 'wallhp', quality: 6, slot: 'weapon' },
+      { affixId: 'wallhp', quality: 6, slot: 'helmet' },
+      { affixId: 'wallhp', quality: 6, slot: 'pants' },
+      { affixId: 'wallhp', quality: 6, slot: 'shoes' },
+      { affixId: 'wallhp', quality: 6, slot: 'bracers' },
+      { affixId: 'wallhp', quality: 6, slot: 'coat' },
+      { affixId: 'wallhp', quality: 6, slot: 'weapon' },
+    ]); // 8 × 70 = 560 raw
+    expect(s.wallHpMax).toBe(20 + 80); // 封顶 80（base 20 × 4），不是 20 + 560
+    // 减伤按封顶后 80 点算：80 × 0.1%/点 = 8% → 4 × 0.92 = 3.68 → 3.7
+    expect(s._wallDamageAfterReduce(4)).toBe(3.7);
+  });
+
+  it('v9.77 封顶不影响小词条玩家：正常量级加成原样生效', () => {
+    const s = mkState([{ affixId: 'wallhp', quality: 3, slot: 'coat' }]); // 紫 +40
+    expect(s.wallHpMax).toBe(20 + 40); // 40 < 封顶 80，不触发
   });
 });
 

@@ -507,14 +507,25 @@ export class GameState {
    * v9.39 墙血上限同步：wallHp 词条（装备 wallhp / 宝石 wallhp，add 型格数）此前零效果——
    * 构造器里 wallHpMax 在 gemSystem 赋值前就算完了。现在每次结算面板时同步，
    * 上限抬升时 lives 同步抬（只加不减，不吞已有血量）。
-   * 词条文案"城墙血量 +v（并减伤 v/100%）"：减伤部分见 _getWallDamage。
+   * 词条文案"城墙血量 +v（并减伤 v/100%）"：减伤部分见 _wallDamageAfterReduce。
+   *
+   * v9.77 墙血封顶（修复"墙打不穿"）：旧词条数值（装备单条 150~600 / 宝石至 1400）与基础
+   * 墙血（20~45）差 50 倍——roll 到 3 条即从第 1 关免死到第 200 关（萌萌 1381 词条 → 墙
+   * 1408 = 关卡设计值 52 倍，全漏怪 9s+ 才破）。两层修正：
+   *  1. 源头：词条区间缩到 [10,30]（装备）/ [10,70]（宝石，v9.77 起）
+   *  2. 运行时：总加成封顶 base × flatMult（balance.wallCap）——老档大词条在运行时被归一，
+   *     存档不动（玩家已得词条不回档，但实战收益对齐新档）
    */
   _syncWallHp(mods) {
-    const flat = this.modifiers.resolve(0, 'wallHp', mods); // wallHp 无 cap 配置 → 原样求和
+    const rawFlat = this.modifiers.resolve(0, 'wallHp', mods); // wallHp 无 cap 配置 → 原样求和
+    const base = (this.levelRuntime?.wallHp ?? this.balance.startingLives) + this._globalWallBonus;
+    const capCfg = this.balance.wallCap || {};
+    const capMult = capCfg.flatMult ?? 4;
+    // 封顶：加成 ≤ 基础墙血 × flatMult（6 条全 roll 满墙词条 ≈ 基础的 4~5 倍，漏小半波疼但死不了）
+    const flat = Math.min(rawFlat, base * capMult);
     if (flat === this.wallHpBonusFlat) return;
     const delta = flat - this.wallHpBonusFlat;
     this.wallHpBonusFlat = flat;
-    const base = (this.levelRuntime?.wallHp ?? this.balance.startingLives) + this._globalWallBonus;
     const newMax = base + flat;
     if (newMax > this.wallHpMax && this.lives > 0 && !this.gameOver) this.lives += newMax - this.wallHpMax;
     this.wallHpMax = newMax;
@@ -1738,16 +1749,18 @@ export class GameState {
   }
 
   /**
-   * 城墙受击减伤唯一口径（v9.53k）：wallHp 词条每 100 点减伤 1%，封顶 50%。
+   * 城墙受击减伤唯一口径（v9.53k）：wallHp 词条每 1000 点减伤 1%（v9.77 重标定），封顶 balance.wallCap.reduceMax（默认 12%；
+   * 此前每 100 点减 1% 封顶 50%——旧词条动辄上千点直接顶满 50%，减伤沦为常驻Buff）。
    * 撞墙/自爆、BOSS 远程弹、solarFlare 环境灼烧都必须过这里——此前后两者直接扣 lives，
    * 同一件装备对"谁打的墙"给出两种结果。
    *
-   * v9.65 输出量化到 0.1：wallHp 词条减伤是 5% 一档（×0.95/0.9/… 可整除），BOSS 驻墙
-   * ×0.4 折算同样落 1 位小数——否则 lives 连减累积浮点尾数（19.999999999…），
-   * HUD 🛡️ 直接显示整串（玩家："城墙的血被扣了之后会出现很多位小数"）。
+   * v9.65 输出量化到 0.1：减伤折算可整除落 1 位小数——否则 lives 连减累积浮点尾数
+   * （19.999999999…），HUD 🛡️ 直接显示整串（玩家："城墙的血被扣了之后会出现很多位小数"）。
    */
   _wallDamageAfterReduce(rawDamage) {
-    const reduce = Math.min(0.5, (this.wallHpBonusFlat || 0) / 100 / 100);
+    const capCfg = this.balance.wallCap || {};
+    const maxReduce = capCfg.reduceMax ?? 0.12;
+    const reduce = Math.min(maxReduce, (this.wallHpBonusFlat || 0) / 1000); // ×0.1%/点（v9.77 重标定，见上）
     if (reduce <= 0) return Math.round(rawDamage * 10) / 10;
     return Math.max(1, Math.round(rawDamage * (1 - reduce) * 10) / 10);
   }

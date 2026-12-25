@@ -18,7 +18,7 @@ export const ROLL_POOL = [
   { id: 'windatk', name: '风系攻击', stat: 'element_wind', type: 'special', base: 8, range: [4, 15], pct: true, desc: '风系伤害+{v}%' },
   { id: 'phyatk', name: '物理系攻击', stat: 'element_physical', type: 'special', base: 8, range: [4, 15], pct: true, desc: '物理系伤害+{v}%（装甲车/空投/无人机）' },
   { id: 'energyatk', name: '能量系攻击', stat: 'element_energy', type: 'special', base: 8, range: [4, 15], pct: true, desc: '能量系伤害+{v}%' },
-  { id: 'wallhp', name: '防线血量', stat: 'wallHp', type: 'add', base: 300, range: [150, 600], desc: '城墙血量+{v}' },
+  { id: 'wallhp', name: '防线血量', stat: 'wallHp', type: 'add', base: 20, range: [10, 30], desc: '城墙血量+{v}' },
   { id: 'debuffdmg', name: '对负面怪物伤害', stat: 'debuffTargetDamage', type: 'special', base: 15, range: [8, 25], pct: true, desc: '对负面状态怪物伤害+{v}%' },
   { id: 'highhpdmg', name: '对高血怪物伤害', stat: 'highHpTargetDamage', type: 'special', base: 25, range: [12, 40], pct: true, desc: '对高血量怪物伤害+{v}%' },
 ];

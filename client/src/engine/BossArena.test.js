@@ -121,13 +121,14 @@ describe('BOSS 环境效果与远程攻击', () => {
   });
 
   // v9.53k：墙伤减伤统一口径——此前只有"敌人撞墙"吃 wallHp 减伤，环境灼烧/BOSS 远程弹直接扣 lives
+  // v9.77：词条 100 点受 base×4 封顶（20×4=80）→ 80×0.1%/点 = 8% 减伤
   const wallMod = {
-    getAllModifiers: () => [{ id: 't', source: 'test', stat: 'wallHp', type: 'add', value: 1000 }],
+    getAllModifiers: () => [{ id: 't', source: 'test', stat: 'wallHp', type: 'add', value: 100 }],
     getWallHpBonus: () => 0,
     damageBonusPercent: () => 0,
   };
 
-  it('wallHp 词条减伤对 solarFlare 灼烧同样生效（10 dps × 90% = 9/s）', () => {
+  it('wallHp 词条减伤对 solarFlare 灼烧同样生效（10 dps × 92% = 9.2/s）', () => {
     const state = new GameState(enemiesData, balance, [], null, { rngSeed: 7, globalUpgrades: wallMod });
     state.startWave();
     const mgr = new BossManager();
@@ -135,27 +136,27 @@ describe('BOSS 环境效果与远程攻击', () => {
     state.bossManager = mgr;
     const before = state.lives;
     state.update(1 / 30);
-    expect(state.wallHpBonusFlat).toBe(1000); // 10% 减伤
+    expect(state.wallHpBonusFlat).toBe(80); // 封顶（100 raw → 80）
     for (let i = 0; i < 30; i++) state.update(1 / 30); // 1 秒 → 一次灼烧 tick
-    expect(before - state.lives).toBeCloseTo(9, 5);
+    expect(before - state.lives).toBeCloseTo(9.2, 5);
   });
 
-  it('wallHp 词条减伤对 BOSS 远程弹同样生效（10 → 9）', () => {
+  it('wallHp 词条减伤对 BOSS 远程弹同样生效（10 → 9.2）', () => {
     const state = new GameState(enemiesData, balance, [], null, { rngSeed: 7, globalUpgrades: wallMod });
     state.startWave();
     const before = state.lives;
     state.update(1 / 30);
-    expect(state.wallHpBonusFlat).toBe(1000);
+    expect(state.wallHpBonusFlat).toBe(80);
     state._spawnEnemyShot(4, 10, 5);
     for (let i = 0; i < 90; i++) state.update(1 / 30);
-    expect(before - state.lives).toBeCloseTo(9, 5);
+    expect(before - state.lives).toBeCloseTo(9.2, 5);
   });
 
-  it('墙伤减伤封顶 50%，且最低 1（不会因减伤把 1 点墙伤抹成 0）', () => {
+  it('墙伤减伤封顶 12%（wallCap.reduceMax），且最低 1（不会因减伤把 1 点墙伤抹成 0）', () => {
     const state = new GameState(enemiesData, balance, [], null, { rngSeed: 7 });
     expect(state._wallDamageAfterReduce(10)).toBe(10);
-    state.wallHpBonusFlat = 100000; // 1000% → 封顶 50%
-    expect(state._wallDamageAfterReduce(10)).toBe(5);
+    state.wallHpBonusFlat = 100000; // 远超封顶 → 12%
+    expect(state._wallDamageAfterReduce(10)).toBe(8.8);
     expect(state._wallDamageAfterReduce(1)).toBe(1);
   });
 

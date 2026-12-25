@@ -36,6 +36,10 @@
     "baseChance": 0.02,
     "maxChance": 0.5
   },
+  "wallCap": {
+    "flatMult": 4,
+    "reduceMax": 0.12
+  },
   "elite": {
     "startProgress": 8,
     "chance": 0.08,
